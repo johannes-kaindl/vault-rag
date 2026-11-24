@@ -981,6 +981,25 @@ Ein Punkt.
     expect(text).not.toContain("System");
     expect(text).not.toContain("Erschlossen.");
   });
+
+  // Datenfix aus obsidian-kit 0.108.0: ein erschlossener Wert in Zeitform (`14:55`, `1:30:00`) steht gequotet in der Notiz, sonst liest ein YAML-1.1-Leser eine Zahl.
+  // Wirkstelle: Smart Apply schreibt Werte, die das Modell zu einem Vorlagenfeld wie `start:` oder `dauer:` liefert, über `serializeFrontmatter`.
+  it.each(["14:55", "1:30:00", "-1:30", "190:20:30.15"])("ein erschlossener Wert %s steht gequotet im Frontmatter und liest sich als Text zurück", (wert) => {
+    const tpl = parseTemplate("---\ntype: Notiz\nstart:\n---\n## Notizen\n\n%% Beliebige Notizen %%\n");
+    const assignment: Assignment = { ...ctx.assignment, frontmatter: { start: { source: "inferred", value: wert, confidence: "hoch" } } };
+    const text = assembleProposedText({ ...ctx, tpl, assignment }, { inferredKeys: new Set(["start"]), additionIds: new Set() }, false);
+    expect(text).toContain(`start: "${wert}"`);
+    expect(parseFrontmatter(text).data.start).toBe(wert);
+  });
+
+  it("Gegenprobe: Text, der keine Zeitform ist, bleibt ungequotet (14:60, 12:30pm)", () => {
+    const tpl = parseTemplate("---\ntype: Notiz\nstart:\n---\n## Notizen\n\n%% Beliebige Notizen %%\n");
+    for (const wert of ["14:60", "12:30pm"]) {
+      const assignment: Assignment = { ...ctx.assignment, frontmatter: { start: { source: "inferred", value: wert, confidence: "hoch" } } };
+      const text = assembleProposedText({ ...ctx, tpl, assignment }, { inferredKeys: new Set(["start"]), additionIds: new Set() }, false);
+      expect(text).toMatch(new RegExp(`^start: ${wert}$`, "m"));
+    }
+  });
 });
 
 // ── Vorlage ohne erkennbare Überschriften ────────────────────────────────────

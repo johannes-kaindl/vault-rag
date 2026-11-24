@@ -64,6 +64,7 @@
         "chat-archive-store",
         "text-window",
         "replaceable-spans",
+        "run-slot",
         "critic-markup",
         "code-spans",
         "fences",

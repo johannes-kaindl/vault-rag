@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Internal cleanup, no visible change:** the reformat preview uses the Kit run slot (`createRunSlot`) instead of its own abort-controller bookkeeping, and the link writer uses the Kit `detectEol` instead of its own copy.
 - **Reformatting protects a fenced block inside a quote, a callout or a list item as code, and no longer slows down on a long run of `[` or backticks.** Which places the model must not touch (wikilinks, embeds, inline code, fenced blocks) now comes from the code-kit span reader. Visible effects: a fence in a callout (`> ```…`) or under a list marker is code, so links inside it are left alone and not counted; a link whose target spans a line break is no link (as in Obsidian); a code span may run over a line break inside one paragraph; comments (`<!-- … -->`, `%% … %%`) go to the model as one placeholder and come back unchanged. A selection of 60,000 `[` or backticks used to take seconds and is now instant. Measured on 4,009 notes of a real vault: the link list differs in 26, all of them one of the cases above.
 - **The Kit components move to obsidian-kit 0.106.0 and code-kit 0.87.0.** Includes the link guard of the chat window (`dom-guard`) in the current version; the single pin of `throttle-embedder` is gone, it follows the code-kit pin like the rest.
 

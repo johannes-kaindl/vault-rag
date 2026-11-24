@@ -3,6 +3,7 @@ import { waitingMessage, truncationKey, canApplyWithoutReview } from "./reformat
 import { t } from "./vendor/kit/i18n";
 import { buildStreamArea, type StreamArea } from "./vendor/kit-obsidian/stream-area";
 import { writeClipboard } from "./vendor/kit/clipboard";
+import { createRunSlot } from "./vendor/kit/run-slot";
 
 export interface ReformatPreviewOpts {
   /** Der markierte Ur-Text (nur Anzeige). */
@@ -31,7 +32,8 @@ export interface ReformatPreviewOpts {
  *  Geste. `okit-stream--host-scroll` schaltet den inneren Scroll ab, das Modal rollt jetzt
  *  als Ganzes (Quicktask d, Johannes 2026-09-15). */
 export class ReformatPreviewModal extends Modal {
-  private controller: AbortController | null = null;
+  /** Ein Lauf zugleich: „Neu erzeugen“ ersetzt den laufenden (Kit `createRunSlot`), `close` bricht ihn ab. */
+  private readonly slot = createRunSlot();
   private result = "";
   private area: StreamArea | null = null;
   private applyBtn: ButtonComponent | null = null;
@@ -79,10 +81,9 @@ export class ReformatPreviewModal extends Modal {
   }
 
   private async run(auto = false): Promise<void> {
-    this.controller?.abort();
     this.stopWaitTimer();
-    const ctrl = new AbortController();
-    this.controller = ctrl;
+    const run = this.slot.begin({ supersede: true });
+    if (run === null) return;   // mit `supersede` nie; der Typ kennt den Fall
     this.result = "";
     this.applyBtn?.setDisabled(true);
     this.copyBtn?.setDisabled(true);
@@ -95,25 +96,25 @@ export class ReformatPreviewModal extends Modal {
     let firstToken = false;
     this.area?.setTail(waitingMessage(0));
     this.waitTimer = window.setInterval(() => {
-      if (this.controller !== ctrl || firstToken) return;
+      if (!run.isCurrent() || firstToken) return;
       this.area?.setTail(waitingMessage(Date.now() - startedAt));
     }, 1000);
 
     try {
       const out = await this.opts.stream((tok) => {
-        if (this.controller !== ctrl) return;
+        if (!run.isCurrent()) return;
         // Erstes Token: Wartetext verwerfen, ab hier zeigt der Stream sich selbst.
         if (!firstToken) { firstToken = true; this.stopWaitTimer(); }
         this.result += tok;
         this.area?.setTail(this.result);
         this.area?.followTail();
-      }, ctrl.signal, () => {
+      }, run.signal, () => {
         // Der bisher gezeigte Text war Denken (Gemma 4 ohne Öffner): verwerfen, der Antwortteil kommt danach.
-        if (this.controller !== ctrl) return;
+        if (!run.isCurrent()) return;
         this.result = "";
         this.area?.setTail("");
       });
-      if (this.controller !== ctrl) return;
+      if (!run.isCurrent()) return;
       this.stopWaitTimer();
       this.result = out.text;
       if (auto && canApplyWithoutReview(out)) { this.opts.onApply(out.text); this.close(); return; }
@@ -125,18 +126,19 @@ export class ReformatPreviewModal extends Modal {
       this.applyBtn?.setDisabled(out.text.trim().length === 0 || out.blocked !== undefined);
       this.copyBtn?.setDisabled(out.text.trim().length === 0);
     } catch (e) {
-      if (this.controller !== ctrl) return;
+      if (!run.isCurrent()) return;
       this.stopWaitTimer();
       this.contentEl.querySelector("h2")?.setText(t("reformatPreview.title"));
       this.area?.setTail(t("reformatPreview.error", e instanceof Error ? e.message : String(e)));
       this.applyBtn?.setDisabled(true);
       this.copyBtn?.setDisabled(true);
+    } finally {
+      run.finish();   // gibt den Platz frei, wenn dieser Lauf noch der aktuelle ist
     }
   }
 
   onClose(): void {
-    this.controller?.abort();
-    this.controller = null;
+    this.slot.abort();
     this.stopWaitTimer();
     this.area = null;
     this.contentEl.empty();

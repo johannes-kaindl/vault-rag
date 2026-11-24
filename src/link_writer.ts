@@ -3,6 +3,7 @@
 // Den Link auf einen Pfad schreibt `wikilinkOf(path, { alias: true })` aus dem Kit (frueher die eigene `wikilinkFor`).
 
 import { wikilinkOf } from "./vendor/kit/frontmatter";
+import { detectEol } from "./vendor/kit/text-window";
 
 export type WriteResult =
   | { ok: true; content: string; changed: boolean }
@@ -28,15 +29,11 @@ export function containsLink(text: string, path: string): boolean {
   return new RegExp(`\\[\\[(?:${alts})(?:#[^\\]|]*)?(?:\\|[^\\]]*)?\\]\\]`).test(text);
 }
 
-function eolOf(text: string): "\n" | "\r\n" {
-  return text.includes("\r\n") ? "\r\n" : "\n";
-}
-
 export function appendSectionLink(text: string, heading: string, path: string): WriteResult {
   const link = wikilinkOf(path, { alias: true });
   if (link === null) return { ok: false, reason: "unlinkable" };
   if (containsLink(text, path)) return { ok: true, content: text, changed: false };
-  const eol = eolOf(text);
+  const eol = detectEol(text);
   const lines = text.split(/\r?\n/);
   const headRe = new RegExp(`^##\\s+${escapeRe(heading)}\\s*$`);
   const start = lines.findIndex(l => headRe.test(l));
@@ -100,11 +97,11 @@ export function appendFrontmatterLink(text: string, field: string, path: string)
   const m = FM_RE.exec(text);
   if (!m) {
     if (text.startsWith("---")) return { ok: false, reason: "frontmatter-unparseable" };
-    const eol = eolOf(text);
+    const eol = detectEol(text);
     return { ok: true, changed: true, content: `---${eol}${field}:${eol}  - "${link}"${eol}---${eol}${text}` };
   }
   const open = m[1] ?? "", raw = m[2] ?? "", close = m[3] ?? "";
-  const eol = eolOf(open + raw);
+  const eol = detectEol(open + raw);
   const body = text.slice(m[0].length);
   const lines = raw.split(/\r?\n/);
   const entry = scanEntries(lines).get(field);

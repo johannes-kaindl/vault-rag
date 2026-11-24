@@ -161,6 +161,8 @@ export default class VaultRagPlugin extends Plugin {
   /** Die Indexer, die gerade einen Reindex rechnen (Voll-, Delta-Reindex, Auto-Heal). `this.liveIndexer` kann mitten im Lauf ersetzt werden (Endpunkt-Manager: jede
    *  Auflösung sät neu); der Abbruch muss die Instanz treffen, die rechnet, nicht die neue. */
   private readonly runningIndexers = new Set<LiveIndexer>();
+  /** Der Indexer, der gerade einen Voll-Reindex rechnet (`reindexVault`), sonst null. Die Live-Handler schreiben auf ihn (`indexerForLive`), nicht auf `this.liveIndexer`. */
+  private reindexingIndexer: LiveIndexer | null = null;
   private pendingQueue!: PendingQueue;
   private debounceTimers = new Map<string, number>();
   embeddingProgress: EmbeddingProgress = {
@@ -1874,7 +1876,7 @@ export default class VaultRagPlugin extends Plugin {
         // liveIndexer snapshotten: ein paralleles fire-and-forget resolveAndReconnectEmbedder()
         // könnte this.liveIndexer über die awaits hinweg neu zuweisen → Update auf alter Instanz,
         // buildIndex/persist auf neuer = stiller Verlust. Eine Instanz durchgängig nutzen (vgl. runSearch).
-        const li = this.liveIndexer;
+        const li = this.indexerForLive();
         this.embeddingProgress.isEmbedding = true;
         try {
           const updated = await this.underEmbedOp("modify", () => li.update(path, content, this.stampOf(path)));
@@ -1928,7 +1930,7 @@ export default class VaultRagPlugin extends Plugin {
     // next HyperForge reindex“, als ein externer Reindex den Index baute); ohne Erreichbarkeit blieb die Zeile für immer stehen (Pallas-Index 2026-11-12: 3.113 tote Zeilen).
     // liveIndexer VOR der Serialisierung snapshotten (Minor 6): ein paralleler Instanz-Swap
     // (resolveAndReconnectEmbedder) darf die laufende Operation nicht unter der Hand wechseln.
-    const li = this.liveIndexer;
+    const li = this.indexerForLive();
     await this.runIndexOp(async () => {
       try {
         li.remove(path);
@@ -1958,7 +1960,7 @@ export default class VaultRagPlugin extends Plugin {
     // Kein Embedder nötig: die Zeile zieht samt Vektor und Stempel um, ein Umbenennen ändert den Inhalt nicht. Früher legte der Zweig ohne Embedder nur den neuen Pfad in die
     // Warteschlange, und die Zeile unter dem alten Pfad blieb tot stehen (siehe handleDelete).
     // liveIndexer VOR der Serialisierung snapshotten (Minor 6, analog handleDelete).
-    const li = this.liveIndexer;
+    const li = this.indexerForLive();
     await this.runIndexOp(async () => {
       try {
         li.rename(oldPath, newPath);
@@ -2079,6 +2081,13 @@ export default class VaultRagPlugin extends Plugin {
     this.liveIndexer?.cancelReindex();   // verpufft, wenn dort kein Lauf aktiv ist
   }
 
+  /** Der Indexer, auf den ein Live-Ereignis (Ändern, Löschen, Umbenennen) schreibt. Während eines Voll-Reindex ist das der rechnende: nur er zeichnet die Pfade auf, die der
+   *  Lauf am Ende über den Snapshot legt, und nur er schreibt den Endstand. Ersetzt `applyEmbeddingResolution` `this.liveIndexer` mitten im Lauf (Modellname geändert), schriebe
+   *  ein Ereignis auf den Ersatz, und der Endstand des Laufs überschriebe es: die neu angelegte Notiz fehlte im Index (jkaindl-docs, 2026-11-21: 11 Notizen). */
+  private indexerForLive(): LiveIndexer {
+    return this.reindexingIndexer ?? this.liveIndexer;
+  }
+
   /** Merkt `li` für den Abbruch, solange `fn` läuft. */
   private async whileRunning<T>(li: LiveIndexer, fn: () => Promise<T>): Promise<T> {
     this.runningIndexers.add(li);
@@ -2105,6 +2114,7 @@ export default class VaultRagPlugin extends Plugin {
     // `applyEmbeddingResolution` ersetzt dabei `this.liveIndexer` durch einen aus dem alten Index gesäten. Die Vektoren des Laufs stecken in `li`;
     // `buildIndex`/`persist` auf `this.liveIndexer` schrieben den Stand von vor dem Lauf (llm-setup, 2026-11-03: 2 h 14 min Rechenzeit, `count: 0`).
     const li = this.liveIndexer;
+    this.reindexingIndexer = li;
     try {
       const report = await this.underEmbedOp("reindex", () => this.whileRunning(li, () => li.reindexAll(
         allPaths,
@@ -2144,13 +2154,28 @@ export default class VaultRagPlugin extends Plugin {
       this.indexHealthy = true;
       this.refresh();
       void this.snapshotIndex();
+      // Notizen, deren Embedding im Lauf scheiterte (Anfrage zu lang, Frist, Endpunkt gestört), fehlen im Ergebnis: sie in die Warteschlange legen (der 60-s-Drain holt sie)
+      // und es sagen, statt „Vault indiziert“ zu melden (jkaindl-docs, 2026-11-21: eine 76-KB-Notiz fehlte still).
+      // Ersetzte `applyEmbeddingResolution` den Indexer im Lauf, trägt `this.liveIndexer` noch den Stand von vor dem Lauf: das nächste Live-Ereignis schriebe ihn über den Endstand
+      // (gesperrt vom Schrumpf-Guard, der Index stünde auf „nicht gesund“). Neu säen aus dem Stand des Laufs, mit dem Modellnamen, den die Platte jetzt trägt (der Modell-Guard
+      // vergleicht genau diesen) und den Stempeln des Laufs.
+      if (this.liveIndexer !== li) {
+        const gesaet = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.index.manifest.embedding_model, { dim: 256 });
+        gesaet.init(this.index, li.stampsSnapshot());
+        this.liveIndexer = gesaet;
+      }
+      const retry = report.failed.filter((p) => !p.startsWith(".") && this.app.vault.getAbstractFileByPath(p) !== null);
+      if (retry.length > 0) await this.pendingQueue.addMany(retry);
       notice.setMessage(report.cancelled
         ? t("main.indexingCancelled", report.added, total)
-        : t("main.indexingComplete", report.added));
+        : report.failed.length > 0
+          ? t("main.indexingCompleteWithFailures", report.added, report.failed.length)
+          : t("main.indexingComplete", report.added));
     } catch (e) {
       console.warn("vault-rag: reindexVault failed", e);
       notice.setMessage(this.persistBlockedMessage(e, t("main.indexingFailed")));
     } finally {
+      if (this.reindexingIndexer === li) this.reindexingIndexer = null;
       this.embeddingProgress.reindex = null;
       this.embeddingProgress.isEmbedding = false;
       await this.adoptOwnIndexWrite();   // Zwischenstände und Endstand von `index.bin` sind eigene Schreibvorgänge

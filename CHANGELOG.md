@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **A full reindex no longer loses notes created while it runs, and no longer hides notes it could not embed.** When the endpoint manager switched the embedding model during the run, a note created in the meantime (a mirror that rewrites files, a sync) was written to a replacement indexer and then overwritten by the end state of the run, so it was missing from the index; and the next change after such a run was refused as a shrink and left the index marked unhealthy. Live changes now go to the indexer that is running, and the indexer is re-seeded from the result. A note whose embedding failed during the run (a very large note, a timeout) is put into the retry queue, and the finish message names how many (before: "Vault indexed: N notes." with the gap unmentioned).
 - **A front matter value with a line break no longer tears the block apart.** Smart Apply writes a value such as a multi-line summary so that Obsidian reads the same value back (obsidian-kit 0.100.0).
 
 ### Changed

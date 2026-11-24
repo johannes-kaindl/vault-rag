@@ -68,6 +68,7 @@ function bauen(tausche: boolean, pfade: string[], nachTausch?: (fake: Record<str
   li.init(leererIndex());
   Object.assign(fake, {
     liveIndexer: li,
+    countedEmbedder: () => embedder,   // `reindexVault` sät nach einem Tausch im Lauf einen neuen Indexer
     // die echten Methoden des Plugins, die `reindexVault` und der Abbruch benutzen
     runningIndexers: new Set<LiveIndexer>(),
     whileRunning: (VaultRagPlugin.prototype as unknown as Record<string, unknown>).whileRunning,

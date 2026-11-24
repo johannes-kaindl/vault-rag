@@ -47,6 +47,7 @@ async function aufbau(embedderBereit: boolean) {
     syncProgress: () => undefined, refresh: () => undefined, persistBlockedMessage: (e: unknown) => String(e),
     pendingQueue: { add: async (p: string) => { pending.push(p); } },
     mayWriteIndexWithoutEmbedder: (VaultRagPlugin.prototype as unknown as Record<string, unknown>)["mayWriteIndexWithoutEmbedder"],
+    indexerForLive: (VaultRagPlugin.prototype as unknown as Record<string, unknown>)["indexerForLive"], reindexingIndexer: null,
   };
   return { fake, a, embed, pending };
 }

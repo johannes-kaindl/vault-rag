@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A full reindex no longer loses notes created while it runs, and no longer hides notes it could not embed.** When the endpoint manager switched the embedding model during the run, a note created in the meantime (a mirror that rewrites files, a sync) was written to a replacement indexer and then overwritten by the end state of the run, so it was missing from the index; and the next change after such a run was refused as a shrink and left the index marked unhealthy. Live changes now go to the indexer that is running, and the indexer is re-seeded from the result. A note whose embedding failed during the run (a very large note, a timeout) is put into the retry queue, and the finish message names how many (before: "Vault indexed: N notes." with the gap unmentioned).
+
+### Changed
+
+- **The hub tab bar stays on one line; tabs that do not fit sit behind a "More tabs" menu (obsidian-kit 0.107.0).** On a phone the six tabs wrapped into two or three rows and took 91 px from the chat; now the bar is one row and the active tab is always visible, the rest opens in the native menu.
+- **Internal cleanup, no visible change:** the reformat preview uses the Kit run slot (`createRunSlot`) instead of its own abort-controller bookkeeping, and the link writer uses the Kit `detectEol` instead of its own copy.
+- **Reformatting protects a fenced block inside a quote, a callout or a list item as code, and no longer slows down on a long run of `[` or backticks.** Which places the model must not touch (wikilinks, embeds, inline code, fenced blocks) now comes from the code-kit span reader. Visible effects: a fence in a callout (`> ```…`) or under a list marker is code, so links inside it are left alone and not counted; a link whose target spans a line break is no link (as in Obsidian); a code span may run over a line break inside one paragraph; comments (`<!-- … -->`, `%% … %%`) go to the model as one placeholder and come back unchanged. A selection of 60,000 `[` or backticks used to take seconds and is now instant. Measured on 4,009 notes of a real vault: the link list differs in 26, all of them one of the cases above.
+
 ## [0.53.1] — 2026-11-24
 
 ### Security
@@ -14,13 +24,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **A full reindex no longer loses notes created while it runs, and no longer hides notes it could not embed.** When the endpoint manager switched the embedding model during the run, a note created in the meantime (a mirror that rewrites files, a sync) was written to a replacement indexer and then overwritten by the end state of the run, so it was missing from the index; and the next change after such a run was refused as a shrink and left the index marked unhealthy. Live changes now go to the indexer that is running, and the indexer is re-seeded from the result. A note whose embedding failed during the run (a very large note, a timeout) is put into the retry queue, and the finish message names how many (before: "Vault indexed: N notes." with the gap unmentioned).
 - **A front matter value with a line break no longer tears the block apart.** Smart Apply writes a value such as a multi-line summary so that Obsidian reads the same value back (obsidian-kit 0.100.0).
 
 ### Changed
 
-- **Internal cleanup, no visible change:** the reformat preview uses the Kit run slot (`createRunSlot`) instead of its own abort-controller bookkeeping, and the link writer uses the Kit `detectEol` instead of its own copy.
-- **Reformatting protects a fenced block inside a quote, a callout or a list item as code, and no longer slows down on a long run of `[` or backticks.** Which places the model must not touch (wikilinks, embeds, inline code, fenced blocks) now comes from the code-kit span reader. Visible effects: a fence in a callout (`> ```…`) or under a list marker is code, so links inside it are left alone and not counted; a link whose target spans a line break is no link (as in Obsidian); a code span may run over a line break inside one paragraph; comments (`<!-- … -->`, `%% … %%`) go to the model as one placeholder and come back unchanged. A selection of 60,000 `[` or backticks used to take seconds and is now instant. Measured on 4,009 notes of a real vault: the link list differs in 26, all of them one of the cases above.
 - **The Kit components move to obsidian-kit 0.106.0 and code-kit 0.87.0.** Includes the link guard of the chat window (`dom-guard`) in the current version; the single pin of `throttle-embedder` is gone, it follows the code-kit pin like the rest.
 
 ## [0.53.0] — 2026-11-18

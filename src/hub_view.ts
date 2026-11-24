@@ -1,6 +1,7 @@
 import { ItemView, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import type { HubPanel, TabId } from "./hub_panel";
 import { buildHubInto, type HubController } from "./vendor/kit-obsidian/hub";
+import { getLang } from "./vendor/kit/i18n";
 
 export const VIEW_TYPE_HUB = "vault-retrieval-hub";
 
@@ -17,7 +18,7 @@ export class VaultRetrievalView extends ItemView {
   getIcon(): string { return "layers"; }
 
   async onOpen(): Promise<void> {
-    this.ctrl = buildHubInto(this.contentEl, this.panels, this.navState);
+    this.ctrl = buildHubInto(this.contentEl, this.panels, this.navState, { overflow: "menu", lang: getLang() });
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.emitFileOpen()));
     this.registerEvent(this.app.workspace.on("file-open", () => this.emitFileOpen()));
   }

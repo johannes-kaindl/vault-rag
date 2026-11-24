@@ -10,8 +10,21 @@
 //     die des Originals. Weicht etwas ab, sperrt der Aufrufer „Anwenden“. Ein Modell kann auch
 //     einen Platzhalter weglassen oder erfinden, darum traegt nur die Zaehlung.
 //
+// Wo etwas geschuetzt ist, sagt code-kit `listProtectedSpans` (Welle 37; vorher eine eigene
+// Zeilenschleife): ein Zaun im Zitat oder Callout ist Code, Inline-Code liest `codeSpans` (kein
+// quadratischer Rueckbezug), `[[[[[` ist linear. Wikilinks werden ganz geschuetzt
+// (`wikilinkAlias: "protected"`), der Alias zaehlt wie bisher nicht zum Ziel. Zusaetzlich zum
+// bisherigen Umfang sind Kommentare (`<!-- -->`, `%% %%`) als Ganzes geschuetzt: sie koennen Links
+// tragen, und der Platzhalter haelt sie byte-gleich; Links darin zaehlt `extractLinks` nicht mehr.
+// URLs, Tags, Link-Ziele und Formeln bleiben Text fuer das Modell. Frontmatter kennt dieser Pfad
+// nicht: die Auswahl ist ein Ausschnitt, ein `---` an ihrem Anfang ist meist eine Trennlinie, und
+// der Text bis zur naechsten waere sonst ein einziger Platzhalter (Kopfzeile des Kits: die Stufe
+// liest nur am Textanfang; ein vorangestellter Zeilenumbruch schaltet sie ab).
+//
 // Rein: keine obsidian-Importe, nur Text rein, Text/Zahlen raus. Texte entstehen erst an der
 // Anzeigestelle (Codes statt Sprache, i18n Teil 3).
+
+import { listProtectedSpans, type ProtectedKind, type ReplaceableOptions } from "./vendor/kit/replaceable-spans";
 
 export interface RestoreResult {
   text: string;
@@ -42,55 +55,25 @@ const TOKEN_PREFIX = "ZQX";
 const TOKEN_SUFFIX = "QXZ";
 const TOKEN_RE = /ZQX(\d+)QXZ/g;
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
-const INLINE_CODE = /(`+)(?!`)([^\n]*?[^`\n])\1(?!`)/g;
-const EMBED = /!\[\[([^\]]+)\]\]/g;
-const WIKILINK = /\[\[([^\]]+)\]\]/g;
+/** Was nicht geschuetzt wird: Formeln, URLs, Tags und Link-Ziele bleiben Text fuer das Modell. */
+const NOT_PROTECTED: readonly ProtectedKind[] = ["math", "link-target", "mailto-target", "url", "tag"];
+const SPAN_OPTS: ReplaceableOptions = { wikilinkAlias: "protected", allow: NOT_PROTECTED };
 
-/** Wendet `fn` auf jeden Codeblock an (Zeilen von Zaun bis passendem Zaun oder Textende) und
- *  liefert den Text mit dem Rueckgabewert an dieser Stelle. */
-function replaceFences(text: string, fn: (block: string) => string): string {
-  const lines = text.split("\n");
-  const out: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const open = FENCE_OPEN.exec(lines[i] ?? "");
-    if (!open) { out.push(lines[i] ?? ""); i++; continue; }
-    const fence = open[1] ?? "```";
-    const char = fence[0] ?? "`";
-    let j = i + 1;
-    let closed = false;
-    while (j < lines.length) {
-      const t = (lines[j] ?? "").trimStart();
-      if (t.startsWith(char.repeat(fence.length)) && /^[`~]+\s*$/.test(t)) { closed = true; break; }
-      j++;
-    }
-    const end = closed ? j : lines.length - 1;
-    out.push(fn(lines.slice(i, end + 1).join("\n")));
-    i = end + 1;
-  }
-  return out.join("\n");
-}
-
-/** Text ohne Code — Links darin sind Inhalt, keine Links. */
-function stripCode(text: string): string {
-  return replaceFences(text, () => "").replace(INLINE_CODE, "");
+/** Geschuetzte Stellen mit den Offsets von `text`. Ein vorangestellter Zeilenumbruch haelt die Frontmatter-Stufe des Kits aus (sie liest nur ab Offset 0); die Offsets werden zurueckgerechnet. */
+function protectedSpans(text: string): { start: number; end: number; kind: ProtectedKind }[] {
+  return listProtectedSpans("\n" + text, SPAN_OPTS).map((s) => ({ start: s.start - 1, end: s.end - 1, kind: s.kind }));
 }
 
 /** Normalisierte Link-Ziele in Textreihenfolge: `Ziel` bzw. `Ziel#Ueberschrift`, Embeds mit `!`.
- *  Der Alias nach `|` gehoert nicht zum Ziel — ein anderer Anzeigetext zerstoert keinen Link. */
+ *  Der Alias nach `|` gehoert nicht zum Ziel — ein anderer Anzeigetext zerstoert keinen Link.
+ *  Links in Code, Frontmatter und Kommentaren zaehlen nicht (Links darin sind Inhalt oder geschuetzt). */
 export function extractLinks(text: string): string[] {
-  const src = stripCode(text);
-  const found: { index: number; key: string }[] = [];
-  const rest = src.replace(EMBED, (m, inner: string, offset: number) => {
-    found.push({ index: offset, key: "!" + (inner.split("|")[0] ?? "").trim() });
-    return " ".repeat(m.length);
-  });
-  rest.replace(WIKILINK, (m, inner: string, offset: number) => {
-    found.push({ index: offset, key: (inner.split("|")[0] ?? "").trim() });
-    return m;
-  });
-  return found.sort((a, b) => a.index - b.index).map(f => f.key);
+  const keys: string[] = [];
+  for (const s of protectedSpans(text)) {
+    if (s.kind === "embed") keys.push("!" + (text.slice(s.start + 3, s.end - 2).split("|")[0] ?? "").trim());
+    else if (s.kind === "wikilink") keys.push((text.slice(s.start + 2, s.end - 2).split("|")[0] ?? "").trim());
+  }
+  return keys;
 }
 
 export function countWikilinks(text: string): number {
@@ -106,14 +89,16 @@ export function maskProtected(text: string): Masked {
     return { masked: text, restore: (out) => ({ text: out, lost: 0 }) };
   }
   const originals: string[] = [];
-  const hide = (original: string): string => {
-    originals.push(original);
-    return `${TOKEN_PREFIX}${originals.length - 1}${TOKEN_SUFFIX}`;
-  };
-  let masked = replaceFences(text, hide);
-  masked = masked.replace(INLINE_CODE, (m) => hide(m));
-  masked = masked.replace(EMBED, (m) => hide(m));
-  masked = masked.replace(WIKILINK, (m) => hide(m));
+  const parts: string[] = [];
+  let at = 0;
+  for (const s of protectedSpans(text)) {
+    parts.push(text.slice(at, s.start));
+    originals.push(text.slice(s.start, s.end));
+    parts.push(`${TOKEN_PREFIX}${originals.length - 1}${TOKEN_SUFFIX}`);
+    at = s.end;
+  }
+  parts.push(text.slice(at));
+  const masked = parts.join("");
 
   return {
     masked,

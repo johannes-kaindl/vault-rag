@@ -104,3 +104,56 @@ describe("integrityProblem", () => {
     expect(integrityProblem("`x`", "", 1)).toEqual({ missing: 0, added: 0, lost: 1 });
   });
 });
+
+// Welle 37: die Bereichsliste kommt aus code-kit `listProtectedSpans` (vorher eine eigene Zeilenschleife).
+describe("Bereichsliste aus code-kit (Welle 37)", () => {
+  it("ein Zaun im Callout ist Code: Links darin zählen nicht und werden mit dem Zaun als Ganzes ausgeblendet", () => {
+    const text = "> [!note] Beispiel\n> ```md\n> [[Im Zaun]]\n> ```\n\nDanach [[Echt]].";
+    expect(extractLinks(text)).toEqual(["Echt"]);
+    const m = maskProtected(text);
+    expect(m.masked).not.toContain("Im Zaun");
+    expect(m.masked).toContain("Danach");
+    expect(m.restore(m.masked).text).toBe(text);
+  });
+
+  it("ein Zaun unter einem Listenpunkt ist Code", () => {
+    const text = "1. Schritt:\n\n     ```\n     ![[A.base#Active]]\n     ```\n\n[[B]]";
+    expect(extractLinks(text)).toEqual(["B"]);
+  });
+
+  it("ein Kommentar wird als Ganzes geschützt und kommt byte-gleich zurück", () => {
+    const text = "Text %% [[Intern]] %% und <!-- [[Auch]] --> und [[Offen]].";
+    const m = maskProtected(text);
+    expect(m.masked).not.toContain("Intern");
+    expect(m.masked).not.toContain("Auch");
+    expect(m.restore(m.masked).text).toBe(text);
+    expect(extractLinks(text)).toEqual(["Offen"]);
+  });
+
+  it("ein --- am Anfang der Auswahl ist eine Trennlinie, kein Frontmatter: der Text dazwischen bleibt für das Modell lesbar", () => {
+    const text = "---\nZu überarbeitender Absatz mit [[Link]].\n---\nEnde";
+    const m = maskProtected(text);
+    expect(m.masked).toContain("Zu überarbeitender Absatz");
+    expect(m.masked).not.toContain("[[Link]]");
+    expect(extractLinks(text)).toEqual(["Link"]);
+  });
+
+  it("URLs, Tags und Link-Ziele bleiben Text für das Modell", () => {
+    const text = "Siehe https://example.org/a und #tag und [Text](ziel.md).";
+    expect(maskProtected(text).masked).toBe(text);
+  });
+
+  it("Frontmatter-Links einer Auswahl, die mit Text beginnt, bleiben Links", () => {
+    expect(extractLinks("Anfang\n---\nup: \"[[Eltern]]\"\n---")).toEqual(["Eltern"]);
+  });
+
+  // Gemessen 2026-11-19 (kp2d): `[[[[[…` und ein langer Backtick-Lauf waren in der eigenen Fassung quadratisch.
+  it("ist linear bei [[[[[… und bei einem langen Backtick-Lauf (vorher quadratisch)", () => {
+    for (const text of ["[".repeat(60000), "`".repeat(60000) + "x"]) {
+      const t0 = performance.now();
+      extractLinks(text);
+      maskProtected(text);
+      expect(performance.now() - t0).toBeLessThan(1500);
+    }
+  });
+});

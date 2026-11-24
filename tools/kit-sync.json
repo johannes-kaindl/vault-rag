@@ -63,6 +63,10 @@
         "run-exclusive",
         "chat-archive-store",
         "text-window",
+        "replaceable-spans",
+        "critic-markup",
+        "code-spans",
+        "fences",
         "throttle-embedder"
       ]
     },

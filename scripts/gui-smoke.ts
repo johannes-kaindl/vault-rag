@@ -91,6 +91,7 @@ import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, istAbgebrochen, entferne
 import { startLlmStub } from "../../tools/obsidian-cdp/llm-stub.js";
 import { gegenprobeErreichbarkeit, gegenprobeFokus, messeDenkblockKopierbar, messeErreichbarkeit, messeFokusErhalt, mitHoehe, zeichneDenkblock, zeichnePflicht, type PflichtOptOutBilanz } from "../../tools/obsidian-cdp/pflichtpunkte.js";
 import { messeFolge, zeichneFolge } from "../../tools/obsidian-cdp/folge.js";
+import { istZerstoerendJs } from "../../tools/obsidian-cdp/knoepfe.js";
 import { createBilanz, parseArgs, runDriver, type Bilanz } from "../../tools/obsidian-cdp/bilanz.js";
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
 import { capture } from "../../tools/obsidian-cdp/shot.js";
@@ -101,8 +102,7 @@ import { CHAT_WINDOW_STRINGS_EN, CHAT_WINDOW_STRINGS_DE } from "../src/vendor/ki
 
 /** Neu im Chat-Fenster (Kit 0.73.0/0.74.0), als Funktionsausdruck für `evaluate`: Neu ist bei leerem Gespräch und im Lauf gesperrt (ein blinder Klick liefe ins Leere), und
  *  bei Aufbewahrung 0 — die Vorgabe dieses Plugins — fragt es zurück. Darum: läuft eine Antwort (Senden-Knopf trägt `mod-warning`), erst anhalten; dann Neu klicken, wenn es
- *  frei ist; dann die Rückfrage bestätigen (Dialog über `.modal-button-container`, der Knopf mit `mod-warning`, sonst der letzte: die Knopfklasse ist je Obsidian-Version eine
- *  andere). Gibt zurück, ob ein Klick stattfand. */
+ *  frei ist; dann die Rückfrage bestätigen (Dialog über `.modal-button-container`, der zerstörende Knopf laut `knoepfe.ts` der Brücke (`mod-destructive` ab Obsidian 1.13, davor `mod-warning`), sonst der letzte). Gibt zurück, ob ein Klick stattfand. */
 const NEU_JS = `(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const send = document.querySelector(".okit-chat-send");
@@ -112,7 +112,7 @@ const NEU_JS = `(async () => {
   b.click();
   await wait(250);
   const knoepfe = [...document.querySelectorAll(".modal-container .modal-button-container button")];
-  if (knoepfe.length > 0) { (knoepfe.find((k) => k.classList.contains("mod-warning")) ?? knoepfe[knoepfe.length - 1]).click(); await wait(250); }
+  if (knoepfe.length > 0) { (knoepfe.find((k) => ${istZerstoerendJs("k")}) ?? knoepfe[knoepfe.length - 1]).click(); await wait(250); }
   return true;
 })`;
 
@@ -2646,14 +2646,14 @@ async function main(): Promise<void> {
             const vorher = ${turns};
             document.querySelector(".vault-rag-chat .okit-chat-new").click(); await wait(400);
             const knoepfe = ${dialog};
-            const abbrechen = knoepfe.find((k) => !k.classList.contains("mod-warning")) ?? knoepfe[0];
+            const abbrechen = knoepfe.find((k) => !${istZerstoerendJs("k")}) ?? knoepfe[0];
             if (abbrechen) abbrechen.click(); await wait(400);
             return { knoepfe: knoepfe.length, vorher, nachAbbruch: ${turns}, offenNachAbbruch: ${dialog}.length };`);
           const geleert = await main.evaluate<{ knoepfe: number; nachher: number }>(`
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.querySelector(".vault-rag-chat .okit-chat-new").click(); await wait(400);
             const knoepfe = ${dialog};
-            (knoepfe.find((k) => k.classList.contains("mod-warning")) ?? knoepfe[knoepfe.length - 1])?.click(); await wait(500);
+            (knoepfe.find((k) => ${istZerstoerendJs("k")}) ?? knoepfe[knoepfe.length - 1])?.click(); await wait(500);
             return { knoepfe: knoepfe.length, nachher: ${turns} };`);
           record(W29.neuFragt, frage.knoepfe >= 2 && frage.nachAbbruch === frage.vorher && frage.vorher > 0 && frage.offenNachAbbruch === 0 && geleert.nachher === 0,
             `Dialog mit ${frage.knoepfe} Knöpfen · Gespräch vor/nach Abbrechen: ${frage.vorher}/${frage.nachAbbruch} · nach Bestätigen: ${geleert.nachher} Beiträge`);

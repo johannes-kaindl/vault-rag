@@ -68,6 +68,7 @@ import {
   setAppConfig,
   setPluginSetting,
 } from "../../tools/obsidian-cdp/cdp.js";
+import { istZerstoerendJs } from "../../tools/obsidian-cdp/knoepfe.js";
 import {
   boxOf,
   capture,
@@ -863,7 +864,7 @@ async function frageStellen(cdp: Cdp, frage: string): Promise<boolean> {
     // Neu ist bei leerem Gespräch gesperrt und fragt bei Aufbewahrung 0 zurück (Kit 0.73.0): klicken, wenn frei, und den Dialog bestätigen.
     if (neu && !neu.disabled) neu.click();
     await new Promise((r) => setTimeout(r, 300));
-    { const k = [...document.querySelectorAll(".modal-container .modal-button-container button")]; if (k.length > 0) (k.find((x) => x.classList.contains("mod-warning")) ?? k[k.length - 1]).click(); }
+    { const k = [...document.querySelectorAll(".modal-container .modal-button-container button")]; if (k.length > 0) (k.find((x) => ${istZerstoerendJs("x")}) ?? k[k.length - 1]).click(); }
     await new Promise((r) => setTimeout(r, 400));
     return true;
   `);

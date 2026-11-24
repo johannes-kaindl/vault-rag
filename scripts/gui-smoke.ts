@@ -350,8 +350,9 @@ const PUNKTE = [
   "Genau ein Tab ist als ausgewaehlt gemeldet",
   "Roving tabindex: nur der aktive Tab ist tabbar",
   "Jeder Tab zeigt auf ein existierendes Panel",
-  "Tab-Leiste bricht bei schmaler Sidebar um, statt zu stauchen",
+  "Tab-Leiste bleibt bei schmaler Sidebar einzeilig, der Rest liegt hinter dem Menü-Knopf",
   "Kein Tab rutscht aus der Leiste heraus",
+  "Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar",
   "Hilfe-Zeile ist die erste Zeile im Einstellungs-Tab",
   "Endpunkt-Zeilen gefunden",
   "Zeile 1 trägt keinen Prioritäts-Knopf",
@@ -1082,7 +1083,7 @@ async function main(): Promise<void> {
     //
     // Mutation und Wartephase getrennt (Muster: paperless-storage/scripts/gui-smoke.ts:201):
     // ein `waitFor` IM Renderer liefe gegen den 30-s-Abbruch von `Cdp.send`.
-    const WIDE = 560, NARROW = 240;
+    const WIDE = 420, NARROW = 240;
     // ⚠️ Der Guard `Math.abs(breite - soll) > 8 -> null` ist load-bearing, nicht defensiv:
     // `pollUntil` kehrt beim ersten TRUTHY Wert zurueck, und ein Objektliteral ist immer truthy.
     // Ohne ihn misst der Poll den Zustand VOR `setSize` und kehrt sofort damit zurueck — der
@@ -1097,17 +1098,24 @@ async function main(): Promise<void> {
       const breite = Math.round(root.getBoundingClientRect().width);
       if (Math.abs(breite - ${soll}) > 8) return null;   // Mutation noch nicht angekommen
       const tabs = [...document.querySelectorAll(".okit-hub-tab")];
-      const boxen = tabs.map(t => t.getBoundingClientRect());
-      return { zeilen: new Set(boxen.map(b => Math.round(b.top))).size,
-               ueberlauf: boxen.some(b => b.right > document.querySelector(".okit-hub-tabs").getBoundingClientRect().right + 1),
-               breite };
+      const sichtbar = tabs.filter(t => getComputedStyle(t).display !== "none");
+      // Nur SICHTBARE Tabs zählen: ein ausgeblendeter Tab (is-overflow) hat top 0 und machte aus einer Zeile zwei (so war der alte Punkt grün, ohne etwas zu belegen).
+      const boxen = sichtbar.map(t => t.getBoundingClientRect());
+      const leiste = document.querySelector(".okit-hub-tabs").getBoundingClientRect();
+      const mehr = document.querySelector(".okit-hub-more");
+      const aktiv = tabs.find(t => t.classList.contains("is-active"));
+      return { zeilen: new Set(boxen.map(b => Math.round(b.top))).size, ueberlauf: boxen.some(b => b.right > leiste.right + 1),
+               breite, gesamt: tabs.length, sichtbar: sichtbar.length, versteckt: tabs.length - sichtbar.length,
+               mehrKnopf: !!mehr && !mehr.classList.contains("is-hidden"), aktivSichtbar: !!aktiv && sichtbar.includes(aktiv) };
     `;
-    const rowsAfter = async (px: number): Promise<{ zeilen: number; ueberlauf: boolean; breite: number }> => {
+    interface TabZeilen { zeilen: number; ueberlauf: boolean; breite: number; gesamt: number; sichtbar: number; versteckt: number; mehrKnopf: boolean; aktivSichtbar: boolean }
+    const KEINE: TabZeilen = { zeilen: 0, ueberlauf: false, breite: 0, gesamt: 0, sichtbar: 0, versteckt: 0, mehrKnopf: false, aktivSichtbar: false };
+    const rowsAfter = async (px: number): Promise<TabZeilen> => {
       await main.evaluate(`app.workspace.rightSplit.setSize(${px}); return true;`);
-      const r = await pollUntil<{ zeilen: number; ueberlauf: boolean; breite: number }>(main, TAB_ROWS(px), 5000, 200);
+      const r = await pollUntil<TabZeilen>(main, TAB_ROWS(px), 5000, 200);
       // Kommt hier null zurueck, ist die Breite nie angekommen. Die 0 im Detailtext ist dann das
       // Signal „Mutation wirkungslos" — nicht „Hub ist 0 breit" (CORE-TEST-14).
-      return r ?? { zeilen: 0, ueberlauf: false, breite: 0 };
+      return r ?? KEINE;
     };
     // Der Hub kann vom Nutzer auch links oder im Hauptbereich liegen — dann greift setSize
     // auf den falschen Split und der Punkt maesse Phantome. Lieber ueberspringen als luegen.
@@ -1115,7 +1123,7 @@ async function main(): Promise<void> {
       return !!app.workspace.rightSplit?.containerEl?.contains(document.querySelector(".okit-hub-root"));
     `);
     if (!inRight) {
-      for (const n of ["Tab-Leiste bricht bei schmaler Sidebar um, statt zu stauchen", "Kein Tab rutscht aus der Leiste heraus"] as const) unmeasured(n, "Hub liegt nicht in der rechten Sidebar");
+      for (const n of ["Tab-Leiste bleibt bei schmaler Sidebar einzeilig, der Rest liegt hinter dem Menü-Knopf", "Kein Tab rutscht aus der Leiste heraus", "Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar"] as const) unmeasured(n, "Hub liegt nicht in der rechten Sidebar");
     } else {
       // Die Breite ist eine Einstellung des Nutzers — vorher merken, im finally zurueckgeben.
       const userWidth = await main.evaluate<number>(`
@@ -1129,10 +1137,35 @@ async function main(): Promise<void> {
         if (rs.collapsed) { rs.expand(); return true; }
         return false;
       `);
-      let wide = { zeilen: 0, ueberlauf: false, breite: 0 }, narrow = { zeilen: 0, ueberlauf: false, breite: 0 };
+      let wide = KEINE, narrow = KEINE;
+      let menu: { geoeffnet: boolean; gewaehlt: string | null; aktiv: string | null; sichtbar: boolean } | null = null;
       try {
         wide = await rowsAfter(WIDE);
         narrow = await rowsAfter(NARROW);
+        if (narrow.breite > 0 && narrow.mehrKnopf) {
+          // Den letzten Tab über das Menü wählen: er muss aktiv UND sichtbar sein (der letzte sichtbare davor fällt ins Menü).
+          menu = await main.evaluate<{ geoeffnet: boolean; gewaehlt: string | null; aktiv: string | null; sichtbar: boolean }>(`
+            const tabs = [...document.querySelectorAll(".okit-hub-tab")];
+            const ziel = tabs[tabs.length - 1];
+            if (getComputedStyle(ziel).display !== "none") return { geoeffnet: false, gewaehlt: null, aktiv: null, sichtbar: true };
+            const name = ziel.textContent.trim();
+            // Unter macOS öffnet Obsidian ein natives Menü, das nicht im DOM steht: für die Messung davor ausschalten (rechtsklickMenue der Brücke, gemessen 2026-10-28), danach zurück.
+            const nativ = app.vault.getConfig("nativeMenus");
+            app.vault.setConfig("nativeMenus", false);
+            document.querySelector(".okit-hub-more").click();
+            await new Promise(r => setTimeout(r, 600));
+            const eintraege = [...document.querySelectorAll(".menu .menu-item")];
+            const eintrag = eintraege.find(e => e.textContent.trim() === name);
+            if (!eintrag) { app.vault.setConfig("nativeMenus", nativ === undefined ? true : nativ); document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return { geoeffnet: eintraege.length > 0, gewaehlt: null, aktiv: null, sichtbar: false }; }
+            eintrag.click();
+            app.vault.setConfig("nativeMenus", nativ === undefined ? true : nativ);
+            await new Promise(r => setTimeout(r, 800));
+            const aktiv = [...document.querySelectorAll(".okit-hub-tab")].find(t => t.classList.contains("is-active"));
+            return { geoeffnet: true, gewaehlt: name, aktiv: aktiv ? aktiv.textContent.trim() : null, sichtbar: !!aktiv && getComputedStyle(aktiv).display !== "none" && aktiv.getBoundingClientRect().right <= document.querySelector(".okit-hub-tabs").getBoundingClientRect().right + 1 };
+          `);
+          // Zurück auf den ersten Tab, damit die folgenden Punkte im Ausgangszustand laufen.
+          await main.evaluate(`document.querySelector(".okit-hub-tab")?.click(); return true;`).catch(() => undefined);
+        }
       } finally {
         await main.evaluate(`
           app.workspace.rightSplit.setSize(${userWidth});
@@ -1142,12 +1175,23 @@ async function main(): Promise<void> {
       }
       // Die GEMESSENE Breite steht mit im Detail: wirkt die Mutation nicht, sieht man es hier,
       // statt einen Layout-Defekt im Plugin zu suchen (CORE-TEST-14).
-      record("Tab-Leiste bricht bei schmaler Sidebar um, statt zu stauchen",
-        narrow.zeilen > wide.zeilen,
-        `${WIDE}px (ist ${wide.breite}px) → ${wide.zeilen} Zeile(n) · ${NARROW}px (ist ${narrow.breite}px) → ${narrow.zeilen} Zeile(n)`);
-      record("Kein Tab rutscht aus der Leiste heraus",
-        !wide.ueberlauf && !narrow.ueberlauf,
-        "kein horizontaler Überlauf bei beiden Breiten");
+      // Die schmale Breite trägt die Aussage (240 px kommen an, gemessen); die weite ist Beigabe: das Fenster (1024 px) klemmt die Seitenleiste, setSize(420) kam in zwei Läufen nicht an („ist 0px“).
+      if (narrow.breite === 0) {
+        for (const n of ["Tab-Leiste bleibt bei schmaler Sidebar einzeilig, der Rest liegt hinter dem Menü-Knopf", "Kein Tab rutscht aus der Leiste heraus"] as const)
+          unmeasured(n, `Sidebar-Breite nicht angekommen: ${NARROW}px (ist ${narrow.breite}px)`);
+      } else {
+        const weit = wide.breite > 0 ? `${WIDE}px (ist ${wide.breite}px): ${wide.zeilen} Zeile · ${wide.sichtbar} sichtbar + ${wide.versteckt} im Menü` : `${WIDE}px: nicht angekommen (Beigabe)`;
+        record("Tab-Leiste bleibt bei schmaler Sidebar einzeilig, der Rest liegt hinter dem Menü-Knopf",
+          narrow.zeilen === 1 && narrow.versteckt > 0 && narrow.mehrKnopf && narrow.sichtbar + narrow.versteckt === narrow.gesamt && narrow.aktivSichtbar,
+          `${NARROW}px (ist ${narrow.breite}px): ${narrow.zeilen} Zeile · ${narrow.sichtbar} sichtbar + ${narrow.versteckt} im Menü von ${narrow.gesamt} · Knopf ${narrow.mehrKnopf ? "da" : "fehlt"} · aktiver Tab ${narrow.aktivSichtbar ? "sichtbar" : "NICHT sichtbar"} · ${weit}`);
+        record("Kein Tab rutscht aus der Leiste heraus",
+          !narrow.ueberlauf && (wide.breite === 0 || (!wide.ueberlauf && wide.zeilen === 1)),
+          `kein horizontaler Überlauf (${NARROW}px${wide.breite > 0 ? ` und ${wide.breite}px` : ""})`);
+      }
+      if (menu === null) unmeasured("Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar", "kein Menü-Knopf in der schmalen Leiste");
+      else if (!menu.geoeffnet) unmeasured("Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar", "der letzte Tab war schon sichtbar oder das Menü steht nicht im DOM");
+      else record("Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar", menu.gewaehlt !== null && menu.aktiv === menu.gewaehlt && menu.sichtbar,
+        `gewählt „${menu.gewaehlt ?? "—"}“ · aktiv „${menu.aktiv ?? "—"}“ · sichtbar ${menu.sichtbar}`);
     }
 
     // --- 1./2. Einstellungen öffnen, Zeilen lesen ---------------------------

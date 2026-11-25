@@ -147,13 +147,5 @@ describe("Bereichsliste aus code-kit (Welle 37)", () => {
     expect(extractLinks("Anfang\n---\nup: \"[[Eltern]]\"\n---")).toEqual(["Eltern"]);
   });
 
-  // Gemessen 2026-11-19 (kp2d): `[[[[[…` und ein langer Backtick-Lauf waren in der eigenen Fassung quadratisch.
-  it("ist linear bei [[[[[… und bei einem langen Backtick-Lauf (vorher quadratisch)", () => {
-    for (const text of ["[".repeat(60000), "`".repeat(60000) + "x"]) {
-      const t0 = performance.now();
-      extractLinks(text);
-      maskProtected(text);
-      expect(performance.now() - t0).toBeLessThan(1500);
-    }
-  });
+  // Linearität (`[[[[[…`, Backtick-Lauf, Fuzz): tests/linear-fuzz.test.ts.
 });

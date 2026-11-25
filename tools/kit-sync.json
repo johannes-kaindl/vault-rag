@@ -196,7 +196,8 @@
       "from": "src/testing",
       "modules": [
         "kit-css",
-        "obsidian-mock"
+        "obsidian-mock",
+        "linear-probe"
       ]
     },
     {

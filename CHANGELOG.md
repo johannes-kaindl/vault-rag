@@ -1,8 +1,6 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (without a `v` prefix).
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (without a `v` prefix).
 
 ## [Unreleased]
 
@@ -16,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - Kit pins move to obsidian-kit 0.111.0 and code-kit 0.91.1.
 - **The system prompt setting gains three buttons: load the shipped prompt into the empty field, copy the prompt in use, and reset (obsidian-kit 0.110.0).** Resetting puts a prompt you wrote into the clipboard first, so it is never lost. A shipped prompt that sits in the field unchanged, in either language and with or without notes, counts as the default and keeps following the interface language and the context; before, only the old German default did. A prompt you wrote stays as it is.
 - **The hub tab bar stays on one line; tabs that do not fit sit behind a "More tabs" menu (obsidian-kit 0.107.0).** On a phone the six tabs wrapped into two or three rows and took 91 px from the chat; now the bar is one row and the active tab is always visible, the rest opens in the native menu.
+- **The custom instruction for reformatting opens in the Kit text dialog (obsidian-kit `promptText`).** Ctrl/Cmd+Enter confirms; an empty instruction keeps the dialog open with the cursor in the field instead of doing nothing.
 - **Internal cleanup, no visible change:** the reformat preview uses the Kit run slot (`createRunSlot`) instead of its own abort-controller bookkeeping, and the link writer uses the Kit `detectEol` instead of its own copy.
 - **Reformatting protects a fenced block inside a quote, a callout or a list item as code, and no longer slows down on a long run of `[` or backticks.** Which places the model must not touch (wikilinks, embeds, inline code, fenced blocks) now comes from the code-kit span reader. Visible effects: a fence in a callout (`> ```…`) or under a list marker is code, so links inside it are left alone and not counted; a link whose target spans a line break is no link (as in Obsidian); a code span may run over a line break inside one paragraph; comments (`<!-- … -->`, `%% … %%`) go to the model as one placeholder and come back unchanged. A selection of 60,000 `[` or backticks used to take seconds and is now instant. Measured on 4,009 notes of a real vault: the link list differs in 26, all of them one of the cases above.
 

@@ -685,3 +685,10 @@ button.okit-hub-more.is-hidden { display: none; }
 .okit-chat-archive-unreadable { padding: var(--size-4-2) var(--size-4-3); color: var(--text-muted); font-size: var(--font-ui-smaller); border-top: var(--border-width) solid var(--background-modifier-border); }
 /* Auf Mobil sind die Symbole mindestens 44 px hoch und breit (Zielgröße): 4 × 12 = 48 px. Die Stufe --size-4-11 gibt es in Obsidian nicht (Pilot 2026-10-27: Zielgröße blieb bei 30 × 26 px); die Zeile wächst mit. */
 .is-mobile .okit-chat-archive-actions .clickable-icon { min-width: var(--size-4-12); min-height: var(--size-4-12); display: flex; align-items: center; justify-content: center; }
+
+/* uebernommen aus src/vendor/kit-obsidian/system-prompt-setting.ts (SYSTEM_PROMPT_SETTING_CSS), obsidian-kit 0.111.0 */
+.okit-sysprompt-setting { flex-wrap: wrap; }
+.okit-sysprompt-setting > .setting-item-control { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; }
+.okit-sysprompt-textarea { width: 100%; min-height: 8em; font-family: var(--font-monospace); }
+.okit-sysprompt-warnings { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
+.okit-sysprompt-warnings:empty { display: none; }

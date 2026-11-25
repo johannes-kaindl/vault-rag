@@ -6,6 +6,8 @@ import {
   LEGACY_SYSTEM_PROMPT,
   effectiveSystemPrompt,
   migrateSystemPrompt,
+  shippedSystemPrompt,
+  SHIPPED_SYSTEM_PROMPT_VARIANTS,
 } from "../src/settings_core";
 
 afterEach(() => setLang("en"));
@@ -105,5 +107,39 @@ describe("migrateSystemPrompt", () => {
 
   it("toleriert umgebenden Whitespace am alten Default", () => {
     expect(migrateSystemPrompt(`  ${LEGACY_SYSTEM_PROMPT}  `)).toBe("");
+  });
+});
+
+/**
+ * Umstieg auf den Kit-Baustein system-prompt-setting (Welle 38): jeder je ausgelieferte Text — beide Sprachen, mit und ohne Kontext, dazu die
+ * Altvorgabe — gilt als „nicht angepasst“. Sonst fröre ein in der Oberfläche geladener und gespeicherter Text die Sprache oder die Kontext-Fassung ein.
+ */
+describe("ausgelieferte Fassungen (Kit prompt-override)", () => {
+  it("SHIPPED_SYSTEM_PROMPT_VARIANTS enthält die Altvorgabe und alle vier ausgelieferten Texte", () => {
+    setLang("en");
+    const en = [effectiveSystemPrompt("", true), effectiveSystemPrompt("", false)];
+    setLang("de");
+    const de = [effectiveSystemPrompt("", true), effectiveSystemPrompt("", false)];
+    for (const x of [LEGACY_SYSTEM_PROMPT, ...en, ...de]) expect(SHIPPED_SYSTEM_PROMPT_VARIANTS).toContain(x);
+  });
+
+  it("ein gespeicherter englischer Auslieferungstext folgt der deutschen Oberfläche und dem Kontext", () => {
+    setLang("en");
+    const enMitKontext = shippedSystemPrompt(true);
+    setLang("de");
+    expect(effectiveSystemPrompt(enMitKontext, true)).toBe(shippedSystemPrompt(true));
+    expect(effectiveSystemPrompt(enMitKontext, false)).toBe(shippedSystemPrompt(false));
+  });
+
+  it("Migration beim Laden räumt jede ausgelieferte Fassung, nicht nur die Altvorgabe", () => {
+    setLang("de");
+    const de = shippedSystemPrompt(false);
+    setLang("en");
+    expect(migrateSystemPrompt(de)).toBe("");
+    expect(migrateSystemPrompt(`${shippedSystemPrompt(true)}\n`)).toBe("");
+  });
+
+  it("ein eigener Text wird beim Senden nicht getrimmt", () => {
+    expect(effectiveSystemPrompt("\nEigen.\n", true)).toBe("\nEigen.\n");
   });
 });

@@ -66,19 +66,6 @@ export function tableToList(md: string): string | null {
   ).join("\n");
 }
 
-export interface SelectionAffix { lead: string; core: string; trail: string }
-
-/** Zerlegt eine Auswahl in erhaltenswerten Rand-Whitespace und den zu transformierenden Kern.
- *  `lead` behält nur den Zeilenumbruch-Anteil (ein reiner Spalten-Einzug gehört zum Kern,
- *  sonst würde er nur an die erste Ergebniszeile geklebt). */
-export function splitSelectionAffix(text: string): SelectionAffix {
-  const rawLead = /^\s*/.exec(text)![0];
-  const trail = /\s*$/.exec(text)![0];
-  const lead = rawLead.slice(0, rawLead.lastIndexOf("\n") + 1);
-  const core = text.slice(lead.length, text.length - trail.length);
-  return { lead, core, trail };
-}
-
 // Die Block-Start-Marker stammen aus obsidian-transmute/src/core/presets/remove-newlines.ts
 // (uebernommen 2026-09-30): eine Zeile, die so beginnt, wird weder an die davor noch an die
 // danach gezogen. Dort als Regex ohne Zustand, hier zeilenweise MIT Fence-Zustand — die

@@ -3,6 +3,8 @@ import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
 import type { EndpointConfig } from "./endpoint_config";
 import { t as uebersetze } from "./vendor/kit/i18n";
+import { EN, DE } from "./i18n/strings";
+import { effectivePrompt, isShippedPrompt } from "./vendor/kit/prompt-override";
 import type { EndpointChoice } from "./vendor/kit/endpoint-source";
 
 /** Obsidian-freie Settings-Wahrheit: Interface, Defaults, Endpoint-Migration.
@@ -112,19 +114,31 @@ export const LEGACY_SYSTEM_PROMPT =
  * sichtbarer Widerspruch, den niemand sich erklaeren koennte. Nach der Migration ist das
  * Feld leer, und leer heisst sichtbar "der Default gilt".
  *
- * Ein selbst geschriebener Prompt bleibt unangetastet: nur der woertliche Alt-Default gilt
- * als uebernommen.
+ * Ein selbst geschriebener Prompt bleibt unangetastet: nur eine woertliche ausgelieferte Fassung
+ * (Alt-Default oder eine der vier heutigen, `SHIPPED_SYSTEM_PROMPT_VARIANTS`) gilt als uebernommen.
  */
 export function migrateSystemPrompt(stored: string): string {
-  return stored.trim() === LEGACY_SYSTEM_PROMPT ? "" : stored;
+  return isShippedPrompt(stored, SHIPPED_SYSTEM_PROMPT_VARIANTS) ? "" : stored;
+}
+
+/** Jeder je ausgelieferte Text des Chat-Prompts: die Altvorgabe und die vier heutigen Fassungen (EN/DE, mit und ohne Kontext). Als `legacy` des Kit-Bausteins
+ *  `prompt-override` gilt jede davon als „nicht angepasst“: Wer den mitgelieferten Text ins Feld lädt und stehen lässt oder ihn in einer anderen Sprache
+ *  zurückkopiert, friert weder die Sprache noch die Kontext-Fassung ein (Welle 38, Umstieg auf `system-prompt-setting`). */
+export const SHIPPED_SYSTEM_PROMPT_VARIANTS: readonly string[] = [...new Set([
+  LEGACY_SYSTEM_PROMPT,
+  EN["chat.systemPrompt.default"], EN["chat.systemPrompt.defaultNoContext"],
+  DE["chat.systemPrompt.default"], DE["chat.systemPrompt.defaultNoContext"],
+])];
+
+/** Der ausgelieferte Text in der Oberflächensprache — mit Kontext (der, den das Einstellungsfeld als Platzhalter zeigt) oder ohne. */
+export function shippedSystemPrompt(hasContext = true): string {
+  return uebersetze(hasContext ? "chat.systemPrompt.default" : "chat.systemPrompt.defaultNoContext");
 }
 
 /** Der wirksame Chat-Prompt. Ein selbst geschriebener bleibt in jedem Fall unverändert; der Default richtet sich nach dem
  *  tatsächlich mitgeschickten Kontext (Spec 2026-09-17, E8): nur mit Notizen verspricht er Antworten aus ihnen. */
 export function effectiveSystemPrompt(stored: string, hasContext = true): string {
-  const eigen = stored.trim();
-  if (!eigen || eigen === LEGACY_SYSTEM_PROMPT) return uebersetze(hasContext ? "chat.systemPrompt.default" : "chat.systemPrompt.defaultNoContext");
-  return stored;
+  return effectivePrompt(stored, shippedSystemPrompt(hasContext), SHIPPED_SYSTEM_PROMPT_VARIANTS);
 }
 
 /** Prä-0.31-Schlüssel, die `mergeSettings` aus einer alten data.json mitkopiert (Object.assign

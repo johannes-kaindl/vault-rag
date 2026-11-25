@@ -69,7 +69,7 @@ import { McpTools } from "./mcp/tools";
 import { generateToken } from "./mcp/auth";
 import { pickTransform, promptInstruction } from "./reformat_picker";
 import { buildTransforms, transformLabel, type TransformDef } from "./reformat_transforms";
-import { splitSelectionAffix } from "./reformat_mechanical";
+import { splitSelectionAffix } from "./vendor/kit/editor-span";
 import { ReformatPreviewModal } from "./reformat_preview_modal";
 import { maskProtected, integrityProblem } from "./protect_markup";
 import { ReformatReadiness, readinessMessage, canRun, isRangeStale } from "./reformat_selection_state";

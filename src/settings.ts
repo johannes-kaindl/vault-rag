@@ -1,5 +1,5 @@
 import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon } from "obsidian";
-import type { SettingDefinitionItem, SettingDefinitionGroup } from "obsidian";
+import type { SettingDefinitionItem, SettingDefinitionGroup, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
 import { resolveCapabilities } from "./capabilities";
 import type { LlmConnection } from "./vendor/kit-obsidian/llm-connection";
@@ -10,7 +10,8 @@ import { copyToClipboard } from "./vendor/kit-obsidian/clipboard";
 import { FolderSuggest } from "./vendor/kit-obsidian/folder-suggest";
 import { githubHelpUrls, helpSettingDefinition } from "./vendor/kit-obsidian/help-setting";
 import { renderSettingDefinitions, settingBodyHost, refreshSettingsTab } from "./vendor/kit-obsidian/settings_walker";
-import { DEFAULT_SETTINGS, type ReformatPreset, normalizeTemplateDir, type VaultRagSettings } from "./settings_core";
+import { DEFAULT_SETTINGS, type ReformatPreset, normalizeTemplateDir, type VaultRagSettings, SHIPPED_SYSTEM_PROMPT_VARIANTS, shippedSystemPrompt } from "./settings_core";
+import { systemPromptSettingDefinition } from "./vendor/kit-obsidian/system-prompt-setting";
 import { splitList } from "./vendor/kit/split-list";
 import type { EmbeddingConnection } from "./vendor/kit-obsidian/embedding-connection";
 import type { EndpointListStrings } from "./vendor/kit-obsidian/endpoint-list";
@@ -359,13 +360,26 @@ export class VaultRagSettingTab extends PluginSettingTab {
       { name: t("settings.chat.contextNotes.name"), desc: t("settings.chat.contextNotes.desc"),
         control: { type: "slider", key: "chatK", min: 0, max: 20, step: 1, displayFormat: (v: number) => (v === 0 ? t("settings.chat.contextNotes.off") : String(v)) } },
       { name: t("settings.chat.contextBudget.name"), desc: "", render: this.renderBudget },
-      { name: t("settings.chat.systemPrompt.name"), desc: t("settings.chat.systemPrompt.desc"),
-        control: { type: "textarea", key: "chatSystemPrompt", rows: 8 } },
+      this.systemPromptRow(),
       { name: t("settings.chat.inputPosition.name"), desc: t("settings.chat.inputPosition.desc"),
         control: { type: "dropdown", key: "chatInputPosition", options: { bottom: t("settings.chat.inputPosition.optionBottom"), top: t("settings.chat.inputPosition.optionTop") } } },
       { name: t("settings.chat.enterSends.name"), desc: t("settings.chat.enterSends.desc"),
         control: { type: "toggle", key: "enterSends" } },
     ] };
+  }
+
+  /** Systemprompt-Zeile aus dem Kit (`system-prompt-setting`, UI-STANDARD §8): leer heißt ausgeliefert, Laden, Kopieren, Zurücksetzen über die Zwischenablage.
+   *  Als Platzhalter steht der Text mit Kontext in der Oberflächensprache; welcher ausgelieferte Text beim Senden gilt (mit oder ohne Kontext), entscheidet
+   *  `effectiveSystemPrompt`. Jede ausgelieferte Fassung gilt als „nicht angepasst“ (`SHIPPED_SYSTEM_PROMPT_VARIANTS`). Die Beschreibung bleibt die eigene:
+   *  sie sagt, dass der Notiz-Kontext angehängt wird und die Vorgabe der Sprache folgt (Fachwissen, das der Kit-Text nicht kennt). */
+  private systemPromptRow(): SettingDefinitionRender {
+    return systemPromptSettingDefinition({
+      value: this.plugin.settings.chatSystemPrompt,
+      shipped: shippedSystemPrompt(true),
+      legacy: SHIPPED_SYSTEM_PROMPT_VARIANTS,
+      onChange: async (v) => { this.plugin.settings.chatSystemPrompt = v; await this.plugin.saveSettings(); },
+      strings: { lang: getLang(), desc: t("settings.chat.systemPrompt.desc") },
+    });
   }
 
   /** „Vergangene Chats“ (Kit `chat-archive-settings`): Ordner im Vault und Aufbewahrung. Texte und die Prüfung des Ordners kommen aus dem Kit; ein ungültiger Ordner wird nicht

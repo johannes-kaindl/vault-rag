@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { transposeTable, tableToList, splitSelectionAffix, removeLineBreaks } from "../src/reformat_mechanical";
+import { transposeTable, tableToList, removeLineBreaks } from "../src/reformat_mechanical";
+import { splitSelectionAffix } from "../src/vendor/kit/editor-span";
 import { TRANSFORMS } from "../src/reformat_transforms";
 
 describe("transposeTable", () => {
@@ -69,7 +70,7 @@ describe("transform wrap-callout", () => {
   });
 });
 
-describe("splitSelectionAffix", () => {
+describe("splitSelectionAffix (code-kit editor-span, wie runTransform es nutzt)", () => {
   const cases: Array<[string, string]> = [
     ["Trailing-Newline bleibt erhalten", "| A |\n| --- |\n| 1 |\n"],
     ["Regressionsfall: reiner Spalten-Einzug gehört zum Kern", "    - item a\n    - item b"],

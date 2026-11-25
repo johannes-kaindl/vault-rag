@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { DEFAULT_SETTINGS, VaultRagSettings, applyDestructive, VaultRagSettingTab } from "../src/settings";
-import { normalizeChatArchiveSettings } from "../src/settings_core";
+import { normalizeChatArchiveSettings, shippedSystemPrompt, LEGACY_SYSTEM_PROMPT } from "../src/settings_core";
 import { clampChatKeep, DEFAULT_CHAT_KEEP } from "../src/vendor/kit-obsidian/chat-archive-settings";
 import { makeFakeEl, Setting } from "./__mocks__/obsidian";
 import { findUntranslatedSinks } from "./i18n/sink_guard";
@@ -159,7 +159,7 @@ describe("DEFAULT_SETTINGS Endpunkte", () => {
 
 const DECLARATIVE_KEYS = [
   "k","minSim","exclude","debounceMs","embedThrottle","showStatusBar","hideIndexFolder",
-  "chatK","chatSystemPrompt","chatInputPosition","enterSends",
+  "chatK","chatInputPosition","enterSends",
   "smartApplyEnabled","templateDir",
   "smartApplyMaxTokens","smartApplyDefaultMode",
 ] as const;
@@ -403,9 +403,9 @@ describe("getSettingDefinitions – Struktur", () => {
     expect(g).toBeTruthy();
     const items = g.items as any[];
     const keys = items.filter(i => i.control).map(i => i.control.key);
-    expect(keys).toEqual(["chatK", "chatSystemPrompt", "chatInputPosition", "enterSends"]);
-    // Endpunkte, Modelldetails, Fähigkeiten, Budget = 4 render-Hatches — kein globales Modellfeld mehr
-    expect(items.filter(i => typeof i.render === "function").length).toBe(4);
+    expect(keys).toEqual(["chatK", "chatInputPosition", "enterSends"]);
+    // Endpunkte, Modelldetails, Fähigkeiten, Budget, Systemprompt (Kit system-prompt-setting) = 5 render-Hatches — kein globales Modellfeld mehr
+    expect(items.filter(i => typeof i.render === "function").length).toBe(5);
     // Die Thinking-Test-Aktion ist entfallen: die Antwortpruefung und „Letzte Anfrage“ ersetzen sie
     expect(items.filter(i => typeof i.action === "function").length).toBe(0);
   });
@@ -575,5 +575,45 @@ describe("getSettingDefinitions – Hilfe-Zeile", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+/** Systemprompt-Zeile aus dem Kit (Welle 38): Altwert übernommen, ausgelieferter Text als Platzhalter, Speichern normalisiert. */
+describe("Systemprompt-Zeile (Kit system-prompt-setting)", () => {
+  function renderPromptRow(stored: string) {
+    const host = makeFakeHost();
+    host.settings.chatSystemPrompt = stored;
+    const { tab } = makeTab(host);
+    const g = (tab.getSettingDefinitions() as any[]).find(d => d.heading === "Chat");
+    const row = (g.items as any[]).find(i => i.name === "System prompt");
+    expect(row).toBeTruthy();
+    const setting = new Setting(makeFakeEl());
+    row.render(setting);
+    const field = (setting as any).components.find((c: any) => c.inputEl?.tagName === "TEXTAREA");
+    return { host, field };
+  }
+
+  it("ein gespeicherter eigener Prompt steht nach dem Umstieg unverändert im Feld (Migration)", () => {
+    const { field } = renderPromptRow("Antworte als Haiku.\n");
+    expect(field.getValue()).toBe("Antworte als Haiku.\n");
+    expect(field.placeholder).toBe(shippedSystemPrompt(true));
+  });
+
+  it("die Altvorgabe ist nach dem Laden leer (migrateSystemPrompt) und das Feld zeigt den Platzhalter", () => {
+    const { field } = renderPromptRow("");
+    expect(field.getValue()).toBe("");
+  });
+
+  it("Speichern normalisiert: ausgelieferter Text und Altvorgabe werden leer, eigener Text bleibt", async () => {
+    const { host, field } = renderPromptRow("");
+    field.onChangeCB(shippedSystemPrompt(true));
+    await vi.waitFor(() => { expect(host.saveSettings).toHaveBeenCalledTimes(1); });
+    expect(host.settings.chatSystemPrompt).toBe("");
+    field.onChangeCB(`  ${LEGACY_SYSTEM_PROMPT}`);
+    await vi.waitFor(() => { expect(host.saveSettings).toHaveBeenCalledTimes(2); });
+    expect(host.settings.chatSystemPrompt).toBe("");
+    field.onChangeCB("Eigen.");
+    await vi.waitFor(() => { expect(host.saveSettings).toHaveBeenCalledTimes(3); });
+    expect(host.settings.chatSystemPrompt).toBe("Eigen.");
   });
 });

@@ -74,7 +74,7 @@ Dot-folders (`.obsidian/`, `.trash/`, …) are always skipped and need no exclud
 | Chat endpoints / model | LLM used for chat, Smart Apply and LLM reformatting; each row may add its own API key (kept in Obsidian's keychain, not in `data.json`) and model (no model-guard here — chat has no index to protect). The list is tried in order and the first reachable row is used; if none answers, chat reports “No chat endpoint is reachable” instead of trying a dead row | `http://localhost:1234` · `qwen3` |
 | Context notes | How many retrieved notes are offered as context; `0` ("Off") sends none and makes no embedding request. While embedding is paused only pinned notes go along | `5` |
 | Context budget | Maximum characters of context; ceiling follows the model window | `12000` |
-| System prompt | Grounding instruction sent with every conversation. Leave it empty and the built-in default follows the context: it promises answers from your notes only when notes actually go along; a prompt you wrote is never changed | see settings |
+| System prompt | Grounding instruction sent with every conversation. Leave it empty and the built-in default follows the context and the interface language: it promises answers from your notes only when notes actually go along; a prompt you wrote is never changed. *Edit shipped prompt* loads the default into the empty field (left unchanged, it still counts as the default), the copy icon copies the prompt in use, the reset icon empties the field and puts your own text into the clipboard first | see settings |
 | Input position | Composer above or below the transcript | bottom |
 | Enter sends | On: Enter sends, Shift+Enter newline · Off: reversed | on |
 

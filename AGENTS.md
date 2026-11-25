@@ -79,6 +79,7 @@ Die Gotchas zu einem Bereich stehen in `.claude/rules/` und laden, sobald eine D
 - Bevor du eine Entscheidung „bewusst so" oder eine Abweichung von der Leitkonvention übernimmst: `docs/internal/decisions.md`.
 - Vor einem Release oder einer Store-Einreichung: Skill `plugin-release-setup` und `../AGENTS.md` (Abschnitt Store-Einreichung).
 - Vor README-Bildern: Skill `readme-shots`; vor dem Einrichten eines Treibers: Skill `gui-smoke-setup`.
+- Bevor du an `scripts/messrahmen/` arbeitest oder misst: `docs/internal/messrahmen.md`.
 
 ## Memory
 

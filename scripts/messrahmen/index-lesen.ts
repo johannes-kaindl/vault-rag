@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { loadContainerIndex } from "../../src/vendor/kit/index-store";
 import { CONTAINER_FILE } from "../../src/vendor/kit/index-container";
-import type { IndexStorage, VectorIndex } from "../../src/vendor/kit/vector-index";
+import { VectorIndex, type IndexStorage } from "../../src/vendor/kit/vector-index";
 
 export interface GeladenerIndex {
   index: VectorIndex;
@@ -56,4 +56,17 @@ export async function ladeIndexKopie(pfad: string): Promise<GeladenerIndex> {
   const dateiBytes = statSync(join(ordner, CONTAINER_FILE)).size;
   const matrixBytes = r.index.count * r.index.dim;
   return { index: r.index, ordner, dateiBytes, matrixBytes, ramBytes: matrixBytes * 4 };
+}
+
+/** Ein Index ohne die Zeilen, deren Notiz im Vault `vault` nicht (mehr) liegt: nur im Speicher, für die Messung. Tote Zeilen (umbenannte
+ *  oder gelöschte Notizen, die der Index noch trägt) stehen im Plugin in jeder Trefferliste und belegen Rangplätze; mit diesem Schalter
+ *  misst der Lauf die Rangfolge, die ein sauber gefegter Index hätte. */
+export function ohneToteZeilen(index: VectorIndex, vault: string): { index: VectorIndex; entfernt: number } {
+  const behalten: number[] = [];
+  index.paths.forEach((p, i) => { if (existsSync(join(vault, p))) behalten.push(i); });
+  const dim = index.dim;
+  const vecs = new Float32Array(behalten.length * dim);
+  behalten.forEach((r, j) => vecs.set(index.vectors.subarray(r * dim, (r + 1) * dim), j * dim));
+  const paths = behalten.map((r) => index.paths[r] ?? "");
+  return { index: new VectorIndex({ ...index.manifest, count: paths.length }, paths, vecs), entfernt: index.count - paths.length };
 }

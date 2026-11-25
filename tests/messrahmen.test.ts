@@ -3,7 +3,10 @@
  * Messrahmen (scripts/messrahmen/): Kern, Prüfer, Adress-Sperre und der Trockenlauf gegen die Attrappe mit Gegenprobe in beiden Richtungen
  * (CORE-TEST-01, CORE-TEST-24). Der Trockenlauf startet zwei lokale HTTP-Server auf freien Ports und baut einen Index im Temp-Ordner.
  */
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ohneToteZeilen } from "../scripts/messrahmen/index-lesen";
 import { describe, expect, it } from "vitest";
 import { pruefeLokaleAdresse } from "../scripts/messrahmen/endpunkt";
 import { istPrivateAdresse, leseFragenliste, masse, pruefe, qwen3Praefix, rangVon, schreibeFragen, type Fall } from "../scripts/messrahmen/kern";
@@ -107,6 +110,25 @@ describe("Messrahmen: gleiche Rechnung wie das Plugin", () => {
     const b = facade.searchVector(e.vec, { k: s.k, minSim: s.minSim });
     expect(b).toEqual(a);
     expect(a.hits.map((h) => h.path)).toEqual(["n0.md", "n3.md"]);
+  });
+});
+
+describe("Messrahmen: ohne tote Zeilen", () => {
+  it("lässt Zeilen ohne Notiz im Vault weg und behält die Vektoren der übrigen", () => {
+    const vault = mkdtempSync(join(tmpdir(), "vault-rag-tote-"));
+    try {
+      writeFileSync(join(vault, "a.md"), "a");
+      writeFileSync(join(vault, "c.md"), "c");
+      const m = new Uint8Array([127, 0, 0, 127, 90, 90]);
+      const index = parseIndex({ schema_version: 2, embedding_model: "t", index_dim: 2, scale: 127, count: 3, granularity: "note", quant: "int8" }, ["a.md", "b.md", "c.md"], m.buffer);
+      const r = ohneToteZeilen(index, vault);
+      expect(r.entfernt).toBe(1);
+      expect(r.index.paths).toEqual(["a.md", "c.md"]);
+      expect(Array.from(r.index.vectorFor("c.md") ?? [])).toEqual(Array.from(index.vectorFor("c.md") ?? []));
+      expect(r.index.manifest.count).toBe(2);
+    } finally {
+      rmSync(vault, { recursive: true, force: true });
+    }
   });
 });
 

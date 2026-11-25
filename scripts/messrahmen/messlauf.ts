@@ -7,6 +7,7 @@
  *
  * --praefix "<Text>"  Präfix des Arms `praefix` (Escape \n erlaubt); Vorgabe die Qwen3-Embedding-Vorlage aus der Modellkarte.
  * --ohne-endpunkt     nur Verwandte (kein Embedding-Aufruf).
+ * --ohne-tote-zeilen <vault>  Zeilen, deren Notiz im Vault fehlt, für die Messung weglassen (nur im Speicher; misst einen gefegten Index).
  * --ausschliessen <p> zusätzlicher Pfad-Präfix, der in keiner Trefferliste steht (mehrfach).
  * --schwelle-suche / --schwelle-verwandte / --schwelle-chat <n>  Rang, bis zu dem ein Fall besteht (Vorgabe 10, 10, chatK).
  * Ein Modell, das nicht das des Index ist, lehnt der Lauf ab (die Vektoren lägen in einem anderen Raum); --modell-abweichung-erlaubt hebt das auf.
@@ -15,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { berichtJson, berichtMarkdown } from "./bericht";
 import { alleArgs, arg, leseEinstellungen, messdateienImIndex, pflicht, schalter, schreibeAusgabe, zahlArg } from "./cli";
 import { embedderFuer } from "./endpunkt";
-import { ladeIndexKopie } from "./index-lesen";
+import { ladeIndexKopie, ohneToteZeilen } from "./index-lesen";
 import { leseFragenliste, praefixAusArgument, qwen3Praefix, tabelle, type Teil } from "./kern";
 import { fuehreMesslaufAus, type Arm, type Paar } from "./messlauf-lib";
 
@@ -27,6 +28,14 @@ const fragenDatei = arg("fragen");
 const paareDatei = arg("paare");
 
 const geladen = await ladeIndexKopie(indexPfad);
+const fegeVault = arg("ohne-tote-zeilen");
+let toteZeilen = 0;
+if (fegeVault) {
+  const g = ohneToteZeilen(geladen.index, fegeVault);
+  toteZeilen = g.entfernt;
+  geladen.index = g.index;
+  console.error(`ohne tote Zeilen: ${toteZeilen} von ${toteZeilen + g.index.count} Zeilen weggelassen (Notiz fehlt im Vault)`);
+}
 const m = geladen.index.manifest as typeof geladen.index.manifest & { built_at?: string };
 if (modell !== null && modell !== m.embedding_model && !schalter("modell-abweichung-erlaubt")) {
   console.error(`ABBRUCH: der Index trägt ${m.embedding_model}, angefragt wäre ${modell}.`);
@@ -57,7 +66,7 @@ const kopf = {
   datum: new Date().toISOString().slice(0, 16).replace("T", " "),
   indexModell: m.embedding_model, indexGebaut: m.built_at ?? "", zeilen: geladen.index.count, dim: geladen.index.dim,
   dateiBytes: geladen.dateiBytes, matrixBytes: geladen.matrixBytes, ramBytes: geladen.ramBytes, endpunktModell: modell,
-  einstellungen, arme, fragenAktiv: fragen.filter((f) => f.aktiv).length, fragenGestrichen: fragen.filter((f) => !f.aktiv).length, paare: paare.length,
+  einstellungen, arme, fragenAktiv: fragen.filter((f) => f.aktiv).length, fragenGestrichen: fragen.filter((f) => !f.aktiv).length, paare: paare.length, toteZeilenWeggelassen: fegeVault ? toteZeilen : null,
 };
 console.log(tabelle(ergebnis.zeilen));
 const aus = arg("aus"), json = arg("json");

@@ -17,6 +17,8 @@ export interface BerichtKopf {
   fragenAktiv: number;
   fragenGestrichen: number;
   paare: number;
+  /** `null`: Index wie gelesen; Zahl: so viele Zeilen ohne Notiz im Vault für die Messung weggelassen */
+  toteZeilenWeggelassen?: number | null;
 }
 
 const mb = (b: number): string => `${(b / 1e6).toFixed(2).replace(".", ",")} MB`;
@@ -32,7 +34,7 @@ export function berichtMarkdown(k: BerichtKopf, e: MesslaufErgebnis): string {
   return [
     `# Messlauf vault-rag ${k.datum}`,
     "",
-    `- Index: ${k.zeilen} Zeilen, ${k.dim} Dimensionen, Modell \`${k.indexModell}\`, gebaut ${k.indexGebaut || "unbekannt"}`,
+    `- Index: ${k.zeilen} Zeilen, ${k.dim} Dimensionen, Modell \`${k.indexModell}\`, gebaut ${k.indexGebaut || "unbekannt"}${k.toteZeilenWeggelassen != null ? `; ${k.toteZeilenWeggelassen} tote Zeilen (Notiz fehlt im Vault) für die Messung weggelassen` : ""}`,
     `- Größe: Datei ${mb(k.dateiBytes)}, int8-Matrix ${mb(k.matrixBytes)}, Arbeitsgedächtnis float32 ${mb(k.ramBytes)}`,
     `- Endpunkt-Modell: ${k.endpunktModell === null ? "keins (nur Verwandte)" : `\`${k.endpunktModell}\``}`,
     `- Einstellungen: k ${s.k}, minSim ${s.minSim}, chatK ${s.chatK}, Ausschluss ${s.exclude.length === 0 ? "keiner" : s.exclude.map((x) => `\`${x}\``).join(", ")}`,

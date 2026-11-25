@@ -33,7 +33,7 @@ Alle Skripte laufen über `node scripts/messrahmen/start.mjs <name> [--argumente
 | `fragen-vorschlag` | Fragen aus zufälligen Notizen als Streichliste | lokales Chat-Modell |
 | `attrappe` | den Attrappen-Endpunkt von Hand starten | nein |
 
-Wichtige Schalter von `messlauf`: `--index` (Ordner der Kopie), `--endpunkt`, `--modell`, `--fragen`, `--paare`, `--einstellungen` (die `data.json` des Plugins: k, minSim, exclude, chatK), `--arme basis,praefix`, `--praefix`, `--aus` (Markdown), `--json`. Die vollständige Liste steht im Kopf jeder Datei.
+Wichtige Schalter von `messlauf`: `--index` (Ordner der Kopie), `--endpunkt`, `--modell`, `--fragen`, `--paare`, `--einstellungen` (die `data.json` des Plugins: k, minSim, exclude, chatK), `--arme basis,praefix`, `--praefix`, `--ohne-tote-zeilen <vault>` (Zeilen, deren Notiz im Vault fehlt, nur für die Messung weglassen: misst einen gefegten Index), `--aus` (Markdown), `--json`. Die vollständige Liste steht im Kopf jeder Datei.
 
 ## Daten liegen nicht im Repo
 

@@ -1,6 +1,7 @@
 import { getLang, setLang, t } from "./vendor/kit/i18n";
 import type { ApiHit, ApiOverrides, ApiResult } from "./plugin_api";
 import type { NotIndexedCause } from "./retrieval_facade";
+import { isPlainObject } from "./vendor/kit/settings_schema";
 
 /** Werkzeug-Anbieter (Branch feat/tool-provider): vault-rag beschreibt seine Fähigkeiten als
  *  LLM-Werkzeuge, ein Wirt (koda-agent) montiert sie, statt sie nachzubauen. Form:
@@ -184,9 +185,6 @@ export function toolDefinitions(opts?: ToolsOptions, registry: readonly ToolImpl
   return inLang(opts?.lang, () => registry.map(i => ({ name: i.name, writes: i.writes, ...i.define() })));
 }
 
-function isRecord(x: unknown): x is Record<string, unknown> {
-  return x !== null && typeof x === "object" && !Array.isArray(x);
-}
 
 /** Führt ein Werkzeug aus. Wirft nie. Gelesen werden nur die im Schema genannten Felder — auch
  *  ein `exclude`, das ein Modell mitschicken könnte, erreicht die Quelle nicht (Nutzergrenze).
@@ -200,9 +198,9 @@ export async function runTool(
   try {
     const impl = registry.find(i => i.name === name);
     if (!impl) return inLang(lang, () => ({ ok: false, reason: "unknown-tool", message: t("tools.msg.unknownTool", name) }));
-    const a = isRecord(args) ? args : {};
+    const a = isPlainObject(args) ? args : {};
     // Kein Objekt (null, Text, Liste): das erste Pflichtfeld ist das, was fehlt.
-    const bad = isRecord(args) ? impl.check(a) : (impl.define().parameters.required[0] ?? "args");
+    const bad = isPlainObject(args) ? impl.check(a) : (impl.define().parameters.required[0] ?? "args");
     if (bad !== null) return inLang(lang, () => ({ ok: false, reason: "bad-args", field: bad, message: t("tools.msg.badArgs", bad) }));
     if (impl.writes) {
       const denied = (): ApiToolResult => inLang(lang, () => ({ ok: false, reason: "needs-confirm", message: t("tools.msg.needsConfirm") }));

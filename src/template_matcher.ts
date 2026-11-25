@@ -1,12 +1,11 @@
 import { parseFrontmatter } from "./frontmatter";
+import { locateFrontmatter, splitFrontmatter } from "./vendor/kit/frontmatter";
 import type { FmValue } from "./frontmatter";
 import type { ApplyMode } from "./note_restructurer";
 
 export interface TemplateSection { heading: string; level: number; placeholder: string; guidance: string }
 export interface TemplateSpec { type: string; keys: string[]; fmDefaults: Record<string, FmValue>; fmGuidance?: Record<string, string>; sections: TemplateSection[]; defaultMode: ApplyMode; raw: string }
 
-// Lokal — chunker.ts exportiert seine FRONTMATTER_RE nicht.
-const FRONTMATTER_RE = /^---\s*\n([\s\S]*?)\n---\s*\n?/;
 
 /** Entfernt %% ... %%-Annotationen (auch mehrzeilig). Zeilen, die danach nur noch
  *  Whitespace enthalten, werden zur Leerzeile kollabiert (kein leerer Zeilenmüll). */
@@ -30,9 +29,9 @@ export function extractAnnotations(text: string): string {
 
 /** type: aus dem Frontmatter-Block. null wenn kein Frontmatter oder kein type-Key. */
 export function extractType(noteText: string): string | null {
-  const fm = FRONTMATTER_RE.exec(noteText);
+  const fm = locateFrontmatter(noteText);
   if (!fm) return null;
-  const m = /^type:\s*(.+)$/m.exec(fm[1]);
+  const m = /^type:\s*(.+)$/m.exec(fm.raw);
   if (!m) return null;
   const raw = m[1].trim();
   return raw.replace(/^["'](.*)["']$/, "$1").trim() || null;
@@ -147,7 +146,7 @@ export async function detectType(notePath: string, deps: DetectDeps): Promise<Ty
   }
 
   // (b) Aktiven Body LIVE einbetten + search(vec) → gewichteter Vote über top-k Hit-Typen.
-  const body = text.replace(FRONTMATTER_RE, "");
+  const { body } = splitFrontmatter(text);
   try {
     const vec = await deps.embed(body);
     const hits = deps.search(vec, { k: RAG_K, minSim: RAG_MIN_SIM, exclude: ["Templates/"] });

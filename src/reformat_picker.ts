@@ -1,6 +1,7 @@
-import { App, FuzzySuggestModal, Modal, ButtonComponent } from "obsidian";
+import { App, FuzzySuggestModal } from "obsidian";
 import { TransformDef, transformLabel } from "./reformat_transforms";
 import { t } from "./vendor/kit/i18n";
+import { promptText } from "./vendor/kit-obsidian/prompt-text";
 
 class TransformPicker extends FuzzySuggestModal<TransformDef> {
   private settled = false;
@@ -25,31 +26,14 @@ export function pickTransform(app: App, items: TransformDef[]): Promise<Transfor
   return new Promise(resolve => new TransformPicker(app, items, resolve).open());
 }
 
-class InstructionModal extends Modal {
-  private settled = false;
-  private value = "";
-  constructor(app: App, private done: (v: string | null) => void) { super(app); }
-  private settle(v: string | null): void { if (!this.settled) { this.settled = true; this.done(v); } }
-  onOpen(): void {
-    const { contentEl } = this;
-    contentEl.createEl("h2", { text: t("picker.instruction.title") });
-    const ta = contentEl.createEl("textarea", { cls: "vault-rag-reformat-instruction" });
-    ta.setAttr("rows", "3");
-    ta.setAttr("placeholder", t("picker.instruction.placeholder"));
-    ta.addEventListener("input", () => { this.value = ta.value; });
-    const row = contentEl.createDiv({ cls: "modal-button-container" });
-    new ButtonComponent(row).setButtonText(t("picker.cancel")).onClick(() => this.close());
-    new ButtonComponent(row).setButtonText(t("picker.reformat")).setCta()
-      .onClick(() => { const v = this.value.trim(); if (v) { this.settle(v); this.close(); } });
-    window.setTimeout(() => ta.focus(), 0);
-  }
-  onClose(): void {
-    this.contentEl.empty();
-    window.setTimeout(() => this.settle(null), 0);
-  }
-}
-
-/** Öffnet ein kleines Textfeld für die Freitext-Anweisung; getrimmter Text oder null (abgebrochen/leer). */
+/** Freitext-Anweisung über den Kit-Dialog `promptText` (Textfeld, Strg/Cmd+Enter bestätigt, leer bleibt offen); getrimmter Text oder null (abgebrochen). */
 export function promptInstruction(app: App): Promise<string | null> {
-  return new Promise(resolve => new InstructionModal(app, resolve).open());
+  return promptText(app, {
+    title: t("picker.instruction.title"),
+    placeholder: t("picker.instruction.placeholder"),
+    multiline: true,
+    rows: 3,
+    okLabel: t("picker.reformat"),
+    cancelLabel: t("picker.cancel"),
+  });
 }

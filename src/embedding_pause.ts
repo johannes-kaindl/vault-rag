@@ -3,6 +3,7 @@
  *  testbar bleibt. Pause ist eine Entscheidung, kein Fehler: Aufrufer zeigen `paused`, nie `offline`. */
 
 import type { Embedder } from "./vendor/kit/embeddings-client";
+import { errorMessage } from "./vendor/kit/error-message";
 
 export const EMBEDDING_PAUSE_KEY = "vault-retrieval:embedding-paused";
 
@@ -11,7 +12,7 @@ export type PauseStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** Schreiben in den gesperrten Speicher. Lesen wirft nie (gilt als nicht pausiert), Schreiben meldet sich typisiert. */
 export class EmbeddingPauseStorageError extends Error {
   constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause));
+    super(errorMessage(cause));
     this.name = "EmbeddingPauseStorageError";
   }
 }

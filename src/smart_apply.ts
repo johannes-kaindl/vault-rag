@@ -35,6 +35,7 @@ import { MODE_SMART_APPLY } from "./request_profile";
 import { t } from "./vendor/kit/i18n";
 import { isTruncated } from "./vendor/kit/sampling-profiles";
 import { newTurnId } from "./lab_client";
+import { errorMessage } from "./vendor/kit/error-message";
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -397,7 +398,7 @@ export class SmartApply {
       fmRoundtripCheck = {
         id: "fm-roundtrip",
         ok: false,
-        detail: t("smartApply.check.fmRoundtripFailed", err instanceof Error ? err.message : String(err)),
+        detail: t("smartApply.check.fmRoundtripFailed", errorMessage(err)),
       };
       const checks: CheckResult[] = [parseCheck, permCheck, fmRoundtripCheck, fmSourceCheck, ...truncationCheck()];
       if (additionsTargetCheck !== null) checks.push(additionsTargetCheck);
@@ -428,7 +429,7 @@ export class SmartApply {
     try {
       newBody = assembleBody(tpl, cleanedAssignment, blocks);
     } catch (err) {
-      assembleError = err instanceof Error ? err.message : String(err);
+      assembleError = errorMessage(err);
       newBody = originalParsed.body;
     }
 

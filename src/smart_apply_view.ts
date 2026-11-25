@@ -9,6 +9,7 @@ import { buildModelBar, type ModelBar, type ModelBarConnection } from "./vendor/
 import type { HubPanel, TabId } from "./hub_panel";
 import type { ApplyMode } from "./note_restructurer";
 import { buildReasoningBlock, buildStreamArea, type StreamArea } from "./vendor/kit-obsidian/stream-area";
+import { errorMessage } from "./vendor/kit/error-message";
 
 // Re-export for consumers (e.g. tests) that import from this module
 export type { ApplyProposal, ApplyResult, SectionDiff } from "./smart_apply";
@@ -783,7 +784,7 @@ export class SmartApplyPanel implements HubPanel {
       proposal.proposedText = assembleProposedText(proposal.assembly, this.selection, this.auditTrail);
       this.state = "diff";
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       if (msg === "abgebrochen") {
         this.errorText = t("smartApply.discardedState");
         this.state = "error";
@@ -817,7 +818,7 @@ export class SmartApplyPanel implements HubPanel {
       }
       // reason === "blocked" → stay in diff (guard banner already explains it)
     } catch (e) {
-      new Notice(t("smartApply.error", e instanceof Error ? e.message : String(e)));
+      new Notice(t("smartApply.error", errorMessage(e)));
     } finally {
       this.accepting = false;
     }
@@ -864,7 +865,7 @@ export class SmartApplyPanel implements HubPanel {
     try {
       await undo();
     } catch (e) {
-      new Notice(t("smartApply.error", e instanceof Error ? e.message : String(e)));
+      new Notice(t("smartApply.error", errorMessage(e)));
       return; // Write fehlgeschlagen → Zustand nicht togglen (bliebe sonst inkonsistent zur Platte)
     }
     // Im applied-Zustand bleiben, aber als „rückgängig gemacht" — der Button wird zu Redo.
@@ -878,7 +879,7 @@ export class SmartApplyPanel implements HubPanel {
     try {
       await redo();
     } catch (e) {
-      new Notice(t("smartApply.error", e instanceof Error ? e.message : String(e)));
+      new Notice(t("smartApply.error", errorMessage(e)));
       return;
     }
     this.undone = false;

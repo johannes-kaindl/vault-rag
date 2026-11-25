@@ -99,6 +99,7 @@ import { lehneLaunchAb } from "../../tools/obsidian-cdp/zweitinstanz.js";
 import { EN, DE } from "../src/i18n/strings";
 import { LLM_CONNECTION_STRINGS_EN, LLM_CONNECTION_STRINGS_DE } from "../src/vendor/kit-obsidian/llm-connection-strings";
 import { CHAT_WINDOW_STRINGS_EN, CHAT_WINDOW_STRINGS_DE } from "../src/vendor/kit-obsidian/chat-window-strings";
+import { errorMessage } from "../src/vendor/kit/error-message";
 
 /** Neu im Chat-Fenster (Kit 0.73.0/0.74.0), als Funktionsausdruck für `evaluate`: Neu ist bei leerem Gespräch und im Lauf gesperrt (ein blinder Klick liefe ins Leere), und
  *  bei Aufbewahrung 0 — die Vorgabe dieses Plugins — fragt es zurück. Darum: läuft eine Antwort (Senden-Knopf trägt `mod-warning`), erst anhalten; dann Neu klicken, wenn es
@@ -1575,7 +1576,7 @@ async function main(): Promise<void> {
           // `fetch failed` allein sagt nichts — der Grund steckt in `cause` (undici).
           const c = (e as { cause?: { code?: string; message?: string } }).cause;
           const cause = c ? ` (${c.code ?? c.message ?? "?"})` : "";
-          warm = `Fehler: ${e instanceof Error ? e.message : String(e)}${cause}`;
+          warm = `Fehler: ${errorMessage(e)}${cause}`;
         }
       }
       console.log(`  (Chat-Endpunkt aufgewärmt: ${warm} nach ${Math.round((Date.now() - warmStart) / 1000)} s)`);

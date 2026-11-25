@@ -1,5 +1,6 @@
 import { parseFrontmatter } from "./frontmatter";
 import { extractType, resolveTemplateForType } from "./template_matcher";
+import { baseName, splitFileName } from "./vendor/kit/rel-path";
 
 export interface TemplateRank {
   templatePath: string;
@@ -29,8 +30,10 @@ function dot(a: Float32Array, b: Float32Array): number {
   return s;
 }
 
+/** Anzeigename einer Vorlage: letzter Pfadabschnitt ohne `.md` (andere Endungen bleiben stehen). */
 function basename(path: string): string {
-  return path.replace(/^.*\//, "").replace(/\.md$/i, "");
+  const { stem, ext } = splitFileName(path);
+  return ext === "md" ? stem : baseName(path);
 }
 
 /** Rankt Vorlagen nach direkter Cosinus-Ähnlichkeit der aktiven Notiz zum Vorlagen-Text.

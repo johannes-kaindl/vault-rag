@@ -70,7 +70,10 @@
         "fences",
         "throttle-embedder",
         "prompt-override",
-        "editor-span"
+        "editor-span",
+        "ensure-dir",
+        "settings_schema",
+        "num"
       ]
     },
     {
@@ -169,7 +172,8 @@
         "write-ports",
         "copy-button",
         "setting-body-host",
-        "system-prompt-setting"
+        "system-prompt-setting",
+        "prompt-text"
       ],
       "rewrite": [
         [

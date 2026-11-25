@@ -1,6 +1,7 @@
 import { VaultAdapter } from "./index";
 import { normalizeFolder } from "./vendor/kit/folder-hide";
 import { CONTAINER_FILE } from "./vendor/kit/index-container";
+import { ensureDir, type DirStore } from "./vendor/kit/ensure-dir";
 
 const INDEX_BINARY_FILES = [CONTAINER_FILE, "notes.i8"];
 // manifest.json bewusst zuletzt (Reload-Trigger-Konvention, vgl. live_indexer.persist)
@@ -16,13 +17,15 @@ const LEGACY_REQUIRED_FILES = ["notes.i8", "paths.json", "manifest.json"];
 
 /**
  * Kopiert die Index-Dateien von `from` nach `to` (Copy, kein Move) — kein Reindex,
- * kein In-Memory-Risiko. Fehlende Dateien werden still übersprungen.
+ * kein In-Memory-Risiko. Fehlende Dateien werden still übersprungen. Der Zielordner entsteht samt Eltern über `ensureDir`
+ * (code-kit): ein Index-Ordner wie `a/b` braucht `a`, und `adapter.mkdir` ist nicht auf jeder Plattform rekursiv. `exists` kommt aus `DirStore`,
+ * nicht aus dem `VaultAdapter`-Kerninterface (das bleibt unberührt); Obsidians Adapter hat beides.
  */
-export async function migrateIndex(adapter: VaultAdapter, from: string, to: string): Promise<void> {
+export async function migrateIndex(adapter: VaultAdapter & DirStore, from: string, to: string): Promise<void> {
   const src = normalizeFolder(from);
   const dst = normalizeFolder(to);
   if (dst === "" || src === dst) return;
-  await adapter.mkdir(dst);
+  await ensureDir(adapter, dst);
   for (const f of INDEX_BINARY_FILES) {
     try { await adapter.writeBinary(`${dst}/${f}`, await adapter.readBinary(`${src}/${f}`)); }
     catch { /* fehlende Datei überspringen */ }

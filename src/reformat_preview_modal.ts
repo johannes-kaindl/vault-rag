@@ -4,6 +4,7 @@ import { t } from "./vendor/kit/i18n";
 import { buildStreamArea, type StreamArea } from "./vendor/kit-obsidian/stream-area";
 import { writeClipboard } from "./vendor/kit/clipboard";
 import { createRunSlot } from "./vendor/kit/run-slot";
+import { errorMessage } from "./vendor/kit/error-message";
 
 export interface ReformatPreviewOpts {
   /** Der markierte Ur-Text (nur Anzeige). */
@@ -129,7 +130,7 @@ export class ReformatPreviewModal extends Modal {
       if (!run.isCurrent()) return;
       this.stopWaitTimer();
       this.contentEl.querySelector("h2")?.setText(t("reformatPreview.title"));
-      this.area?.setTail(t("reformatPreview.error", e instanceof Error ? e.message : String(e)));
+      this.area?.setTail(t("reformatPreview.error", errorMessage(e)));
       this.applyBtn?.setDisabled(true);
       this.copyBtn?.setDisabled(true);
     } finally {

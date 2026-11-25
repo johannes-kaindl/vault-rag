@@ -450,10 +450,6 @@ button.okit-hub-more.is-hidden { display: none; }
 }
 .vault-rag-reformat-stream .okit-stream-status:empty { display: none; }
 
-.vault-rag-reformat-instruction {
-  width: 100%;
-}
-
 .vault-rag-reformat-panel {
   padding: var(--size-4-2);
 }
@@ -692,3 +688,14 @@ button.okit-hub-more.is-hidden { display: none; }
 .okit-sysprompt-textarea { width: 100%; min-height: 8em; font-family: var(--font-monospace); }
 .okit-sysprompt-warnings { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
 .okit-sysprompt-warnings:empty { display: none; }
+
+/* uebernommen aus src/vendor/kit-obsidian/prompt-text.ts (PROMPT_TEXT_CSS), obsidian-kit 0.111.0 */
+/* Ein Feld füllt die Zeile: eine Adresse oder ein Kommentar ist lang, und ein Feld von Standardbreite schnitt den Platzhalter ab (anysource-sideloader, asl-url-field). */
+.okit-prompt-field { display: block; width: 100%; box-sizing: border-box; }
+textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12) * 2); }
+/* Mit Fokus gewinnt Obsidians input:focus (Rand und Schein in der Fokusfarbe, gemessen 1.15.1: der Fehlerrand blieb grau), also nennt die Regel den Fokus mit. */
+.okit-prompt-field[aria-invalid="true"], .okit-prompt-field[aria-invalid="true"]:focus { border-color: var(--text-error); }
+.okit-prompt-field[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--text-error); }
+/* Die Meldung ist Text (der zweite Kanal neben der Randfarbe); leer behält sie ihren Platz nicht, der Dialog darf beim ersten Fehler wachsen. */
+.okit-prompt-error { margin: var(--size-4-1) 0 0; color: var(--text-error); font-size: var(--font-ui-small); }
+.okit-prompt-error:empty { display: none; }

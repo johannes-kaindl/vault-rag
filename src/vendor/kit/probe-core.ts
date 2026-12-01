@@ -1,6 +1,7 @@
-// vendored from code-kit@0.91.1, src/ts/pure/probe-core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.96.0, src/ts/pure/probe-core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/scripts/probe_core.ts (rang, auswahlReihenfolge, vergleicheLaeufe) und index-probe.ts (Kandidatenregel), 2026-10-17; Gleichstand nach UTF-16 statt localeCompare
 import { stripFrontmatter } from "./chunker";
+import { fnv1a32 } from "./fnv1a";
 
 /**
  * Core of the self-find probe: pick a stable, scattered sample of notes, query the index with each note's own text,
@@ -22,13 +23,7 @@ export interface ProbeFile { path: string; mtime: number }
  * selection and two runs before and after a reindex shared no note at all (2026-09-05).
  */
 export function probeRank(path: string, seed: number): number {
-  let h = 0x811c9dc5;
-  const s = `${seed}:${path}`;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
+  return fnv1a32(`${seed}:${path}`);
 }
 
 /** Sorts by `rank(path)` ascending; equal ranks fall back to UTF-16 code unit order of the path (never

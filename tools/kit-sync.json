@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.111.0"
+      "ref": "0.115.0"
     },
     "code-kit": {
-      "ref": "0.91.1"
+      "ref": "0.96.0"
     }
   },
   "targets": [
@@ -75,7 +75,10 @@
         "settings_schema",
         "num",
         "link-resolver",
-        "loopback"
+        "loopback",
+        "is-record",
+        "regexp-escape",
+        "fnv1a"
       ]
     },
     {
@@ -175,7 +178,8 @@
         "copy-button",
         "setting-body-host",
         "system-prompt-setting",
-        "prompt-text"
+        "prompt-text",
+        "plugin-settings"
       ],
       "rewrite": [
         [

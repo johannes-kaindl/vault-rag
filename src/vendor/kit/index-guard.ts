@@ -1,4 +1,4 @@
-// vendored from code-kit@0.91.1, src/ts/pure/index-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.96.0, src/ts/pure/index-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/src/index_guard.ts, 2026-10-11 (Änderungen: `noUncheckedIndexedAccess`-clean; neu `assertDimSafeToPersist` und die Art "dim-mismatch"; sonst Code und Meldungen unverändert)
 // Pure core: decisions where data can be lost, in one place and testable in isolation. Origin: vault-rag (spec 2026-07-10, index robustness).
 // The message texts are German and stay as they were: the consumer's tests and its users' notices carry them.
@@ -323,31 +323,71 @@ export function findDeadVectorPaths(paths: string[], vectors: Float32Array, dim:
  * gefaehrliche Gegenfehler setzte voraus, dass ein Schreibvorgang weder mtime noch Groesse
  * veraendert.
  *
+ * Since Welle 38 (order K13, vault-rag "10–18 embedding requests per minute"): by default only a NEWER mtime (or another
+ * size) is stale, not any mtime that differs. Why: a synced index carries the stamps of the device that embedded last. Two
+ * devices whose files differ only in mtime (a sync service or a copy that does not keep mtime) re-embedded each other's
+ * rows forever with `"differs"`: B saw A's stamp as stale, embedded, persisted B's stamps; A saw those as stale, and so on, at
+ * the rate of the drain. With `"newer"` the device with the newer mtime embeds a row at most once and stamps it with its
+ * mtime; the other device sees an older file, keeps the newer stamp (the live indexer takes the stamps over on `init` and only
+ * re-stamps what it embeds), and the loop ends.
+ * The price, named: a file whose mtime is OLDER than its stamp and whose size is the same is not re-embedded, even if its
+ * content differs (a backup restored with its old mtime; a git checkout sets the mtime to now and is caught). The index holds
+ * no content hash to decide that case (deliberate: reading every note costs ~768 ms per 44 MB, `index-container`), so it is
+ * not decided but COUNTED: {@link findOlderThanStampPaths} lists exactly these rows, so a status line can show them instead of
+ * passing them over silently. A caller that needs the old rule passes `{ mtime: "differs" }`.
+ *
  * @param paths      Pfade des Containers, in Zeilenreihenfolge
  * @param stamps     Stempel je Zeile — `undefined` bei Altbestand: dann wird NICHTS gemeldet
  *                   (ein vor dieser Version gebauter Index ist nicht verdaechtig, nur ungeprueft)
  * @param aktuell    heutiger Stand je Pfad; ein fehlender Eintrag ist eine geloeschte Notiz und
  *                   gehoert `diffIndexVsVault`, nicht hier — sonst meldeten zwei Waechter denselben Fund
+ * @param options    `mtime`: `"newer"` (default) — stale is a newer mtime or another size; `"differs"` — any other mtime or
+ *                   size (the rule before Welle 38)
  */
 export function findStaleVectorPaths(
   paths: string[],
   stamps: readonly (readonly [number, number])[] | undefined,
   aktuell: ReadonlyMap<string, readonly [number, number]>,
+  options: { mtime?: "newer" | "differs" } = {},
+): string[] {
+  const differs = options.mtime === "differs";
+  return stampedRows(paths, stamps, aktuell, (jetzt, [mtime, size]) =>
+    jetzt[1] !== size || (differs ? jetzt[0] !== mtime : jetzt[0] > mtime));
+}
+
+/**
+ * The rows `findStaleVectorPaths` with the default `"newer"` does NOT report although the file differs from its stamp: same
+ * size, mtime OLDER than the stamp. On a device whose copies are older than the other device's (the usual two-device case)
+ * this is many rows and no defect; it is the gap in the guard's view, to be shown as a number (like
+ * {@link countUnstampedRows}), not as an alarm. Same rules for missing stamps and placeholder rows as the guard.
+ */
+export function findOlderThanStampPaths(
+  paths: string[],
+  stamps: readonly (readonly [number, number])[] | undefined,
+  aktuell: ReadonlyMap<string, readonly [number, number]>,
+): string[] {
+  return stampedRows(paths, stamps, aktuell, (jetzt, [mtime, size]) => jetzt[1] === size && jetzt[0] < mtime);
+}
+
+function stampedRows(
+  paths: string[],
+  stamps: readonly (readonly [number, number])[] | undefined,
+  aktuell: ReadonlyMap<string, readonly [number, number]>,
+  hit: (jetzt: readonly [number, number], stamp: readonly [number, number]) => boolean,
 ): string[] {
   if (!stamps || stamps.length !== paths.length) return [];
-  const stale: string[] = [];
+  const out: string[] = [];
   for (let r = 0; r < paths.length; r++) {
     const path = paths[r] ?? "";
     const jetzt = aktuell.get(path);
     const stamp = stamps[r];
     if (!jetzt || !stamp) continue;
-    const [mtime, size] = stamp;
     // Ungeprueft ist nicht verdaechtig — dieselbe Regel wie fuer einen ganzen Index ohne
     // Stempel, nur zeilenweise. Ohne sie meldete jede Platzhalter-Zeile dauerhaft „veraltet".
-    if (mtime === UNBEKANNTER_STEMPEL[0] && size === UNBEKANNTER_STEMPEL[1]) continue;
-    if (jetzt[0] !== mtime || jetzt[1] !== size) stale.push(path);
+    if (stamp[0] === UNBEKANNTER_STEMPEL[0] && stamp[1] === UNBEKANNTER_STEMPEL[1]) continue;
+    if (hit(jetzt, stamp)) out.push(path);
   }
-  return stale;
+  return out;
 }
 
 /**

@@ -117,7 +117,8 @@
         "block-writer",
         "note-edit",
         "filename-sanitizer-source",
-        "plugin-id"
+        "plugin-id",
+        "link-target"
       ],
       "rewrite": [
         [
@@ -193,7 +194,9 @@
         "create-note",
         "file-snapshot",
         "path-reservation",
-        "safe-file-name"
+        "safe-file-name",
+        "open-note",
+        "resolve-link"
       ],
       "rewrite": [
         [

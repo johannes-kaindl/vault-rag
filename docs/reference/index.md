@@ -15,7 +15,7 @@
 | Open sidebar — chat | `Open vault chat` | |
 | Start a new conversation | `Start new chat` | Only while the sidebar is open; same as the **New** icon in the chat (it asks first when *Keep past chats* is `0`) |
 | Open a past chat | `Open past chats…` | Only while the sidebar is open and *Keep past chats* is above `0`; opens the list of saved chats |
-| Open sidebar — reformat | `Open reformat panel` | |
+| Open sidebar — reformat | `Open reformat` | |
 | Reformat selection | `Reformat section` | Also in the editor context menu |
 | Smart Apply on active note | `Open Smart Apply` | Only when Smart Apply is enabled |
 | Reindex vault | `Reindex vault` | Full rebuild; needs the embedding endpoint |

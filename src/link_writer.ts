@@ -4,6 +4,7 @@
 
 import { wikilinkOf } from "./vendor/kit/frontmatter";
 import { detectEol } from "./vendor/kit/text-window";
+import { escapeRegExp as escapeRe } from "./vendor/kit/regexp-escape";
 
 export type WriteResult =
   | { ok: true; content: string; changed: boolean }
@@ -15,10 +16,6 @@ export function linkTargetOf(path: string): string {
 
 function basenameOf(target: string): string {
   return target.split("/").pop() ?? target;
-}
-
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Link auf `path` in `text` — voller Pfad oder nackter Basename, jeweils optional mit

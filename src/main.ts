@@ -75,6 +75,7 @@ import { maskProtected, integrityProblem } from "./protect_markup";
 import { ReformatReadiness, readinessMessage, canRun } from "./reformat_selection_state";
 import { captureSelection as captureKitSelection, type CapturedSelection } from "./vendor/kit-obsidian/capture-selection";
 import { acceptPanel } from "./vendor/kit-obsidian/panel-accept";
+import { openNote } from "./vendor/kit-obsidian/open-note";
 import { ACCEPT_STRINGS_DE, ACCEPT_STRINGS_EN } from "./vendor/kit-obsidian/panel-accept-strings";
 import { mainMarkdownView } from "./vendor/kit-obsidian/main-markdown-view";
 import { readNoteText } from "./vendor/kit/note-edit";
@@ -169,6 +170,9 @@ export default class VaultRagPlugin extends Plugin {
   private readonly runningIndexers = new Set<LiveIndexer>();
   /** Der Indexer, der gerade einen Voll-Reindex rechnet (`reindexVault`), sonst null. Die Live-Handler schreiben auf ihn (`indexerForLive`), nicht auf `this.liveIndexer`. */
   private reindexingIndexer: LiveIndexer | null = null;
+  /** Embedding-Fehler im Drain seit dem Laden (gezählt je Versuch) und die Notizen, die schon gemeldet wurden. */
+  drainEmbedFailures = 0;
+  private drainFailedReported = new Set<string>();
   private pendingQueue!: PendingQueue;
   private debounceTimers = new Map<string, number>();
   embeddingProgress: EmbeddingProgress = {
@@ -290,8 +294,7 @@ export default class VaultRagPlugin extends Plugin {
   }
 
   private openPath = (p: string): void => {
-    const f = this.app.vault.getAbstractFileByPath(p);
-    if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
+    void openNote(this.app, p); // Kit: Datei per Pfad, sonst nichts (wie bisher still)
   };
 
   /** Liest die Markierung der Notiz im Hauptbereich (Kit `captureSelection`, auch mit dem Fokus im Seitenpanel) und schreibt
@@ -1997,13 +2000,30 @@ export default class VaultRagPlugin extends Plugin {
     await this.runIndexOp(async () => {
       try {
         this.embeddingProgress.isEmbedding = true;
+        const failed: string[] = [];
         for (const path of paths) {
+          let content: string;
+          try { content = await this.app.vault.adapter.read(path); }
+          catch { continue; /* Datei gelöscht oder unlesbar — überspringen */ }
           try {
-            const content = await this.app.vault.adapter.read(path);
             const updated = await this.underEmbedOp("drain", () => li.update(path, content, this.stampOf(path)));
             if (this.stampOf(path)) this.stampGap.stamped(path);
             if (updated === "empty") this.emptyNotePaths.add(path); else this.emptyNotePaths.delete(path);
-          } catch { /* Datei gelöscht oder unlesbar — überspringen */ }
+            this.drainFailedReported.delete(path);
+          } catch (e) {
+            // Ein Embedding-Fehler (zu große Notiz, Zeitüberschreitung, Server) ist kein Löschen: zurücklegen und zählen wie der Voll-Reindex
+            // (`report.failed`), gemeldet einmal je Notiz, damit ein dauerhaft scheiternder Pfad nicht jede Minute eine Notice wirft.
+            console.warn(`vault-rag: Drain konnte ${path} nicht einbetten`, e);
+            failed.push(path);
+          }
+        }
+        if (failed.length > 0) {
+          this.drainEmbedFailures += failed.length;
+          try { await this.pendingQueue.addMany(failed); }
+          catch (e) { console.warn("vault-rag: nicht eingebettete Notizen nicht zurückgelegt", e); }
+          const neu = failed.filter((p) => !this.drainFailedReported.has(p));
+          for (const p of neu) this.drainFailedReported.add(p);
+          if (neu.length > 0) new Notice(t("main.drainEmbedFailed", neu.length));
         }
         // drain() hat in-memory bereits geleert; clear() nicht aufrufen —
         // sonst gehen Paths verloren die während des await-Loops neu reinkamen.

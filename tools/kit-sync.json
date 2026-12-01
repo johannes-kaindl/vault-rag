@@ -78,7 +78,11 @@
         "loopback",
         "is-record",
         "regexp-escape",
-        "fnv1a"
+        "fnv1a",
+        "bytes-equal",
+        "filename-policy",
+        "panel-session",
+        "rounds"
       ]
     },
     {
@@ -111,7 +115,9 @@
         "tool-provider",
         "override-guard",
         "block-writer",
-        "note-edit"
+        "note-edit",
+        "filename-sanitizer-source",
+        "plugin-id"
       ],
       "rewrite": [
         [
@@ -179,7 +185,15 @@
         "setting-body-host",
         "system-prompt-setting",
         "prompt-text",
-        "plugin-settings"
+        "plugin-settings",
+        "capture-selection",
+        "main-markdown-view",
+        "panel-accept",
+        "panel-accept-strings",
+        "create-note",
+        "file-snapshot",
+        "path-reservation",
+        "safe-file-name"
       ],
       "rewrite": [
         [

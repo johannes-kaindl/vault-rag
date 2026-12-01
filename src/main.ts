@@ -2,7 +2,7 @@ import { EmbedCounter } from "./embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "./embedding_pause";
 import type { Embedder } from "./vendor/kit/embeddings-client";
 import { throttleEmbedder } from "./vendor/kit/throttle-embedder";
-import { Component, MarkdownRenderer, Plugin, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, requestUrl, Editor, EditorPosition, MarkdownView, getLanguage } from "obsidian";
+import { Component, MarkdownRenderer, Plugin, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, requestUrl, getLanguage } from "obsidian";
 import "./i18n/strings";
 import { getLang, pickLang, setLang, t } from "./vendor/kit/i18n";
 import { VectorIndex } from "./vendor/kit/vector-index";
@@ -72,7 +72,13 @@ import { buildTransforms, transformLabel, type TransformDef } from "./reformat_t
 import { splitSelectionAffix } from "./vendor/kit/editor-span";
 import { ReformatPreviewModal } from "./reformat_preview_modal";
 import { maskProtected, integrityProblem } from "./protect_markup";
-import { ReformatReadiness, readinessMessage, canRun, isRangeStale } from "./reformat_selection_state";
+import { ReformatReadiness, readinessMessage, canRun } from "./reformat_selection_state";
+import { captureSelection as captureKitSelection, type CapturedSelection } from "./vendor/kit-obsidian/capture-selection";
+import { acceptPanel } from "./vendor/kit-obsidian/panel-accept";
+import { ACCEPT_STRINGS_DE, ACCEPT_STRINGS_EN } from "./vendor/kit-obsidian/panel-accept-strings";
+import { mainMarkdownView } from "./vendor/kit-obsidian/main-markdown-view";
+import { readNoteText } from "./vendor/kit/note-edit";
+import { locateSpan } from "./vendor/kit/editor-span";
 import { ReformatPanel } from "./reformat_panel";
 import { mapStartError, describeStartError, classifySelfCheck, type SelfCheckResult, type StartErrorReason } from "./mcp/mcp_diagnostics";
 import { indexDeltaReadout, healResultMessage } from "./index_delta";
@@ -204,7 +210,7 @@ export default class VaultRagPlugin extends Plugin {
   private mcpServer: McpServerHandle | null = null;
   private mcpLastStartError: StartErrorReason | null = null;
   private mcpOpChain: Promise<void> = Promise.resolve();
-  private lastCapture: { editor: Editor; path: string; from: EditorPosition; to: EditorPosition; text: string } | null = null;
+  private lastCapture: CapturedSelection | null = null;
   private lastReadiness: ReformatReadiness = { kind: "no-editor" };
   private selectionDebounce: number | null = null;
   private reformatPanel: ReformatPanel | null = null;
@@ -288,40 +294,41 @@ export default class VaultRagPlugin extends Plugin {
     if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
   };
 
-  /** Liest den Editor-Zustand und schreibt Auswahl + Bereitschaft mit.
-   *  Wichtig: liegt gerade KEIN Markdown-View vorn (z.B. weil der Fokus im Sidebar-Panel
-   *  ist), bleibt der zuletzt gemerkte Stand stehen — genau dafür existiert die Mitschrift.
-   *  `workspace.activeEditor` ist laut API in diesem Moment null. */
+  /** Liest die Markierung der Notiz im Hauptbereich (Kit `captureSelection`, auch mit dem Fokus im Seitenpanel) und schreibt
+   *  Ziel + Bereitschaft mit. Ist gar keine Notiz offen, bleibt der zuletzt gemerkte Stand stehen; geschrieben wird ohnehin nur,
+   *  wo `acceptPanel` die Markierung in der Notiz wiederfindet. */
   private captureSelection(): void {
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view) return;
-    if (view.getMode() !== "source") {
-      this.lastReadiness = { kind: "reading-mode" };
-      this.lastCapture = null;
+    const r = captureKitSelection(this.app, { strings: { lang: getLang() === "de" ? "de" : "en", readingMode: t("reformat.readingMode"), noSelection: t("reformat.noSelection"), noNote: t("reformat.noEditor") } });
+    if (r.ok) {
+      this.lastCapture = r.target;
+      this.lastReadiness = { kind: "ready", text: r.target.text };
       return;
     }
-    const file = view.file;
-    if (!file) { this.lastReadiness = { kind: "no-editor" }; this.lastCapture = null; return; }
-    const editor = view.editor;
-    const text = editor.getSelection();
-    if (!text.trim()) {
-      this.lastReadiness = { kind: "no-selection" };
-      this.lastCapture = null;
-      return;
-    }
-    this.lastCapture = { editor, path: file.path, from: editor.getCursor("from"), to: editor.getCursor("to"), text };
-    this.lastReadiness = { kind: "ready", text };
+    if (r.reason === "no-note") return;
+    this.lastCapture = null;
+    this.lastReadiness = { kind: r.reason === "reading-mode" ? "reading-mode" : "no-selection" };
   }
 
-  /** Gehört der gemerkte Editor noch zu einer offenen Markdown-Ansicht — mit derselben
-   *  Datei und weiterhin im Bearbeiten-Modus? Der Editor allein genügt nicht: er gehört
-   *  zur View, nicht zur Datei, und überlebt einen Notiz-Wechsel im selben Pane. */
-  private captureIsLive(cap: NonNullable<typeof this.lastCapture>): boolean {
-    return this.app.workspace.getLeavesOfType("markdown").some(leaf =>
-      leaf.view instanceof MarkdownView
-      && leaf.view.editor === cap.editor
-      && leaf.view.getMode() === "source"
-      && leaf.view.file?.path === cap.path);
+  /** Steht die gemerkte Markierung noch in der Notiz (dieselbe Suche wie `acceptPanel`, findet sie auch nach Zeilen darüber)?
+   *  Vor dem Modellaufruf, damit kein Aufruf für eine Stelle läuft, an die nicht mehr geschrieben werden kann. */
+  private async captureStillThere(cap: CapturedSelection): Promise<boolean> {
+    if (!(this.app.vault.getAbstractFileByPath(cap.path) instanceof TFile)) return false;
+    const text = await readNoteText(obsidianWritePorts(this.app), cap.path);
+    return !("problem" in locateSpan(text, cap.from, cap.to, cap.text, cap.noteLines));
+  }
+
+  /** Schreibt das Ergebnis über den Kit-Weg „Markierung ersetzen“ (`acceptPanel`, Ziel `selection`): findet die Markierung wieder,
+   *  lehnt den Lesemodus und eine geänderte Stelle ab und schreibt atomar. Erfolg bleibt still wie bisher, eine Ablehnung steht als Notice. */
+  private async writeSelection(cap: CapturedSelection, text: string): Promise<void> {
+    const lang = getLang() === "de" ? "de" : "en";
+    const out = await acceptPanel({
+      app: this.app,
+      ports: obsidianWritePorts(this.app),
+      lastEditor: () => mainMarkdownView(this.app)?.view ?? null,
+      strings: lang === "de" ? ACCEPT_STRINGS_DE : ACCEPT_STRINGS_EN,
+      readingMode: "refuse",
+    }, { compute: () => ({ ok: true, text }) }, cap, "refine");
+    if (!out.ok) new Notice(out.message);
   }
 
   /** Aktueller Bereitschaftszustand — vom Sidebar-Panel gelesen. */
@@ -1306,10 +1313,7 @@ export default class VaultRagPlugin extends Plugin {
   async runTransform(def: TransformDef, instruction?: string): Promise<void> {
     const cap = this.lastCapture;
     if (!cap || !canRun(this.lastReadiness)) { new Notice(readinessMessage(this.lastReadiness)); return; }
-    if (!this.captureIsLive(cap)) { new Notice(t("main.noteNoLongerOpen")); return; }
-    if (isRangeStale(cap.editor.getRange(cap.from, cap.to), cap.text)) {
-      new Notice(t("main.selectionChangedReselect")); return;
-    }
+    if (!(await this.captureStillThere(cap))) { new Notice(t("main.selectionChangedReselect")); return; }
 
     // Umgebende Leerzeichen nicht in den Transform geben, beim Zurückschreiben wieder anfügen.
     const { lead, core, trail } = splitSelectionAffix(cap.text);
@@ -1317,7 +1321,7 @@ export default class VaultRagPlugin extends Plugin {
     if (def.kind === "mechanical") {
       const result = def.run(core);
       if (result == null) { new Notice(t("main.transformDoesNotFit", transformLabel(def))); return; }
-      cap.editor.replaceRange(lead + result + trail, cap.from, cap.to);
+      await this.writeSelection(cap, lead + result + trail);
       return;
     }
 
@@ -1351,12 +1355,8 @@ export default class VaultRagPlugin extends Plugin {
           };
         }),
       onApply: (result) => {
-        // Erneut prüfen: zwischen Öffnen des Modals und „Anwenden" kann editiert worden sein.
-        if (!this.captureIsLive(cap) || isRangeStale(cap.editor.getRange(cap.from, cap.to), cap.text)) {
-          new Notice(t("main.selectionChangedNothingInserted"));
-          return;
-        }
-        cap.editor.replaceRange(lead + result + trail, cap.from, cap.to);
+        // acceptPanel prüft erneut: zwischen Öffnen des Modals und „Anwenden" kann editiert worden sein.
+        void this.writeSelection(cap, lead + result + trail);
       },
     }).open();
   }

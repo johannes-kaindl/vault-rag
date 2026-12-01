@@ -35,12 +35,6 @@ export function selectionPreview(text: string, maxLen = 60): SelectionPreview {
   return { snippet, lines: lines.length };
 }
 
-/** Steht an der gemerkten Stelle noch der gemerkte Text? Schutz davor, an einer
- *  verschobenen Position zu ersetzen, wenn zwischen Markieren und Klicken editiert wurde. */
-export function isRangeStale(currentText: string, capturedText: string): boolean {
-  return currentText !== capturedText;
-}
-
 export interface TransformGroups { mechanical: MechanicalTransform[]; llm: LlmTransform[] }
 
 /** Teilt die Registry in die zwei Panel-Gruppen. Jeder Eintrag landet in genau einer —

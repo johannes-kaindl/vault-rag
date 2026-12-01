@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  readinessMessage, canRun, selectionPreview, isRangeStale, groupTransforms,
+  readinessMessage, canRun, selectionPreview, groupTransforms,
 } from "../src/reformat_selection_state";
 import { TRANSFORMS } from "../src/reformat_transforms";
 import "../src/i18n/strings"; // Register i18n strings
@@ -43,16 +43,6 @@ describe("selectionPreview", () => {
   it("liefert für leere/reine Whitespace-Auswahl einen leeren Zustand", () => {
     expect(selectionPreview("")).toEqual({ snippet: "", lines: 0 });
     expect(selectionPreview("   \n  ")).toEqual({ snippet: "", lines: 0 });
-  });
-});
-
-describe("isRangeStale", () => {
-  it("ist false, wenn an der Stelle noch derselbe Text steht", () => {
-    expect(isRangeStale("| A |", "| A |")).toBe(false);
-  });
-  it("ist true, sobald der Text abweicht", () => {
-    expect(isRangeStale("| B |", "| A |")).toBe(true);
-    expect(isRangeStale("", "| A |")).toBe(true);
   });
 });
 

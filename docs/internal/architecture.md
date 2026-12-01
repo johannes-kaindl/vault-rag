@@ -4,28 +4,9 @@ Modul-Layout, Obsidian-Grenze und gevendorte Kit-Module von `vault-rag`. Lädt n
 
 ## Architecture principles
 
-**Obsidian-Grenze über `VaultAdapter`:** `src/index.ts` definiert das `VaultAdapter`-Interface
-(`read/readBinary/write/writeBinary/mkdir`). Alle Index-/Embedding-Module sprechen **nur** dieses
-Interface an, nie direkt die Obsidian-API → in Node testbar ohne DOM-Mock (PROF-OBS-03/04).
-**Dieses Interface nicht ohne Not ändern** — Tests und `LiveIndexer` hängen daran.
+**Obsidian-Grenze über `VaultAdapter`:** `src/index.ts` definiert das `VaultAdapter`-Interface (`read/readBinary/write/writeBinary/mkdir`). Alle Index-/Embedding-Module sprechen **nur** dieses Interface an, nie direkt die Obsidian-API → in Node testbar ohne DOM-Mock (PROF-OBS-03/04). **Dieses Interface nicht ohne Not ändern** — Tests und `LiveIndexer` hängen daran.
 
-`obsidian` wird nur an der Kante importiert — **seit 2026-08-23 von `npm run check:pure` erzwungen**
-(Allowlist `EDGE` in `scripts/check-pure.mjs`, Teil von `npm run gate`; wer die Kante verschiebt,
-ändert beide Stellen) — **dreizehn Dateien, hier vollständig aufgezählt**: `main.ts`, `hub_view.ts`,
-`settings.ts`, `http.ts`, die dünnen Modal-/Picker-Wrapper (`note_picker.ts`,
-`template_picker.ts`, `reformat_picker.ts`, `reformat_preview_modal.ts`), das
-`reformat_panel.ts`, `chat_view.ts`, `integrator_panel.ts` und `smart_apply_view.ts` (`setIcon`, der `App`-Typ für die Modellzeile bzw. zusätzlich
-`Notice`) sowie `mcp/http_server.ts` (Platform-Gate, desktop-only). Diese Wrapper
-sind **bewusst nicht unit-getestet** — das Test-Gewicht trägt der pure Kern; neue obsidian-Views
-folgen diesem Muster statt Tests mit DOM-Mocks aufzubauen. Historisch —
-`hub_view.ts` + `main.ts` sind die einzigen View-Layer-obsidian-Importe (Hub-Konsolidierung,
-siehe „Abweichungen"). Die vier Hub-Panels (`view.ts`/`search_view.ts`/`chat_view.ts`/
-`smart_apply_view.ts`) sind obsidian-frei bis auf `setIcon` (`chat_view.ts`, `smart_apply_view.ts`)
-bzw. zusätzlich `Notice` (nur `smart_apply_view.ts`, Fehler-Feedback). `http.ts` kapselt Obsidians
-`requestUrl` (CORS-frei, mobil-tauglich) als einzigen Netz-Helfer — die
-Client-Module (`chat_client`, `embedder`, `capabilities`) sprechen nur `http.ts` an und bleiben damit
-obsidian-frei + in Node testbar. **Streaming:** `ChatClient.stream` ruft seit Welle 15 `llm.complete` der Kit-Verbindung `createLlmConnection` (`vendor/kit-obsidian/llm-connection.ts`, Optionen in `connection_options.ts`), die den Kit-Client `createChatClient` mit `xhrSseTransport` (`XMLHttpRequest` via `onprogress`, weil `requestUrl` nicht streamen kann und `fetch` von der obsidianmd-Lint-Regel gesperrt ist) und `requestUrlTransport` als Fallback ohne Stream. `main.ts` orchestriert:
-`file-Events → Debounce → embed → buildIndex → persist → refresh`.
+`obsidian` wird nur an der Kante importiert — **seit 2026-08-23 von `npm run check:pure` erzwungen** (Allowlist `EDGE` in `scripts/check-pure.mjs`, Teil von `npm run gate`; wer die Kante verschiebt, ändert beide Stellen) — **dreizehn Dateien, hier vollständig aufgezählt**: `main.ts`, `hub_view.ts`, `settings.ts`, `http.ts`, die dünnen Modal-/Picker-Wrapper (`note_picker.ts`, `template_picker.ts`, `reformat_picker.ts`, `reformat_preview_modal.ts`), das `reformat_panel.ts`, `chat_view.ts`, `integrator_panel.ts` und `smart_apply_view.ts` (`setIcon`, der `App`-Typ für die Modellzeile bzw. zusätzlich `Notice`) sowie `mcp/http_server.ts` (Platform-Gate, desktop-only). Diese Wrapper sind **bewusst nicht unit-getestet** — das Test-Gewicht trägt der pure Kern; neue obsidian-Views folgen diesem Muster statt Tests mit DOM-Mocks aufzubauen. Historisch — `hub_view.ts` + `main.ts` sind die einzigen View-Layer-obsidian-Importe (Hub-Konsolidierung, siehe „Abweichungen"). Die vier Hub-Panels (`view.ts`/`search_view.ts`/`chat_view.ts`/ `smart_apply_view.ts`) sind obsidian-frei bis auf `setIcon` (`chat_view.ts`, `smart_apply_view.ts`) bzw. zusätzlich `Notice` (nur `smart_apply_view.ts`, Fehler-Feedback). `http.ts` kapselt Obsidians `requestUrl` (CORS-frei, mobil-tauglich) als einzigen Netz-Helfer — die Client-Module (`chat_client`, `embedder`, `capabilities`) sprechen nur `http.ts` an und bleiben damit obsidian-frei + in Node testbar. **Streaming:** `ChatClient.stream` ruft seit Welle 15 `llm.complete` der Kit-Verbindung `createLlmConnection` (`vendor/kit-obsidian/llm-connection.ts`, Optionen in `connection_options.ts`), die den Kit-Client `createChatClient` mit `xhrSseTransport` (`XMLHttpRequest` via `onprogress`, weil `requestUrl` nicht streamen kann und `fetch` von der obsidianmd-Lint-Regel gesperrt ist) und `requestUrlTransport` als Fallback ohne Stream. `main.ts` orchestriert: `file-Events → Debounce → embed → buildIndex → persist → refresh`.
 
 ### Modul-Layout (`src/`)
 
@@ -326,62 +307,23 @@ main.ts           Plugin-Entry: Hub-View/Ribbon("layers")/Commands/SettingTab re
                   `smartApplyModel` als `opts.model`; leer heißt: Zeilen-Modell (E1, 0.31.0).
 ```
 
-**Index-Format (seit 0.18.0):** EINE Container-Datei `_vaultrag/index.bin` — `"VRIX"` · u32 headerLen LE
-· Header-JSON (Manifest inkl. `paths`, `schema_version: 2`) · Int8-Matrix · CRC32. Ein File statt drei,
-damit Obsidian Sync keine Generationen mischen kann (Spec
-im Vault-Cockpit unter `_SDD/`: `2026-07-29-sync-race-container-index-design.md`). Embedding-Dimension **256**,
-`INT8_SCALE = 127`, **mean**-Aggregation. `pending.json` bleibt eigenständig (Dirty-List, unkritisch).
-Das Prä-0.18-Tripel (`notes.i8`/`paths.json`/`manifest.json`) wird beim ersten Load byte-level migriert.
-Der Index entsteht im Plugin (`LiveIndexer.persist`, Container-Format); ein früherer externer Export (HyperForge) ist stillgelegt. Ein extern erzeugter Index muss dieses Container-Format tragen.
+**Index-Format (seit 0.18.0):** EINE Container-Datei `_vaultrag/index.bin` — `"VRIX"` · u32 headerLen LE · Header-JSON (Manifest inkl. `paths`, `schema_version: 2`) · Int8-Matrix · CRC32. Ein File statt drei, damit Obsidian Sync keine Generationen mischen kann (Spec im Vault-Cockpit unter `_SDD/`: `2026-07-29-sync-race-container-index-design.md`). Embedding-Dimension **256**, `INT8_SCALE = 127`, **mean**-Aggregation. `pending.json` bleibt eigenständig (Dirty-List, unkritisch). Das Prä-0.18-Tripel (`notes.i8`/`paths.json`/`manifest.json`) wird beim ersten Load byte-level migriert. Der Index entsteht im Plugin (`LiveIndexer.persist`, Container-Format); ein früherer externer Export (HyperForge) ist stillgelegt. Ein extern erzeugter Index muss dieses Container-Format tragen.
 
 ### Vendored Kit Module (`src/vendor/kit/` + `src/vendor/kit-obsidian/`)
 
-**Zwei Ablagen seit 2026-07-27 (workspace-weite Konvention):** `src/vendor/kit/` hält die
-**obsidian-freien** Module — seit dem code-kit-Split (obsidian-kit 0.28.0) aus **zwei Quellen**:
-`callout.ts`/`frontmatter.ts` kommen weiterhin aus **obsidian-kit** (0.31.0), die restlichen dreizehn
-(`clipboard.ts`, `endpoint.ts`, `endpoint_config.ts`, `endpoint_diagnostics.ts`, `error_body.ts`,
-`i18n.ts`, `model-choice.ts`, `model-list-cache.ts`, `reasoning.ts`, `settings.ts`, `sse.ts`,
-`think-splitter.ts` (bis Welle 11 lokal `think.ts`), `timeout.ts`) aus **code-kit** (0.5.0), das die pure-Schicht seither führt.
-`src/vendor/kit-obsidian/` hält die **obsidian-gekoppelten** Module, alle aus obsidian-kit 0.31.0
-(`clipboard.ts`, `collapsible.ts`, `confirm.ts`, `endpoint-list.ts`, `folder-suggest.ts`, `hub.ts`,
-`model-picker.ts`, `settings_walker.ts`). Beide sind **verbatim-Snapshots — nie von Hand editieren**,
-Updates nur per Neu-Kopie über `tools/sync-kit.sh`.
+**Zwei Ablagen seit 2026-07-27 (workspace-weite Konvention):** `src/vendor/kit/` hält die **obsidian-freien** Module — seit dem code-kit-Split (obsidian-kit 0.28.0) aus **zwei Quellen**: `callout.ts`/`frontmatter.ts` kommen weiterhin aus **obsidian-kit** (0.31.0), die restlichen dreizehn (`clipboard.ts`, `endpoint.ts`, `endpoint_config.ts`, `endpoint_diagnostics.ts`, `error_body.ts`, `i18n.ts`, `model-choice.ts`, `model-list-cache.ts`, `reasoning.ts`, `settings.ts`, `sse.ts`, `think-splitter.ts` (bis Welle 11 lokal `think.ts`), `timeout.ts`) aus **code-kit** (0.5.0), das die pure-Schicht seither führt. `src/vendor/kit-obsidian/` hält die **obsidian-gekoppelten** Module, alle aus obsidian-kit 0.31.0 (`clipboard.ts`, `collapsible.ts`, `confirm.ts`, `endpoint-list.ts`, `folder-suggest.ts`, `hub.ts`, `model-picker.ts`, `settings_walker.ts`). Beide sind **verbatim-Snapshots — nie von Hand editieren**, Updates nur per Neu-Kopie über `tools/sync-kit.sh`.
 
-**Stand des Pins seit 2026-09-25 (Welle 8): `obsidian-kit` 0.41.1 und `code-kit` 0.7.0** — die Versionsangaben in den Absätzen hier sind älter, maßgeblich ist die `VENDOR.json` im jeweiligen Ordner. Neu dazu kamen `endpoint-source` (pure in `kit/`, Obsidian-Baustein in `kit-obsidian/`) und `sampling-profiles`; `endpoint-source` trägt einen Querimport auf die code-kit-Schicht, den `sync-kit.sh` per `relayer_pure` auf `./` umschreibt (zweite mechanische Abweichung von verbatim, Vorbild `lingotuner`).
-**Nachtrag Welle 14 (Sampling-Profile, Pins unverändert `obsidian-kit` 0.43.0 / `code-kit` 0.7.0):** dazu kamen `request-section`, `request-session` und `thinking-control` (kit-obsidian) sowie `capabilities` (code-kit, für `probeEndpoint`/`probeBaseUrl` hinter `cachedProbe`; nicht zu verwechseln mit der eigenen `src/capabilities.ts`, die Vision/Thinking-Anzeige bleibt). Die Consumer-CSS der beiden UI-Bausteine steht in `styles.css` (`REQUEST_SECTION_CSS` verbatim, Denk-Steuerung nach lingotuner). Die Denk-Steuerung ersetzt den eigenen Suppress-Schalter im Chat- UND im Smart-Apply-Panel; den Tab-Refresh `installTabRefreshOnOpen` hängt der Abschnitt „Anfrage“ bewusst NICHT an (eigene Backlog-Task, ändert das Render-Verhalten des ganzen Tabs).
+**Stand des Pins seit 2026-09-25 (Welle 8): `obsidian-kit` 0.41.1 und `code-kit` 0.7.0** — die Versionsangaben in den Absätzen hier sind älter, maßgeblich ist die `VENDOR.json` im jeweiligen Ordner. Neu dazu kamen `endpoint-source` (pure in `kit/`, Obsidian-Baustein in `kit-obsidian/`) und `sampling-profiles`; `endpoint-source` trägt einen Querimport auf die code-kit-Schicht, den `sync-kit.sh` per `relayer_pure` auf `./` umschreibt (zweite mechanische Abweichung von verbatim, Vorbild `lingotuner`). **Nachtrag Welle 14 (Sampling-Profile, Pins unverändert `obsidian-kit` 0.43.0 / `code-kit` 0.7.0):** dazu kamen `request-section`, `request-session` und `thinking-control` (kit-obsidian) sowie `capabilities` (code-kit, für `probeEndpoint`/`probeBaseUrl` hinter `cachedProbe`; nicht zu verwechseln mit der eigenen `src/capabilities.ts`, die Vision/Thinking-Anzeige bleibt). Die Consumer-CSS der beiden UI-Bausteine steht in `styles.css` (`REQUEST_SECTION_CSS` verbatim, Denk-Steuerung nach lingotuner). Die Denk-Steuerung ersetzt den eigenen Suppress-Schalter im Chat- UND im Smart-Apply-Panel; den Tab-Refresh `installTabRefreshOnOpen` hängt der Abschnitt „Anfrage“ bewusst NICHT an (eigene Backlog-Task, ändert das Render-Verhalten des ganzen Tabs).
 
-**Seit 2026-08-27 macht das `tools/sync-kit.sh`** statt einer Handkopie, und beide Verzeichnisse
-tragen eine `VENDOR.json` (vorher hatte nur `kit-obsidian/` eine, in `kit/` stand der Pin je Datei
-in Zeile 1 — sechs verschiedene Versionen nebeneinander). Drei Eigenschaften des Skripts sind
-load-bearing, nicht kosmetisch:
-- **Es liest über `git show <ref>:<pfad>`, nicht aus dem Arbeitsstand des Nachbar-Repos.**
-  obsidian-kit läuft weiter: seit 0.28.0 sind 23 `pure/`-Module nach `code-kit` gezogen, darunter
-  `error_body` und `clipboard`. Ein `cp` aus dem Kit-Arbeitsverzeichnis liefert je nach dessen HEAD
-  etwas anderes — oder gar nichts.
-- **Es löst den Tag-Commit auf, nicht `HEAD`.** Der Kit-HEAD steht auf einem späteren Stand als der
-  Tag; ein daraus gelesener SHA widerspräche der vendorierten Version in derselben Datei.
-- **Annotierte Tags brauchen `^{commit}`.** code-kit taggt annotiert; ohne das Peel stünde in
-  `VENDOR.json` die SHA des Tag-*Objekts*, die in der `git log` der Quelle nie auftaucht.
+**Seit 2026-08-27 macht das `tools/sync-kit.sh`** statt einer Handkopie, und beide Verzeichnisse tragen eine `VENDOR.json` (vorher hatte nur `kit-obsidian/` eine, in `kit/` stand der Pin je Datei in Zeile 1 — sechs verschiedene Versionen nebeneinander). Drei Eigenschaften des Skripts sind load-bearing, nicht kosmetisch:
+- **Es liest über `git show <ref>:<pfad>`, nicht aus dem Arbeitsstand des Nachbar-Repos.** obsidian-kit läuft weiter: seit 0.28.0 sind 23 `pure/`-Module nach `code-kit` gezogen, darunter `error_body` und `clipboard`. Ein `cp` aus dem Kit-Arbeitsverzeichnis liefert je nach dessen HEAD etwas anderes — oder gar nichts.
+- **Es löst den Tag-Commit auf, nicht `HEAD`.** Der Kit-HEAD steht auf einem späteren Stand als der Tag; ein daraus gelesener SHA widerspräche der vendorierten Version in derselben Datei.
+- **Annotierte Tags brauchen `^{commit}`.** code-kit taggt annotiert; ohne das Peel stünde in `VENDOR.json` die SHA des Tag-*Objekts*, die in der `git log` der Quelle nie auftaucht.
 
-Ein zweiter Lauf darf keinen Diff erzeugen — das ist die Probe darauf, dass Header und
-`VENDOR.json` deterministisch sind (deshalb steht dort **kein** Datum).
+Ein zweiter Lauf darf keinen Diff erzeugen — das ist die Probe darauf, dass Header und `VENDOR.json` deterministisch sind (deshalb steht dort **kein** Datum).
 
-`src/vendor/kit-obsidian/confirm.ts` (@0.31.0) — `confirmAction(app, opts)` als einzige
-Bestätigungs-Modal-Wahrheit; ersetzt seit `210b43c` die repo-eigenen `ConfirmModal`-Klassen in
-`main.ts`/`settings.ts` (UI-STANDARD §2: Cancel als Link, `modal-button-container`).
-**Gotcha:** der Heal-Dialog beim Start läuft bewusst **fire-and-forget** (`.then(…)`, kein `await`) —
-ein `await` in `onload` blockiert den Plugin-Start, bis der Nutzer klickt (`bee6a2a`).
+`src/vendor/kit-obsidian/confirm.ts` (@0.31.0) — `confirmAction(app, opts)` als einzige Bestätigungs-Modal-Wahrheit; ersetzt seit `210b43c` die repo-eigenen `ConfirmModal`-Klassen in `main.ts`/`settings.ts` (UI-STANDARD §2: Cancel als Link, `modal-button-container`).
 
-`src/vendor/kit-obsidian/collapsible.ts` (@0.31.0; bis zum Re-Vendoring 2026-08-27 hing es als
-einziges auf einem eigenen Datei-Header-Pin @0.13.0 an der `VENDOR.json` vorbei) — erste
-obsidian-gekoppelte UI-Schicht des
-Kits. `collapsibleSection(containerEl, opts)` rendert eine einklappbare Settings-Sektion (klickbarer
-Header + Body). Der Header ist tastatur-/screenreader-bedienbar (`role="button"`, `tabindex="0"`,
-`aria-expanded`, Enter/Leertaste-Toggle, `:focus-visible`-Ring — a11y ab Kit 0.13.0). Der Auf-/Zu-Zustand wird über den optionalen `CollapsibleStorage`-Callback persistiert —
-vault-rag verdrahtet ihn an `settings.uiCollapsed` (Record<string, boolean>, persistiert in data.json).
-`resolveCollapsed(key, defaultCollapsed, storage)` ist pure (kein DOM), entscheidet über Startzustand:
-persistierter Wert (falls key + storage vorhanden) sonst defaultCollapsed (Fallback: true). CSS
-(`COLLAPSIBLE_CSS`) wird über obsidian-Kit bereitgestellt und in `styles.css` übernommen.
-**Seit der Migration auf `getSettingDefinitions()` (native Gruppen ersetzen die einklappbaren
-Sektionen) wird diese Datei von `settings.ts` nicht mehr importiert/genutzt** — sie bleibt im Repo
-für Kit-Konsistenz (obsidian-kit-Vendoring als Einheit, nicht Datei-für-Datei ausgedünnt).
+**Gotcha:** der Heal-Dialog beim Start läuft bewusst **fire-and-forget** (`.then(…)`, kein `await`) — ein `await` in `onload` blockiert den Plugin-Start, bis der Nutzer klickt (`bee6a2a`).
+
+`src/vendor/kit-obsidian/collapsible.ts` (@0.31.0; bis zum Re-Vendoring 2026-08-27 hing es als einziges auf einem eigenen Datei-Header-Pin @0.13.0 an der `VENDOR.json` vorbei) — erste obsidian-gekoppelte UI-Schicht des Kits. `collapsibleSection(containerEl, opts)` rendert eine einklappbare Settings-Sektion (klickbarer Header + Body). Der Header ist tastatur-/screenreader-bedienbar (`role="button"`, `tabindex="0"`, `aria-expanded`, Enter/Leertaste-Toggle, `:focus-visible`-Ring — a11y ab Kit 0.13.0). Der Auf-/Zu-Zustand wird über den optionalen `CollapsibleStorage`-Callback persistiert — vault-rag verdrahtet ihn an `settings.uiCollapsed` (Record<string, boolean>, persistiert in data.json). `resolveCollapsed(key, defaultCollapsed, storage)` ist pure (kein DOM), entscheidet über Startzustand: persistierter Wert (falls key + storage vorhanden) sonst defaultCollapsed (Fallback: true). CSS (`COLLAPSIBLE_CSS`) wird über obsidian-Kit bereitgestellt und in `styles.css` übernommen. **Seit der Migration auf `getSettingDefinitions()` (native Gruppen ersetzen die einklappbaren Sektionen) wird diese Datei von `settings.ts` nicht mehr importiert/genutzt** — sie bleibt im Repo für Kit-Konsistenz (obsidian-kit-Vendoring als Einheit, nicht Datei-für-Datei ausgedünnt).

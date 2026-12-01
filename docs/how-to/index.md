@@ -1,7 +1,6 @@
 # How-to guides
 
-> **Diátaxis: How-to.** Task-oriented: how to accomplish a specific thing. Assumes you have a
-> working index — if not, start with the [Tutorial](../tutorial.md).
+> **Diátaxis: How-to.** Task-oriented: how to accomplish a specific thing. Assumes you have a working index — if not, start with the [Tutorial](../tutorial.md).
 
 > **Interface language:** the UI follows Obsidian's language setting — English by default, German when Obsidian is set to German. Exact strings are given in `code`, in English.
 
@@ -16,17 +15,13 @@
 
 ## Set up grounded chat
 
-Chat needs a second endpoint: a local LLM that generates text (embeddings alone can't answer
-questions). [LM Studio](https://lmstudio.ai) is a common choice.
+Chat needs a second endpoint: a local LLM that generates text (embeddings alone can't answer questions). [LM Studio](https://lmstudio.ai) is a common choice.
 
 1. Start your LLM server and note its address (LM Studio defaults to `http://localhost:1234`).
-2. In **Settings → Vault Retrieval**, set the chat endpoint and pick a model — the dropdown
-   populates from the server. The same model row sits below the conversation, next to the input, in the chat tab (in the Smart Apply tab and at the top of the Reformat tab as well): it switches the model, offers *Automatic*, reloads the list and carries the thinking level; it is locked while an answer is being written. Hover the model name to see it in full. When the window is low (under 640 px, for example with the keyboard open on a phone), the row moves next to **New** below the input to leave room for the answer. In the Reformat tab the row is labelled *Reformat (chat model)* because the rewrites go through the chat connection: a model chosen there is the chat's model too.
+2. In **Settings → Vault Retrieval**, set the chat endpoint and pick a model — the dropdown populates from the server. The same model row sits below the conversation, next to the input, in the chat tab (in the Smart Apply tab and at the top of the Reformat tab as well): it switches the model, offers *Automatic*, reloads the list and carries the thinking level; it is locked while an answer is being written. Hover the model name to see it in full. When the window is low (under 640 px, for example with the keyboard open on a phone), the row moves next to **New** below the input to leave room for the answer. In the Reformat tab the row is labelled *Reformat (chat model)* because the rewrites go through the chat connection: a model chosen there is the chat's model too.
 3. Open the sidebar (**layers** ribbon icon) and switch to the chat tab.
 
-Ask a question. The plugin retrieves the most relevant notes, feeds them as context, and streams
-the answer. The context panel above the conversation shows exactly which notes were used; you
-can remove one and re-ask to see the difference.
+Ask a question. The plugin retrieves the most relevant notes, feeds them as context, and streams the answer. The context panel above the conversation shows exactly which notes were used; you can remove one and re-ask to see the difference.
 
 **Enter behaviour** is configurable: by default Enter sends and Shift+Enter inserts a newline.
 
@@ -44,37 +39,26 @@ With *Keep past chats* at `0`, **New** asks before it clears a conversation, bec
 
 ## Reformat a selection
 
-Select a block of text, then run `Abschnitt umformatieren` from the command palette or the
-editor's right-click menu. Alternatively use the reformat tab in the sidebar, which shows what
-is currently selected.
+Select a block of text, then run `Abschnitt umformatieren` from the command palette or the editor's right-click menu. Alternatively use the reformat tab in the sidebar, which shows what is currently selected.
 
 Two kinds of transform:
 
-- **Mechanical** (transpose a table, table → list, wrap in a callout) — computed locally,
-  applied instantly, no LLM involved. Undo with Cmd/Ctrl+Z.
-- **LLM-backed** (→ list, → prose, → table, → Mermaid, or a free-text instruction) — streamed
-  into a preview window. Nothing is replaced until you click apply; you can regenerate first.
-- **Your own functions** — under **Settings → Vault Retrieval → Reformat** add a title and an instruction; the function
-  appears next to the built-in LLM ones and works the same way.
+- **Mechanical** (transpose a table, table → list, wrap in a callout) — computed locally, applied instantly, no LLM involved. Undo with Cmd/Ctrl+Z.
+- **LLM-backed** (→ list, → prose, → table, → Mermaid, or a free-text instruction) — streamed into a preview window. Nothing is replaced until you click apply; you can regenerate first.
+- **Your own functions** — under **Settings → Vault Retrieval → Reformat** add a title and an instruction; the function appears next to the built-in LLM ones and works the same way.
 
-Reformatting requires editing mode. In reading mode Obsidian exposes no editor state, so the
-buttons stay disabled and tell you why. If you edit the note while a preview is open, the
-replacement is refused rather than applied at a position that has moved.
+Reformatting requires editing mode. In reading mode Obsidian exposes no editor state, so the buttons stay disabled and tell you why. If you edit the note while a preview is open, the replacement is refused rather than applied at a position that has moved.
 
 ## Restructure a note into a template (Smart Apply)
 
-Smart Apply is off by default. Enable it under **Settings → Vault Retrieval → Smart Apply**; it
-then appears as an extra sidebar tab and adds the command `Open Smart Apply`.
+Smart Apply is off by default. Enable it under **Settings → Vault Retrieval → Smart Apply**; it then appears as an extra sidebar tab and adds the command `Open Smart Apply`.
 
 1. Put your templates in the configured template folder.
-2. Open a messy note and the Smart Apply tab. The template list is ranked by relevance to the
-   current note (cosine over the same index — no re-embedding) and updates as you switch notes.
+2. Open a messy note and the Smart Apply tab. The template list is ranked by relevance to the current note (cosine over the same index — no re-embedding) and updates as you switch notes.
 3. Pick a template and generate. A diff gate shows what moves where.
 4. Accept, regenerate, or pick a different template.
 
-The body is rebuilt from **your** bytes — the model decides where blocks go, not what they say.
-Templates can describe themselves to the model through `%%` comments, which are stripped from
-the result.
+The body is rebuilt from **your** bytes — the model decides where blocks go, not what they say. Templates can describe themselves to the model through `%%` comments, which are stripped from the result.
 
 ## Pause embedding (free the embedding model)
 
@@ -88,41 +72,27 @@ The pause applies to this device and every vault on it, survives restarts, and i
 
 ## Repair an index that lost notes
 
-If the index is missing notes — after a partial sync, an interrupted run, or a device that was
-offline for a while — run `Complete index (missing notes)`.
+If the index is missing notes — after a partial sync, an interrupted run, or a device that was offline for a while — run `Complete index (missing notes)`.
 
-This is a **delta** operation: it compares the vault against the index and embeds only what is
-absent. It does not touch existing vectors, and it is much faster than a full reindex. Empty
-notes are skipped rather than counted as failures, and the result message says plainly how many
-were added, skipped and failed.
+This is a **delta** operation: it compares the vault against the index and embeds only what is absent. It does not touch existing vectors, and it is much faster than a full reindex. Empty notes are skipped rather than counted as failures, and the result message says plainly how many were added, skipped and failed.
 
 The plugin also offers this by itself when it notices a substantial gap on load.
 
 ## Restore an index backup
 
-Run `Index aus Backup wiederherstellen` and pick a snapshot. The plugin keeps device-local
-copies (in the plugin folder, so they are **not** synced) and takes one after every successful load and
-before risky operations. Recent copies are kept densely, older ones thinned out: the six newest of today, the
-oldest of each of the last seven days, of the last four weeks and of the last six months — at most 23, and the
-newest copy is never removed.
+Run `Index aus Backup wiederherstellen` and pick a snapshot. The plugin keeps device-local copies (in the plugin folder, so they are **not** synced) and takes one after every successful load and before risky operations. Recent copies are kept densely, older ones thinned out: the six newest of today, the oldest of each of the last seven days, of the last four weeks and of the last six months — at most 23, and the newest copy is never removed.
 
-> **Caveat worth knowing:** backups are taken from what is currently on disk. If a problem went
-> unnoticed for a while, the newer snapshots may already contain it. For a bad index the honest
-> fallback is a full reindex or a filesystem-level backup (Time Machine, Borg, …).
+> **Caveat worth knowing:** backups are taken from what is currently on disk. If a problem went unnoticed for a while, the newer snapshots may already contain it. For a bad index the honest fallback is a full reindex or a filesystem-level backup (Time Machine, Borg, …).
 
 ## Move the index folder
 
-Change the index folder in settings. The plugin **copies** the index to the new location, checks
-that the copy is complete, and only then removes the old folder — and only if that folder
-contains nothing but index files. If the copy is incomplete, nothing is deleted.
+Change the index folder in settings. The plugin **copies** the index to the new location, checks that the copy is complete, and only then removes the old folder — and only if that folder contains nothing but index files. If the copy is incomplete, nothing is deleted.
 
-Note that `_vaultrag` is deliberately not a dot-folder: Obsidian Sync ignores dot-folders, and
-the index is meant to travel with the vault.
+Note that `_vaultrag` is deliberately not a dot-folder: Obsidian Sync ignores dot-folders, and the index is meant to travel with the vault.
 
 ## Use your vault from an MCP client
 
-The plugin can expose its index to MCP clients (Claude Code, and others) through an in-plugin
-HTTP server. Desktop only — the toggle is disabled on mobile.
+The plugin can expose its index to MCP clients (Claude Code, and others) through an in-plugin HTTP server. Desktop only — the toggle is disabled on mobile.
 
 1. Enable the MCP server in settings. A token is generated for you.
 2. Use the "copy command" button to get a ready-made registration command:
@@ -132,21 +102,12 @@ claude mcp add --transport http vault-retrieval http://127.0.0.1:8123/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Three read-only tools are exposed: `search`, `related` and `read_note`. The server binds to
-`127.0.0.1`, requires the bearer token on every request, runs only while Obsidian is open, and
-never writes to your vault. Excluded folders are respected, and only real vault Markdown files
-can be read.
+Three read-only tools are exposed: `search`, `related` and `read_note`. The server binds to `127.0.0.1`, requires the bearer token on every request, runs only while Obsidian is open, and never writes to your vault. Excluded folders are respected, and only real vault Markdown files can be read.
 
 ## Sync the index across devices
 
-The index is a normal folder in your vault, so any sync mechanism carries it. With **Obsidian
-Sync**, enable **"Sync all other file types"** — otherwise `_vaultrag/` is skipped and your
-other devices have no index.
+The index is a normal folder in your vault, so any sync mechanism carries it. With **Obsidian Sync**, enable **"Sync all other file types"** — otherwise `_vaultrag/` is skipped and your other devices have no index.
 
-On a device that receives the index by sync, retrieval works immediately and offline. No
-endpoint is needed there unless you want that device to *update* the index too.
+On a device that receives the index by sync, retrieval works immediately and offline. No endpoint is needed there unless you want that device to *update* the index too.
 
-> **Known limitation:** the index is three files (`notes.i8`, `paths.json`, `manifest.json`) and
-> sync resolves conflicts per file. A device writing while another syncs can produce a mixed
-> state. The plugin detects this on load, refuses to write, and tells you — see
-> [Explanation → Why the index defends itself](../explanation/index.md#why-the-index-defends-itself).
+> **Known limitation:** the index is three files (`notes.i8`, `paths.json`, `manifest.json`) and sync resolves conflicts per file. A device writing while another syncs can produce a mixed state. The plugin detects this on load, refuses to write, and tells you — see [Explanation → Why the index defends itself](../explanation/index.md#why-the-index-defends-itself).

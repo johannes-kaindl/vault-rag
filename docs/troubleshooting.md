@@ -4,8 +4,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## No related notes, or "No index"
 
-> No related notes (or note not indexed yet).
-> No index — create it with the "Reindex vault" command.
+> No related notes (or note not indexed yet). No index — create it with the "Reindex vault" command.
 
 **Cause:** the index in `_vaultrag/` does not exist yet, or the open note is not in it (empty notes and notes that hold only frontmatter are deliberately not indexed).
 
@@ -13,8 +12,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## Embedder unreachable
 
-> Embedder unreachable (local/VPN).
-> Embedding endpoint unreachable — vault indexing aborted.
+> Embedder unreachable (local/VPN). Embedding endpoint unreachable — vault indexing aborted.
 
 **Cause:** none of the **Embedding endpoints** answers. Related notes still work from the index; searching (which embeds your query) and indexing do not. In the settings each row shows its own status:
 
@@ -30,8 +28,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## The endpoint is skipped: model does not match the index
 
-> Embedding endpoint skipped: {endpoint} does not match the index's model ({model}). Changing the embedding model requires a full index rebuild.
-> ⚠ Vault Retrieval: This endpoint's embedding model does not match the index — nothing will be written (write protection).
+> Embedding endpoint skipped: {endpoint} does not match the index's model ({model}). Changing the embedding model requires a full index rebuild. ⚠ Vault Retrieval: This endpoint's embedding model does not match the index — nothing will be written (write protection).
 
 **Cause:** vectors from different models cannot be compared, so the plugin refuses to mix them: a mismatched endpoint may still answer searches but is not marked active and nothing is written to the index. See [Why an endpoint's model has to match](explanation/index.md#why-an-endpoints-model-has-to-match).
 
@@ -47,8 +44,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## Search index corrupted
 
-> ⚠ Search index corrupted
-> ⚠ Vault Retrieval: The embedding index for similarity search is damaged — your notes are untouched, only the search index. Write protection active; automatic recovery is being attempted.
+> ⚠ Search index corrupted ⚠ Vault Retrieval: The embedding index for similarity search is damaged — your notes are untouched, only the search index. Write protection active; automatic recovery is being attempted.
 
 **Cause:** the index file failed its integrity check on load (a sync that delivered half a file, a full disk). Your notes are never touched. While the index is damaged the plugin stops writing to it, so a bad copy cannot be synced over a good one.
 
@@ -64,8 +60,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## Notes that cannot be found, or are out of date
 
-> vault-rag: {n} notes are in the index but carry an unusable vector — they cannot be found. Queued for re-embedding.
-> vault-rag: {n} notes have changed since they were indexed — their search results are out of date. Queued for re-embedding.
+> vault-rag: {n} notes are in the index but carry an unusable vector — they cannot be found. Queued for re-embedding. vault-rag: {n} notes have changed since they were indexed — their search results are out of date. Queued for re-embedding.
 
 **Cause:** the plugin found damaged or outdated vectors at load time.
 
@@ -73,11 +68,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## The chat does not answer
 
-> Could not reach the endpoint — server down, wrong address, or network/VPN not connected.
-> Empty response from the model — check the endpoint and model in the settings.
-> Access denied (HTTP 401/403) — API key missing, invalid or expired.
-> Chat path not found (HTTP 404) — check the endpoint address.
-> No endpoint reachable. Check the endpoint list in the settings — the test button says which one answers.
+> Could not reach the endpoint — server down, wrong address, or network/VPN not connected. Empty response from the model — check the endpoint and model in the settings. Access denied (HTTP 401/403) — API key missing, invalid or expired. Chat path not found (HTTP 404) — check the endpoint address. No endpoint reachable. Check the endpoint list in the settings — the test button says which one answers.
 
 **Cause:** the **Chat endpoints** are separate from the embedding endpoints. The chat list is tried in order and uses the first row that answers; when none does, the last message above appears (earlier versions tried the first row anyway). The model row above the conversation shows a warning sign when the endpoint does not answer; the reload button next to it asks again. For an HTTP error the line under the answer ends with the server's own reason, and **Send again** repeats the question. Its row status uses its own wording — *active — this one is used*, *reachable — fallback N*, *not reachable — skipped*, and for failures *Timed out — network unreachable.*, *Access denied — API key missing or invalid.*. The server is off, the address or key is wrong, or no model is chosen.
 
@@ -85,9 +76,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## Reformat says it is not possible
 
-> Formatting not possible in reading mode — switch to editing mode.
-> Nothing selected.
-> The selection has changed — please re-select.
+> Formatting not possible in reading mode — switch to editing mode. Nothing selected. The selection has changed — please re-select.
 
 **Cause:** reformatting works on a selection in editing mode, and refuses to write if the note changed while a preview was open.
 
@@ -95,9 +84,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## Smart Apply is missing or fails
 
-> Smart Apply is disabled
-> No template in {folder} — create one
-> The note changed in the meantime (e.g. by a linter) — regenerate?
+> Smart Apply is disabled No template in {folder} — create one The note changed in the meantime (e.g. by a linter) — regenerate?
 
 **Cause:** Smart Apply is off by default; without a template file in the template folder there is nothing to apply; a note that changed since the proposal was made is not overwritten.
 

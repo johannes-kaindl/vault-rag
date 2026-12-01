@@ -1,22 +1,14 @@
 # Aufnahme-Vertrag — README-Bilder
 
-Dieser Ordner hält die Bilder, die `README.md` und `README.de.md` einbetten. Diese Datei ist
-der **Vertrag** dafür: welche Bilder es gibt, was jedes zeigen muss, in welcher Klasse es
-steht — und wie man sie reproduzierbar neu aufnimmt.
+Dieser Ordner hält die Bilder, die `README.md` und `README.de.md` einbetten. Diese Datei ist der **Vertrag** dafür: welche Bilder es gibt, was jedes zeigen muss, in welcher Klasse es steht — und wie man sie reproduzierbar neu aufnimmt.
 
-Geprüft wird der Vertrag automatisch: `readme_lint.py` (Workspace-Werkzeug) gleicht
-**Vertrag ↔ Dateien ↔ README-Einbettungen** in alle Richtungen ab. Ein Eintrag ohne Datei,
-eine Datei ohne Eintrag und eine Einbettung ohne Vertragszeile sind je ein Befund.
+Geprüft wird der Vertrag automatisch: `readme_lint.py` (Workspace-Werkzeug) gleicht **Vertrag ↔ Dateien ↔ README-Einbettungen** in alle Richtungen ab. Ein Eintrag ohne Datei, eine Datei ohne Eintrag und eine Einbettung ohne Vertragszeile sind je ein Befund.
 
-> **Warum überhaupt Bilder:** CORE-META-03 war für dieses Repo die letzte offene
-> Goldstandard-Lücke — `readme_lint` meldete sonst null Befunde. Die Begründung dafür lautete
-> jahrelang „Screenshots brauchen eine laufende GUI und sind agentenseitig nicht erzeugbar".
-> Mit `npm run shots` ist das ein Kommando.
+> **Warum überhaupt Bilder:** CORE-META-03 war für dieses Repo die letzte offene Goldstandard-Lücke — `readme_lint` meldete sonst null Befunde. Die Begründung dafür lautete jahrelang „Screenshots brauchen eine laufende GUI und sind agentenseitig nicht erzeugbar". Mit `npm run shots` ist das ein Kommando.
 
 ## Status
 
-**Stand 2026-10-24: alle neun Bilder stehen; `chat.png`, `thinking.png` und `smart-apply.png` zeigen seit Welle 26 den Kopf mit der Modellzeile (Kit 0.67.1, echte Modelle).** `npm run shots:check` ist die Wahrheit über den
-Bestand: was hier in Prosa steht, kann veralten, die Prüfung nicht.
+**Stand 2026-10-24: alle neun Bilder stehen; `chat.png`, `thinking.png` und `smart-apply.png` zeigen seit Welle 26 den Kopf mit der Modellzeile (Kit 0.67.1, echte Modelle).** `npm run shots:check` ist die Wahrheit über den Bestand: was hier in Prosa steht, kann veralten, die Prüfung nicht.
 
 **2026-10-25 (Welle 27):** `integrator.png` neu aufgenommen (Fensterhöhe 620 statt 900: das alte Bild trug 38 % Weissraum, `readme_lint` meldete es als Warnung; das Rezept räumt vor der Aufnahme auch Meldungen weg). Offen und bewusst nicht neu aufgenommen: `chat.png` und `thinking.png` stammen aus Welle 26 (Kit 0.67.1) und zeigen die Frage noch in der alten Schrift und ohne Rand (Kit 0.70.0 ändert sie); der Inhalt stimmt, eine Neuaufnahme braucht die echten Modelle (RAM-Slot). Die Modellzeile im Umformatier-Tab hat kein README-Bild.
 
@@ -38,16 +30,9 @@ Bestand: was hier in Prosa steht, kann veralten, die Prüfung nicht.
 
 ### Warum `smart-apply.png` als letztes entstand
 
-**Aufgenommen am 2026-08-22.** Bis dahin stand hier ein Befund am
-Prüfling: Smart Apply ordnete auf `Team sync 2026-03-12.md` gegen `Templates/Meeting note.md`
-**0 von 8 Blöcken** zu, mit zwei Modellen reproduziert, und ein Bild davon hätte die
-README-Zusage widerlegt statt sie zu zeigen.
+**Aufgenommen am 2026-08-22.** Bis dahin stand hier ein Befund am Prüfling: Smart Apply ordnete auf `Team sync 2026-03-12.md` gegen `Templates/Meeting note.md` **0 von 8 Blöcken** zu, mit zwei Modellen reproduziert, und ein Bild davon hätte die README-Zusage widerlegt statt sie zu zeigen.
 
-**Die Ursache lag im Fixture — nicht am Modell und nicht an der Prompt-Sprache.** Die drei
-Vorlagen unter `Templates/` waren einzeilig angelegt: sämtliche `##`-Überschriften und
-`%%`-Anleitungen standen auf **einer** Zeile. `parseTemplate` erkennt Überschriften zeilenweise
-(`^(#{1,6})\s+…`), fand also keine einzige, und `reconcileAssignment` verwarf mangels
-Ziel-Überschriften jede Zuordnung des Modells — auch eine fehlerfreie.
+**Die Ursache lag im Fixture — nicht am Modell und nicht an der Prompt-Sprache.** Die drei Vorlagen unter `Templates/` waren einzeilig angelegt: sämtliche `##`-Überschriften und `%%`-Anleitungen standen auf **einer** Zeile. `parseTemplate` erkennt Überschriften zeilenweise (`^(#{1,6})\s+…`), fand also keine einzige, und `reconcileAssignment` verwarf mangels Ziel-Überschriften jede Zuordnung des Modells — auch eine fehlerfreie.
 
 Gemessen am 2026-08-22 gegen dieselben zwei Modelle, vorher gegen nachher:
 
@@ -56,95 +41,46 @@ Gemessen am 2026-08-22 gegen dieselben zwei Modelle, vorher gegen nachher:
 | einzeilig (Stand `92ad5ed`) | 0 | **0/8** |
 | repariert | 6 | **8/8** |
 
-Die Vorlagen sind repariert. Zusätzlich bricht Smart Apply eine Vorlage ohne erkennbare
-Überschriften jetzt **vor** dem Modell ab und nennt den Grund (`template-no-sections`), statt
-eine Null zu zeigen, die von einem Modell-Versagen nicht zu unterscheiden ist — genau diese
-Anzeige hatte die Fehldiagnose ausgelöst.
+Die Vorlagen sind repariert. Zusätzlich bricht Smart Apply eine Vorlage ohne erkennbare Überschriften jetzt **vor** dem Modell ab und nennt den Grund (`template-no-sections`), statt eine Null zu zeigen, die von einem Modell-Versagen nicht zu unterscheiden ist — genau diese Anzeige hatte die Fehldiagnose ausgelöst.
 
-**Der Aufnahme-Lauf brachte danach zwei Befunde — beide im Rezept, beide mit derselben
-Signatur wie der Fixture-Defekt darüber: der Lauf meldet nichts, und das Nichts liest sich
-als Modell-Versagen.**
+**Der Aufnahme-Lauf brachte danach zwei Befunde — beide im Rezept, beide mit derselben Signatur wie der Fixture-Defekt darüber: der Lauf meldet nichts, und das Nichts liest sich als Modell-Versagen.**
 
-1. **Die Frist war zu kurz.** Sie stand auf 300 s; `qwen/qwen3.6-27b` mit Thinking braucht
-   für das Zuordnungs-JSON gemessen **560–590 s**. Der Abbruch sah aus wie ein Fehlschlag
-   (»kein Diff-Gate«, leerer Stream, keine Fehlerbox), während der Lauf noch dachte und
-   Minuten später sauber mit 8/8 endete. Die Frist steht jetzt auf 900 s.
-2. **Der Klick kam zu früh — das war der eigentliche Fehlschlag.** Der Knopf ist bereits
-   bedienbar, während die Vorlagen-Erkennung noch läuft. `runSmartApply` wirft dann
-   `vorlage-waehlen`, und die View stellt daraufhin **still** auf `idle` zurück
-   (`smart_apply_view.ts:789` — kein Fehler, keine Notice, nur ein Hinweistext). Der
-   Treiber wartete danach die volle Frist auf ein Diff-Gate, das in der ersten Sekunde
-   unmöglich geworden war. Das Rezept wartet jetzt **vor** dem Klick positiv auf die
-   vorgewählte Vorlage (das gefüllte Radio der Rangliste) und bricht den Diff-Poll ab,
-   sobald es den stillen Rückfall erkennt — mit dem Hinweistext des Panels im Klartext.
+1. **Die Frist war zu kurz.** Sie stand auf 300 s; `qwen/qwen3.6-27b` mit Thinking braucht für das Zuordnungs-JSON gemessen **560–590 s**. Der Abbruch sah aus wie ein Fehlschlag (»kein Diff-Gate«, leerer Stream, keine Fehlerbox), während der Lauf noch dachte und Minuten später sauber mit 8/8 endete. Die Frist steht jetzt auf 900 s.
+2. **Der Klick kam zu früh — das war der eigentliche Fehlschlag.** Der Knopf ist bereits bedienbar, während die Vorlagen-Erkennung noch läuft. `runSmartApply` wirft dann `vorlage-waehlen`, und die View stellt daraufhin **still** auf `idle` zurück (`smart_apply_view.ts:789` — kein Fehler, keine Notice, nur ein Hinweistext). Der Treiber wartete danach die volle Frist auf ein Diff-Gate, das in der ersten Sekunde unmöglich geworden war. Das Rezept wartet jetzt **vor** dem Klick positiv auf die vorgewählte Vorlage (das gefüllte Radio der Rangliste) und bricht den Diff-Poll ab, sobald es den stillen Rückfall erkennt — mit dem Hinweistext des Panels im Klartext.
 
 ## Was der Lauf voraussetzt
 
-Anders als in den meisten Nachbar-Repos ist die Aufnahme hier nicht mit einem laufenden
-Obsidian getan. Vier der acht Bilder brauchen echte Server, und zwar aus einem Grund, der
-auch für den Nutzer gilt: **dieses Plugin rechnet nichts vor, es ruft ab.**
+Anders als in den meisten Nachbar-Repos ist die Aufnahme hier nicht mit einem laufenden Obsidian getan. Vier der acht Bilder brauchen echte Server, und zwar aus einem Grund, der auch für den Nutzer gilt: **dieses Plugin rechnet nichts vor, es ruft ab.**
 
-1. **Ein Embedding-Endpunkt** (`http://localhost:11434`, Ollama, Modell
-   `qwen3-embedding:8b`). Ohne ihn gibt es keinen Index, und ohne Index sind `hero.png`,
-   `search.png`, `chat.png` und `smart-apply.png` leere Panels. Der Aufnahme-Lauf baut den
-   Index selbst (`--setup` legt die Notizen, der Reindex-Befehl embedded sie) — bei achtzehn
-   Fixture-Notizen dauert das Sekunden.
+1. **Ein Embedding-Endpunkt** (`http://localhost:11434`, Ollama, Modell `qwen3-embedding:8b`). Ohne ihn gibt es keinen Index, und ohne Index sind `hero.png`, `search.png`, `chat.png` und `smart-apply.png` leere Panels. Der Aufnahme-Lauf baut den Index selbst (`--setup` legt die Notizen, der Reindex-Befehl embedded sie) — bei achtzehn Fixture-Notizen dauert das Sekunden.
 2. **Ein Chat-Endpunkt** (`http://localhost:1234`, LM Studio) **mit aktiviertem CORS**:
    ```bash
    lms server start --cors
    ```
-   Das ist keine Bequemlichkeit. `ChatClient.stream` läuft als `XMLHttpRequest` **im
-   Renderer** und sendet damit zwingend `Origin: app://obsidian.md`; ein Server ohne CORS
-   weist den Preflight ab, während der Verbindungstest der Einstellungen weiter grün meldet
-   (der nimmt `requestUrl` im Hauptprozess und sendet keinen `Origin`). Dieselbe Falle hat in
-   `yijing-oracle` und `vault-crews` je einen halben Tag gekostet. **Nach der Aufnahme
-   zurückstellen** — sonst dokumentiert das Bild eine Umgebung, die es beim Leser nicht gibt.
-3. **Ein denkendes Modell** für `thinking.png` und ein zügiges für den Rest. Das Modell ist
-   deshalb ein Argument des Rezepts (`--modell`), keine Konstante: nicht jede Maschine lädt
-   jedes.
+   Das ist keine Bequemlichkeit. `ChatClient.stream` läuft als `XMLHttpRequest` **im Renderer** und sendet damit zwingend `Origin: app://obsidian.md`; ein Server ohne CORS weist den Preflight ab, während der Verbindungstest der Einstellungen weiter grün meldet (der nimmt `requestUrl` im Hauptprozess und sendet keinen `Origin`). Dieselbe Falle hat in `yijing-oracle` und `vault-crews` je einen halben Tag gekostet. **Nach der Aufnahme zurückstellen** — sonst dokumentiert das Bild eine Umgebung, die es beim Leser nicht gibt.
+3. **Ein denkendes Modell** für `thinking.png` und ein zügiges für den Rest. Das Modell ist deshalb ein Argument des Rezepts (`--modell`), keine Konstante: nicht jede Maschine lädt jedes.
 
-4. **Geduld für `smart-apply.png`.** Smart Apply schickt Notiz *und* Vorlage an das Modell
-   und wartet auf **ein** vollständiges Zuordnungs-JSON — mit einem denkenden 27B sind das
-   rund zehn Minuten, in denen das Panel nichts anzeigt. Das ist kein Hänger. Wer hier zu
-   früh abbricht, hält die Rechenzeit für einen Fehlschlag (siehe oben).
+4. **Geduld für `smart-apply.png`.** Smart Apply schickt Notiz *und* Vorlage an das Modell und wartet auf **ein** vollständiges Zuordnungs-JSON — mit einem denkenden 27B sind das rund zehn Minuten, in denen das Panel nichts anzeigt. Das ist kein Hänger. Wer hier zu früh abbricht, hält die Rechenzeit für einen Fehlschlag (siehe oben).
 
-Fehlt eine dieser Voraussetzungen, bricht das betroffene Rezept **mit Klartext** ab, statt
-ein leeres Panel aufzunehmen.
+Fehlt eine dieser Voraussetzungen, bricht das betroffene Rezept **mit Klartext** ab, statt ein leeres Panel aufzunehmen.
 
 ## Das Fixture
 
-`fixture/notes/` ist ein kleiner Wissens-Vault zum Thema Notizarbeit und Retrieval —
-achtzehn Notizen in zwei semantischen Inseln (Zettelkasten-Praxis · Embeddings/RAG), die
-sich gegenseitig verlinken, plus drei Vorlagen und eine bewusst unaufgeräumte
-Besprechungsnotiz.
+`fixture/notes/` ist ein kleiner Wissens-Vault zum Thema Notizarbeit und Retrieval — achtzehn Notizen in zwei semantischen Inseln (Zettelkasten-Praxis · Embeddings/RAG), die sich gegenseitig verlinken, plus drei Vorlagen und eine bewusst unaufgeräumte Besprechungsnotiz.
 
 Drei Eigenschaften sind **load-bearing**, nicht Dekoration:
 
-- **Zwei Inseln, die sich berühren.** Related Notes und semantische Suche zeigen nur dann
-  etwas, wenn es Nähe *und* Ferne gibt. Ein Vault, in dem alles gleich ähnlich ist, liefert
-  eine Trefferliste ohne Aussage.
-- **Eine Anfrage ohne Wortüberlappung.** `Semantic search.md` und `Spaced repetition.md`
-  beantworten „how do I stop forgetting what I read", ohne die Wörter zu enthalten. Genau
-  daran hängt `search.png`.
-- **Eine unaufgeräumte Notiz mit `type: meeting`.** `Team sync 2026-03-12.md` ist absichtlich
-  Fließtext ohne Struktur, in dem Entscheidungen, Offenes und Geplaudertes durcheinander
-  stehen — das Material, das Smart Apply in `Templates/Meeting note.md` einsortiert. Eine
-  bereits saubere Notiz hätte kein Diff.
+- **Zwei Inseln, die sich berühren.** Related Notes und semantische Suche zeigen nur dann etwas, wenn es Nähe *und* Ferne gibt. Ein Vault, in dem alles gleich ähnlich ist, liefert eine Trefferliste ohne Aussage.
+- **Eine Anfrage ohne Wortüberlappung.** `Semantic search.md` und `Spaced repetition.md` beantworten „how do I stop forgetting what I read", ohne die Wörter zu enthalten. Genau daran hängt `search.png`.
+- **Eine unaufgeräumte Notiz mit `type: meeting`.** `Team sync 2026-03-12.md` ist absichtlich Fließtext ohne Struktur, in dem Entscheidungen, Offenes und Geplaudertes durcheinander stehen — das Material, das Smart Apply in `Templates/Meeting note.md` einsortiert. Eine bereits saubere Notiz hätte kein Diff.
 
-Alles darin ist **englisch und erfunden**: keine echten Personen, Firmen, Werke oder Zahlen.
-Die Beispiel-Namen in der Besprechungsnotiz sind Vornamen ohne Bezug.
+Alles darin ist **englisch und erfunden**: keine echten Personen, Firmen, Werke oder Zahlen. Die Beispiel-Namen in der Besprechungsnotiz sind Vornamen ohne Bezug.
 
-`Templates/` bleibt im Auslieferungszustand **von der Indizierung ausgeschlossen** — die
-Vorlagen-Rangliste embedded nicht-indexierte Vorlagen on-the-fly (`template_ranker.ts`), das
-Bild zeigt also den Zustand, den ein neuer Nutzer bekommt.
+`Templates/` bleibt im Auslieferungszustand **von der Indizierung ausgeschlossen** — die Vorlagen-Rangliste embedded nicht-indexierte Vorlagen on-the-fly (`template_ranker.ts`), das Bild zeigt also den Zustand, den ein neuer Nutzer bekommt.
 
 ## Reproduzieren
 
-`STAGING_VAULTS_DIR` muss gesetzt sein (in `~/.zshenv`, nicht `.zshrc` — npm-Scripts laufen in
-nicht-interaktiven Shells). Hier steht bewusst **kein Beispielwert**: genau so ist die Konvention
-schon einmal gegabelt worden — eine `export`-Zeile lief durch ~20 Rezept-Köpfe und wurde dabei aus
-einem Beispiel zur Anweisung, bis die Vaults in zwei konkurrierenden Verzeichnissen lagen
-(Dach-`AGENTS.md`, „Staging-Vaults: ein Ort, eine Variable").
+`STAGING_VAULTS_DIR` muss gesetzt sein (in `~/.zshenv`, nicht `.zshrc` — npm-Scripts laufen in nicht-interaktiven Shells). Hier steht bewusst **kein Beispielwert**: genau so ist die Konvention schon einmal gegabelt worden — eine `export`-Zeile lief durch ~20 Rezept-Köpfe und wurde dabei aus einem Beispiel zur Anweisung, bis die Vaults in zwei konkurrierenden Verzeichnissen lagen (Dach-`AGENTS.md`, „Staging-Vaults: ein Ort, eine Variable").
 
 Aufgenommen wird in einer **Zweitinstanz** mit eigenem Profil und eigenem Port; die reguläre Instanz (9222) wird nie angefasst und nie beendet. Der Port ist Pflicht (`--port`, Wert dieses Rezepts: 9399), es gibt keinen Standardport. Das Rezept steht im Kopf von `scripts/shots.ts`.
 
@@ -161,18 +97,10 @@ npm run shots -- --list                           # Vertrag anzeigen
 npm run shots:check                               # Bild-Standard pruefen
 ```
 
-**Vor jedem Aufnahme-Lauf `npm run build` und das Plugin im laufenden Obsidian neu laden.**
-`npm run shots` nimmt auf, was im Vault installiert ist, nicht was im Arbeitsbaum liegt — und
-der Lauf meldet dabei Erfolg. Die beiden Stände laufen genau dann auseinander, wenn man
-gerade etwas geändert hat, also immer, wenn man Bilder neu aufnimmt.
+**Vor jedem Aufnahme-Lauf `npm run build` und das Plugin im laufenden Obsidian neu laden.** `npm run shots` nimmt auf, was im Vault installiert ist, nicht was im Arbeitsbaum liegt — und der Lauf meldet dabei Erfolg. Die beiden Stände laufen genau dann auseinander, wenn man gerade etwas geändert hat, also immer, wenn man Bilder neu aufnimmt.
 
-Die CDP-Brücke liegt zentral im Dach (`tools/obsidian-cdp/`) und wird importiert, nicht
-kopiert. Was ihr fehlt, wird **dort** ergänzt.
+Die CDP-Brücke liegt zentral im Dach (`tools/obsidian-cdp/`) und wird importiert, nicht kopiert. Was ihr fehlt, wird **dort** ergänzt.
 
 ## Wenn ein Bild nicht zustande kommt
 
-Dann gehört es **mit Begründung** hierher, nicht stillschweigend gestrichen — `shots:check`
-meldet es dann bei jedem Lauf. Und die Frage davor lohnt sich: *antwortet der Prüfling
-gerade?* Ein Bild verlangt, dass ein Feature wirklich durchläuft; Unit-Tests,
-Endpunkt-Proben und Hand-Smokes können das alle umgehen. Wer beim Aufnehmen auf einen leeren
-Kasten stößt, hat deshalb vermutlich keinen Aufnahme-Fehler gefunden, sondern einen Befund.
+Dann gehört es **mit Begründung** hierher, nicht stillschweigend gestrichen — `shots:check` meldet es dann bei jedem Lauf. Und die Frage davor lohnt sich: *antwortet der Prüfling gerade?* Ein Bild verlangt, dass ein Feature wirklich durchläuft; Unit-Tests, Endpunkt-Proben und Hand-Smokes können das alle umgehen. Wer beim Aufnehmen auf einen leeren Kasten stößt, hat deshalb vermutlich keinen Aufnahme-Fehler gefunden, sondern einen Befund.

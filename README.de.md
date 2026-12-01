@@ -4,10 +4,7 @@
 
 **Retrieval über dein eigenes Vault — verwandte Notizen und semantische Suche, immer on-device — dazu gegroundeter Chat mit dem LLM-Endpunkt, den du einträgst.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE)
-[![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS)
-[![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases)
-![Platform](https://img.shields.io/badge/platform-Obsidian%201.12.7%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.12.7%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero.png" width="820" alt="Obsidian mit einer geöffneten Notiz links und der Vault-Retrieval-Sidebar rechts, die die ähnlichsten Notizen mit ihren Ähnlichkeitswerten auflistet">
 
@@ -60,10 +57,7 @@ Alles lebt in **einer Sidebar-Ansicht** mit Tabs: Ähnlich, Suche, Chat, Umforma
 
 ### Plugin-Katalog (empfohlen)
 
-Dieses Plugin wird über einen eigenen Katalog verteilt, nicht über Obsidians Community-Verzeichnis.
-[AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader) installieren, den Katalog
-`https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json` eintragen, daraus
-**Vault Retrieval** installieren und unter **Einstellungen → Community-Plugins** aktivieren.
+Dieses Plugin wird über einen eigenen Katalog verteilt, nicht über Obsidians Community-Verzeichnis. [AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader) installieren, den Katalog `https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json` eintragen, daraus **Vault Retrieval** installieren und unter **Einstellungen → Community-Plugins** aktivieren.
 
 ### Manuell
 
@@ -173,9 +167,7 @@ Die Konfiguration kommt aus den Plugin-Einstellungen — keine zweite Config-Dat
 
 ## Plugin-API (für andere Obsidian-Plugins)
 
-Retrieval steht auch **innerhalb von Obsidian** bereit — ohne MCP-Server und ohne Netzwerkweg.
-Jedes Plugin kann dieses hier nach semantischen Treffern fragen, statt einen eigenen
-Embedding-Index aufzubauen:
+Retrieval steht auch **innerhalb von Obsidian** bereit — ohne MCP-Server und ohne Netzwerkweg. Jedes Plugin kann dieses hier nach semantischen Treffern fragen, statt einen eigenen Embedding-Index aufzubauen:
 
 ```js
 const api = app.plugins.plugins["vault-retrieval"]?.api;   // undefined, wenn nicht installiert/aktiv
@@ -195,30 +187,15 @@ if (api?.apiVersion === 1 && api.status().indexed) {
 | `proposeLinks(path)` | `Promise<LinkResult>` | Link-Kandidaten für eine Notiz (Integrator, opt-in): nur aus dem Index, ohne schon verlinkte und abgelehnte Ziele. **Rechnet nur** — nichts landet in der Inbox; der Aufrufer entscheidet. |
 | `applyLink(path, target)` | `Promise<ApplyResult>` | Schreibt **einen** Wikilink im eingestellten Modus (Abschnitt oder Frontmatter-Eigenschaft) in die Notiz — sofort und ohne den Stale-Guard der Inbox; der Aufrufer hält den Stand. Idempotent: `changed: false`, wenn der Link schon da ist. |
 
-`Result` ist entweder `{ ok: true, hits: [{ path, score }] }` oder `{ ok: false, reason }` mit
-`reason` aus `"no-index"`, `"offline"` oder `"not-indexed"` (letzteres trägt den `path` mit).
-**Diese Aufrufe werfen nie** — erwartbare Zustände sind Werte, und `reason` ist ein
-maschinenlesbarer Code, nie übersetzter Fließtext: die Formulierung gehört dem Aufrufer.
+`Result` ist entweder `{ ok: true, hits: [{ path, score }] }` oder `{ ok: false, reason }` mit `reason` aus `"no-index"`, `"offline"` oder `"not-indexed"` (letzteres trägt den `path` mit). **Diese Aufrufe werfen nie** — erwartbare Zustände sind Werte, und `reason` ist ein maschinenlesbarer Code, nie übersetzter Fließtext: die Formulierung gehört dem Aufrufer.
 
-`LinkResult` ist `{ ok: true, links: [{ path, score }] }` oder `{ ok: false, reason }` mit `reason`
-aus `"no-index"`, `"not-indexed"`, `"nothing-new"` oder `"disabled"` (Integrator ausgeschaltet).
-`ApplyResult` ist `{ ok: true, changed }` oder `{ ok: false, reason }` mit `reason` aus
-`"disabled"`, `"excluded"`, `"not-found"`, `"unlinkable"`, `"block-scalar"`, `"not-a-list"`,
-`"frontmatter-unparseable"` oder `"write-failed"`. Die beiden gibt es, damit etwas *außerhalb*
-dieses Plugins — etwa ein geplanter Ablauf — das Verlinken automatisieren kann; das Plugin selbst
-schreibt nie ungefragt.
+`LinkResult` ist `{ ok: true, links: [{ path, score }] }` oder `{ ok: false, reason }` mit `reason` aus `"no-index"`, `"not-indexed"`, `"nothing-new"` oder `"disabled"` (Integrator ausgeschaltet). `ApplyResult` ist `{ ok: true, changed }` oder `{ ok: false, reason }` mit `reason` aus `"disabled"`, `"excluded"`, `"not-found"`, `"unlinkable"`, `"block-scalar"`, `"not-a-list"`, `"frontmatter-unparseable"` oder `"write-failed"`. Die beiden gibt es, damit etwas *außerhalb* dieses Plugins — etwa ein geplanter Ablauf — das Verlinken automatisieren kann; das Plugin selbst schreibt nie ungefragt.
 
-`opts` nimmt `k` (Trefferzahl) und `minSim` (Ähnlichkeits-Untergrenze), beide mit deinen
-Einstellungen als Vorgabe. Die **Ausschluss-Liste ist nicht überschreibbar** — sie ist eine
-Grenze, die du setzt, kein Tuning-Regler für ein fremdes Plugin. Scores kommen roh und
-ungerundet zurück; die Darstellung entscheidet der Aufrufer.
+`opts` nimmt `k` (Trefferzahl) und `minSim` (Ähnlichkeits-Untergrenze), beide mit deinen Einstellungen als Vorgabe. Die **Ausschluss-Liste ist nicht überschreibbar** — sie ist eine Grenze, die du setzt, kein Tuning-Regler für ein fremdes Plugin. Scores kommen roh und ungerundet zurück; die Darstellung entscheidet der Aufrufer.
 
-Bewusst **nicht** enthalten sind Notiz-Lesen und rohe Embedding-Vektoren: ein Plugin liest das
-Vault über Obsidians eigene API, und Vektoren würden Aufrufer an Index-Dimension, Modell und
-Quantisierung binden — genau die Interna, die dieses Plugin frei ändern können muss.
+Bewusst **nicht** enthalten sind Notiz-Lesen und rohe Embedding-Vektoren: ein Plugin liest das Vault über Obsidians eigene API, und Vektoren würden Aufrufer an Index-Dimension, Modell und Quantisierung binden — genau die Interna, die dieses Plugin frei ändern können muss.
 
-*Stand: der Vertrag ist versioniert, aber jung. Version 1 gilt als experimentell, bis ein
-zweiter Konsument ihre Form bestätigt hat.*
+*Stand: der Vertrag ist versioniert, aber jung. Version 1 gilt als experimentell, bis ein zweiter Konsument ihre Form bestätigt hat.*
 
 ## Verwandt
 

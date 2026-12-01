@@ -9,29 +9,9 @@ paths:
 
 Gotchas zu Treiber, Staging-Vault und dem Beleg, dass ein neuer Build läuft (`scripts/`, `docs/SMOKE.md`).
 
-- **`plugin.manifest.version` ist nach einem `disablePlugin`/`enablePlugin` VERALTET — sie taugt
-  nicht als Beleg, dass der neue Build läuft.** Obsidian hält die Manifeste in
-  `app.plugins.manifests` und liest sie beim Wieder-Einschalten nicht von der Platte neu; das
-  `plugin.manifest`-Objekt bleibt das vom Programmstart. Gemessen 2026-09-06 nach dem Deploy von
-  0.30.0 in zwei Fenster: `manifest.json` auf der Platte trug `0.30.0`, `plugin.manifest.version`
-  meldete weiter `0.29.1` — **während der neue Code nachweislich lief.** Der Beleg war ein
-  Feature, das es in der alten Version nicht gab: `status().reindexing` (erst seit `0cc800e`,
-  im Tag `0.29.1` kein einziges Vorkommen). **Wer prüfen will, ob ein Reload gegriffen hat,
-  fragt nach einer Fähigkeit, nicht nach einer Nummer** — eine Version ist eine Behauptung des
-  Manifests, ein Feld im Rückgabewert ist der laufende Code. Ergänzt den Grund unter PROF-OBS-02
-  („`manifest.version` wäre blind, weil Repo- und Vault-Build dieselbe Nummer tragen") um den
-  umgekehrten Fall: sie ist auch dann blind, wenn die Nummern verschieden sind.
+- **`plugin.manifest.version` ist nach einem `disablePlugin`/`enablePlugin` VERALTET — sie taugt nicht als Beleg, dass der neue Build läuft.** Obsidian hält die Manifeste in `app.plugins.manifests` und liest sie beim Wieder-Einschalten nicht von der Platte neu; das `plugin.manifest`-Objekt bleibt das vom Programmstart. Gemessen 2026-09-06 nach dem Deploy von 0.30.0 in zwei Fenster: `manifest.json` auf der Platte trug `0.30.0`, `plugin.manifest.version` meldete weiter `0.29.1` — **während der neue Code nachweislich lief.** Der Beleg war ein Feature, das es in der alten Version nicht gab: `status().reindexing` (erst seit `0cc800e`, im Tag `0.29.1` kein einziges Vorkommen). **Wer prüfen will, ob ein Reload gegriffen hat, fragt nach einer Fähigkeit, nicht nach einer Nummer** — eine Version ist eine Behauptung des Manifests, ein Feld im Rückgabewert ist der laufende Code. Ergänzt den Grund unter PROF-OBS-02 („`manifest.version` wäre blind, weil Repo- und Vault-Build dieselbe Nummer tragen") um den umgekehrten Fall: sie ist auch dann blind, wenn die Nummern verschieden sind.
 
-- **Der Staging-Vault ist zu klein, um irgendetwas an einer GRUPPENGRENZE zu belegen.** Seine 18
-  Notizen ergeben zusammen weniger als `EMBED_BATCH` = 32 Chunks, passen also in **eine** einzige
-  Embedding-Anfrage. Ein Verhalten, das erst zwischen zwei Gruppen greift (der Reindex-Abbruch;
-  jeder künftige Zwischenschritt in `reindexAll`), kommt dort nie zum Zug — und die Messung sieht
-  aus wie ein Ergebnis, statt sich als ungültig zu melden. Gemessen 2026-09-05: der erste
-  Abbruch-Beleg meldete „Vault indiziert: 18 Notizen" und konnte „griff nicht" nicht von „hatte
-  keine Gelegenheit" unterscheiden. Wer so etwas belegt, legt vorher genug Wegwerf-Notizen an
-  (150 reichten) und räumt sie danach weg — der Vault ist Wegwerfware, aber sein Fixture ist
-  getrackt. Dieselbe Wurzel wie CORE-TEST-22: eine Messung braucht eine Definition davon, wann
-  sie gültig ist.
+- **Der Staging-Vault ist zu klein, um irgendetwas an einer GRUPPENGRENZE zu belegen.** Seine 18 Notizen ergeben zusammen weniger als `EMBED_BATCH` = 32 Chunks, passen also in **eine** einzige Embedding-Anfrage. Ein Verhalten, das erst zwischen zwei Gruppen greift (der Reindex-Abbruch; jeder künftige Zwischenschritt in `reindexAll`), kommt dort nie zum Zug — und die Messung sieht aus wie ein Ergebnis, statt sich als ungültig zu melden. Gemessen 2026-09-05: der erste Abbruch-Beleg meldete „Vault indiziert: 18 Notizen" und konnte „griff nicht" nicht von „hatte keine Gelegenheit" unterscheiden. Wer so etwas belegt, legt vorher genug Wegwerf-Notizen an (150 reichten) und räumt sie danach weg — der Vault ist Wegwerfware, aber sein Fixture ist getrackt. Dieselbe Wurzel wie CORE-TEST-22: eine Messung braucht eine Definition davon, wann sie gültig ist.
 
 - **Der Smoke lässt NACH der Stub-Lage nichts mehr an einen echten Endpunkt gehen** (gemessen 2026-10-14, 21:31): Zeile 1 der Fixture-Listen zeigt nach dem Zurückstellen auf Ollama; ein Rest in der Pending-Queue oder ein Debounce-Timer einer Notiz-Änderung hätte dort das Embedding-Modell geladen. Deshalb setzt der Treiber VOR dem Zurückstellen die Pause, leert Queue und Timer (`STUB_LAGE_SCHUTZ`), und die Stub-Lage hebt sie beim nächsten Lauf erst NACH dem Umschalten auf den Stub auf. Beleg: der Punkt „Stub-Lage-Hygiene“ mit einem zweiten Stub als „echtem“ Endpunkt, Gegenprobe ohne Aufräumen zählt dort eine Anfrage.
 

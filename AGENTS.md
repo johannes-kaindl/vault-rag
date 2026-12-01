@@ -43,25 +43,17 @@ npm run shots -- --only <bild>    # README-Bild aufnehmen (Vertrag: docs/images/
 ## Conventions
 
 - **TS strict + `noImplicitAny`** — keine `any`-Casts für neue Typen.
-- **Tests:** vitest + happy-dom; Obsidian-Mock ist der Kit-Mock (`tests/vendor/kit/obsidian-mock.ts`, vendort), `tests/__mocks__/obsidian.ts` re-exportiert ihn ohne Abweichung (sein `requestUrl` ist seit obsidian-kit 0.61.0 vi-kompatibel; kein echter
-  obsidian-Import im Test). `describe/it/expect`, kein `.only`/`.skip` im Commit. Nach jeder
-  Änderung müssen **alle Tests grün** bleiben.
+- **Tests:** vitest + happy-dom; Obsidian-Mock ist der Kit-Mock (`tests/vendor/kit/obsidian-mock.ts`, vendort), `tests/__mocks__/obsidian.ts` re-exportiert ihn ohne Abweichung (sein `requestUrl` ist seit obsidian-kit 0.61.0 vi-kompatibel; kein echter obsidian-Import im Test). `describe/it/expect`, kein `.only`/`.skip` im Commit. Nach jeder Änderung müssen **alle Tests grün** bleiben.
 - **`isEmbedding` immer via `try/finally`** klammern (kein vergessenes `finally`).
 - **Status-Bar-Text:** `↻ embedding…` / `● N | ⏳ M` (N=embedded, M=pending) / `● N`.
-- **Commits:** Conventional Commits (`feat/fix/docs/chore/refactor/test(scope): …`), deutsche
-  Beschreibung erlaubt. **Nur berührte Dateien stagen — nie `git add -A`.** Trailer bei
-  substanziellem AI-Beitrag (Version zum Commit-Zeitpunkt):
-  `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
-- **Größere Features** laufen über die Superpowers-Kette
-  brainstorming → writing-plans → subagent-driven-development → finishing; **TDD ist Default**.
-  Specs und Pläne liegen im Vault-Cockpit unter `_SDD/` (CORE-META-14, siehe §Memory).
+- **Commits:** Conventional Commits (`feat/fix/docs/chore/refactor/test(scope): …`), deutsche Beschreibung erlaubt. **Nur berührte Dateien stagen — nie `git add -A`.** Trailer bei substanziellem AI-Beitrag (Version zum Commit-Zeitpunkt): `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+- **Größere Features** laufen über die Superpowers-Kette brainstorming → writing-plans → subagent-driven-development → finishing; **TDD ist Default**. Specs und Pläne liegen im Vault-Cockpit unter `_SDD/` (CORE-META-14, siehe §Memory).
 
 ## Gotchas
 
 Die Gotchas zu einem Bereich stehen in `.claude/rules/` und laden, sobald eine Datei dort gelesen wird (siehe Context index). Diese beiden gelten für das ganze Repo:
 
-- **`data.json`** ist die von Obsidian persistierte Plugin-Konfig (`saveData`) — maschinen-/vault-spezifisch,
-  daher git-ignored (nicht committen).
+- **`data.json`** ist die von Obsidian persistierte Plugin-Konfig (`saveData`) — maschinen-/vault-spezifisch, daher git-ignored (nicht committen).
 - **`main.js`** ist Build-Artefakt (gitignored) — nie von Hand editieren.
 
 ## Context index
@@ -100,17 +92,14 @@ Begründete Abweichungen (comply-or-explain); Wortlaut und Herleitung in `docs/i
 
 ## UI-Abweichungen
 
-Deklaration nach `UI-STANDARD.md` §1a — von einem verbindlichen §8-Baustein abzuweichen ist
-erlaubt, stillschweigend abzuweichen nicht.
+Deklaration nach `UI-STANDARD.md` §1a — von einem verbindlichen §8-Baustein abzuweichen ist erlaubt, stillschweigend abzuweichen nicht.
 
 Keine. (Die Abweichung „stream-area“ ist mit dem Umstieg auf das Kit-Chat-Fenster in Welle 26 entfallen: der Chat nutzt `buildChatWindow`, das `buildStreamArea` je Antwort baut; die reichere Scroll-Fassung steht dort.)
 
 ## Dach-Kontext (obsidian-plugins)
 
 Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (das Verzeichnis `..` über diesem Repo).
-**Vor dem Lösen eines Problems:** `../AGENTS.md` (Kit-first-Regel) und `../REGISTRY.md`
-(Lösungs-Registry) prüfen — viele Probleme sind in Nachbar-Plugins oder im
-`obsidian-kit` bereits gelöst.
 
-**Vor jeder UI-Arbeit** (Views, Modals, Settings-Tabs, CSS): `../UI-STANDARD.md` ist
-verbindlich (Obsidian-nativ first, ein Frontend pro Plugin, nur Theme-CSS-Variablen).
+**Vor dem Lösen eines Problems:** `../AGENTS.md` (Kit-first-Regel) und `../REGISTRY.md` (Lösungs-Registry) prüfen — viele Probleme sind in Nachbar-Plugins oder im `obsidian-kit` bereits gelöst.
+
+**Vor jeder UI-Arbeit** (Views, Modals, Settings-Tabs, CSS): `../UI-STANDARD.md` ist verbindlich (Obsidian-nativ first, ein Frontend pro Plugin, nur Theme-CSS-Variablen).

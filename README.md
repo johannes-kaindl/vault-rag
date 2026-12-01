@@ -4,10 +4,7 @@
 
 **Retrieval over your own vault — related notes and semantic search, always on-device — plus grounded chat with the LLM endpoint you configure.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE)
-[![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS)
-[![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases)
-![Platform](https://img.shields.io/badge/platform-Obsidian%201.12.7%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.12.7%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero.png" width="820" alt="Obsidian with a note open on the left and the Vault Retrieval sidebar on the right, listing the most similar notes with their similarity scores">
 
@@ -60,10 +57,7 @@ Everything lives in **one sidebar view** (on a phone or tablet it opens as a tab
 
 ### Plugin catalog (recommended)
 
-This plugin is distributed through its own catalog rather than Obsidian's community directory.
-Install [AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader), add the
-catalog `https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json`, then
-install **Vault Retrieval** from it and enable it under **Settings → Community plugins**.
+This plugin is distributed through its own catalog rather than Obsidian's community directory. Install [AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader), add the catalog `https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json`, then install **Vault Retrieval** from it and enable it under **Settings → Community plugins**.
 
 ### Manual
 
@@ -154,9 +148,7 @@ Full guides live in [`docs/`](https://github.com/johannes-kaindl/vault-rag/blob/
 
 ## MCP server (use your index from Claude Code & other agents, desktop only)
 
-The plugin's embedding index doubles as a retrieval backend for MCP clients
-(Claude Code, OpenClaw, …). An in-plugin HTTP server (Streamable HTTP, loopback-only)
-exposes three read-only tools:
+The plugin's embedding index doubles as a retrieval backend for MCP clients (Claude Code, OpenClaw, …). An in-plugin HTTP server (Streamable HTTP, loopback-only) exposes three read-only tools:
 
 | Tool | What it does | Needs endpoint? |
 |---|---|---|
@@ -164,28 +156,20 @@ exposes three read-only tools:
 | `related` | Notes related to a given note (straight from the index) | no — works offline |
 | `read_note` | Full markdown text of a note (`.md` only, excludes respected) | no — works offline |
 
-Enable it in the plugin settings under "MCP-Server" (desktop only — the toggle and server
-are disabled on mobile). The server binds to `127.0.0.1` on a configurable port (default
-`8123`) and requires a Bearer token on every request. The settings section has a "copy
-command" button that generates the registration command for you, e.g.:
+Enable it in the plugin settings under "MCP-Server" (desktop only — the toggle and server are disabled on mobile). The server binds to `127.0.0.1` on a configurable port (default `8123`) and requires a Bearer token on every request. The settings section has a "copy command" button that generates the registration command for you, e.g.:
 
 ```bash
 claude mcp add --transport http vault-retrieval http://127.0.0.1:8123/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Configuration (endpoints, index folder, excludes) is read from the plugin's own settings —
-no separate config file. The server only runs while Obsidian is open and picks up index
-changes live (reloads whenever the plugin rewrites the index). One server instance per
-vault. The server never writes to your vault.
+Configuration (endpoints, index folder, excludes) is read from the plugin's own settings — no separate config file. The server only runs while Obsidian is open and picks up index changes live (reloads whenever the plugin rewrites the index). One server instance per vault. The server never writes to your vault.
 
 Note: `read_note` enforces exclude prefixes case-insensitively (safe on case-insensitive filesystems like APFS/NTFS), while `search`/`related` filter result paths case-sensitively — they expose only paths and scores, never content. `related` also refuses a note under an exclude prefix as its starting point (answer `not-indexed`).
 
 ## Plugin API (for other Obsidian plugins)
 
-Retrieval is also available **inside Obsidian**, without the MCP server and without a
-network round trip. Any plugin can ask this one for semantic hits instead of building its own
-embedding index:
+Retrieval is also available **inside Obsidian**, without the MCP server and without a network round trip. Any plugin can ask this one for semantic hits instead of building its own embedding index:
 
 ```js
 const api = app.plugins.plugins["vault-retrieval"]?.api;   // undefined if not installed/enabled
@@ -205,29 +189,15 @@ if (api?.apiVersion === 1 && api.status().indexed) {
 | `proposeLinks(path)` | `Promise<LinkResult>` | Link candidates for a note (Integrator, opt-in): index only, filtered for already-linked and rejected targets. **Computes only** — nothing lands in the inbox; the caller decides. |
 | `applyLink(path, target)` | `Promise<ApplyResult>` | Writes **one** wikilink into the note in the configured mode (section or frontmatter property), immediately and without the inbox's stale guard — the caller holds the state. Idempotent: `changed: false` if the link is already there. |
 
-`Result` is either `{ ok: true, hits: [{ path, score }] }` or `{ ok: false, reason }` with
-`reason` one of `"no-index"`, `"offline"` or `"not-indexed"` (the latter carries the `path`).
-**These calls never throw** — expected states are values, and `reason` is a machine-readable
-code, never translated prose, so the caller phrases its own message.
+`Result` is either `{ ok: true, hits: [{ path, score }] }` or `{ ok: false, reason }` with `reason` one of `"no-index"`, `"offline"` or `"not-indexed"` (the latter carries the `path`). **These calls never throw** — expected states are values, and `reason` is a machine-readable code, never translated prose, so the caller phrases its own message.
 
-`LinkResult` is `{ ok: true, links: [{ path, score }] }` or `{ ok: false, reason }` with `reason`
-one of `"no-index"`, `"not-indexed"`, `"nothing-new"` or `"disabled"` (Integrator switched off).
-`ApplyResult` is `{ ok: true, changed }` or `{ ok: false, reason }` with `reason` one of
-`"disabled"`, `"excluded"`, `"not-found"`, `"unlinkable"`, `"block-scalar"`, `"not-a-list"`,
-`"frontmatter-unparseable"` or `"write-failed"`. These two exist so that something *outside* this
-plugin — a scheduled workflow, say — can automate linking; the plugin itself never writes unasked.
+`LinkResult` is `{ ok: true, links: [{ path, score }] }` or `{ ok: false, reason }` with `reason` one of `"no-index"`, `"not-indexed"`, `"nothing-new"` or `"disabled"` (Integrator switched off). `ApplyResult` is `{ ok: true, changed }` or `{ ok: false, reason }` with `reason` one of `"disabled"`, `"excluded"`, `"not-found"`, `"unlinkable"`, `"block-scalar"`, `"not-a-list"`, `"frontmatter-unparseable"` or `"write-failed"`. These two exist so that something *outside* this plugin — a scheduled workflow, say — can automate linking; the plugin itself never writes unasked.
 
-`opts` accepts `k` (number of hits) and `minSim` (similarity floor); both default to your
-settings. The **exclude list is not overridable** — it is a boundary you set, not a tuning knob
-for a third-party plugin. Scores are returned raw and unrounded; presentation is the caller's
-call.
+`opts` accepts `k` (number of hits) and `minSim` (similarity floor); both default to your settings. The **exclude list is not overridable** — it is a boundary you set, not a tuning knob for a third-party plugin. Scores are returned raw and unrounded; presentation is the caller's call.
 
-This deliberately does **not** expose note reading or raw embedding vectors: a plugin can read
-the vault through Obsidian's own API, and vectors would tie callers to the index dimension,
-model and quantisation — internals this plugin needs to stay free to change.
+This deliberately does **not** expose note reading or raw embedding vectors: a plugin can read the vault through Obsidian's own API, and vectors would tie callers to the index dimension, model and quantisation — internals this plugin needs to stay free to change.
 
-*Status: the contract is versioned but young. Treat version 1 as experimental until a second
-consumer has confirmed its shape.*
+*Status: the contract is versioned but young. Treat version 1 as experimental until a second consumer has confirmed its shape.*
 
 ## Related
 

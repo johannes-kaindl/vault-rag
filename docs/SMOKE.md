@@ -1,9 +1,6 @@
 # GUI-Smoke — Durchlauf-Protokoll
 
-Der Treiber ist `scripts/gui-smoke.ts` (`npm run smoke:gui`); was er prüft und warum, steht
-in seinem Kopf-Kommentar. Hier stehen nur die **gefahrenen Läufe** — CORE-TEST-02 (b) verlangt
-den festgehaltenen Lauf als Nachweis, und ohne Baseline ist ein grüner Lauf nach einem Umbau
-nicht von „anders grün" zu unterscheiden.
+Der Treiber ist `scripts/gui-smoke.ts` (`npm run smoke:gui`); was er prüft und warum, steht in seinem Kopf-Kommentar. Hier stehen nur die **gefahrenen Läufe** — CORE-TEST-02 (b) verlangt den festgehaltenen Lauf als Nachweis, und ohne Baseline ist ein grüner Lauf nach einem Umbau nicht von „anders grün" zu unterscheiden.
 
 ## Voraussetzung
 
@@ -35,17 +32,9 @@ Der volle Lauf schickt keine Anfrage an die Fixture-Endpunkte (Ollama `:11434`, 
 
 ## Staging-Vault auf einer Zweitinstanz — der Normalweg seit 2026-09-03
 
-Im Arbeitsvault `10_Pallas` sind Prüfpunkte **strukturell** nicht messbar: dort ist ein echtes
-llm-lab installiert (der Meldestrecken-Zweig wird übersprungen, damit der Smoke dessen
-Aufzeichnung nicht verunreinigt), und die Endpunkt-Listen tragen je **eine** Zeile. Am 2026-09-02
-liefen deshalb 25 von 40 Punkten, und die Bilanz „23/25 grün" verschwieg das. Der Staging-Vault
-`vault-rag` hat beides nicht: Fixture `docs/images/fixture/` (Notizen + `.obsidian/`) und
-`docs/images/fixture/plugin/settings.json` (je **zwei** Endpunkt-Zeilen, die zweite auf einem Port
-ohne Listener, damit „nicht erreichbar" echt gemessen wird).
+Im Arbeitsvault `10_Pallas` sind Prüfpunkte **strukturell** nicht messbar: dort ist ein echtes llm-lab installiert (der Meldestrecken-Zweig wird übersprungen, damit der Smoke dessen Aufzeichnung nicht verunreinigt), und die Endpunkt-Listen tragen je **eine** Zeile. Am 2026-09-02 liefen deshalb 25 von 40 Punkten, und die Bilanz „23/25 grün" verschwieg das. Der Staging-Vault `vault-rag` hat beides nicht: Fixture `docs/images/fixture/` (Notizen + `.obsidian/`) und `docs/images/fixture/plugin/settings.json` (je **zwei** Endpunkt-Zeilen, die zweite auf einem Port ohne Listener, damit „nicht erreichbar" echt gemessen wird).
 
-Weil ein zweiter Lauf in derselben Obsidian-Sitzung nicht sauber ist (Target-Leichen, s.
-Kopfkommentar des Treibers) und die reguläre Instanz fremden Sessions gehört, läuft der Smoke auf
-einer **Zweitinstanz mit eigenem Profil** (Dach-AGENTS.md § Staging-Vaults):
+Weil ein zweiter Lauf in derselben Obsidian-Sitzung nicht sauber ist (Target-Leichen, s. Kopfkommentar des Treibers) und die reguläre Instanz fremden Sessions gehört, läuft der Smoke auf einer **Zweitinstanz mit eigenem Profil** (Dach-AGENTS.md § Staging-Vaults):
 
 ```bash
 python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label vault-rag --intent "GUI-Smoke :9399" --exclusive focus --port 9399 --ttl 900
@@ -110,202 +99,80 @@ Die Start-Lage der frischen Instanz, gemessen mit einem Sampler alle 3 s auf `pe
 
 Beide Punkte per CDP auf der Zweitinstanz gemessen, Skript im Session-Scratchpad, Ergebnis hier.
 
-1. **Einstellungen auf und zu lässt `data.json` unberührt.** mtime vor Öffnen, nach Öffnen des
-   Plugin-Tabs (2,5 s), nach Schließen: dreimal `06:51:06.829` — kein Write. Gegenprobe zur
-   Gegenprobe: den Regler „Kontext-Budget" per `input`/`change` von 12.000 auf 13.000 bewegt →
-   mtime springt (`06:55:22` → `06:56:12`), Rücksetzen schreibt erneut. Der Regler ist im DOM nicht
-   über `max=32000` zu finden — das Maximum ist modellabhängig (hier 1.049.000); gefunden über den
-   `setting-item-name`. ✅ `297c5c2` hält.
-2. **Der gesperrte „Auf aktive Notiz anwenden"-Knopf las sich NICHT als gesperrt.** Klasse
-   `is-disabled` stand (Unit-Test pinnt sie), Computed Style aber `opacity 1 · cursor default ·
-   pointer-events auto · derselbe Hintergrund` — der Screenshot zeigte gesperrt und aktiv identisch,
-   während „Transformativ" daneben (eigene Regel) korrekt gedimmt war. **Obsidians Theme kennt
-   `.is-disabled` auf `<button>` nicht.** Fix: `aria-disabled` am Run- und Stop-Knopf (Obsidians
-   eigene CSS dimmt darauf schon auf 0.7) plus eigene Regel wie bei den Modus-Knöpfen (0.5,
-   `not-allowed`, `pointer-events: none`). Form + Cursor, nicht Farbe. Prüfpunkt 7d misst den
-   Computed Style, nicht die Klasse — eine Klasse ohne Regel ist eine Zusage ohne Wirkung.
+1. **Einstellungen auf und zu lässt `data.json` unberührt.** mtime vor Öffnen, nach Öffnen des Plugin-Tabs (2,5 s), nach Schließen: dreimal `06:51:06.829` — kein Write. Gegenprobe zur Gegenprobe: den Regler „Kontext-Budget" per `input`/`change` von 12.000 auf 13.000 bewegt → mtime springt (`06:55:22` → `06:56:12`), Rücksetzen schreibt erneut. Der Regler ist im DOM nicht über `max=32000` zu finden — das Maximum ist modellabhängig (hier 1.049.000); gefunden über den `setting-item-name`. ✅ `297c5c2` hält.
+2. **Der gesperrte „Auf aktive Notiz anwenden"-Knopf las sich NICHT als gesperrt.** Klasse `is-disabled` stand (Unit-Test pinnt sie), Computed Style aber `opacity 1 · cursor default · pointer-events auto · derselbe Hintergrund` — der Screenshot zeigte gesperrt und aktiv identisch, während „Transformativ" daneben (eigene Regel) korrekt gedimmt war. **Obsidians Theme kennt `.is-disabled` auf `<button>` nicht.** Fix: `aria-disabled` am Run- und Stop-Knopf (Obsidians eigene CSS dimmt darauf schon auf 0.7) plus eigene Regel wie bei den Modus-Knöpfen (0.5, `not-allowed`, `pointer-events: none`). Form + Cursor, nicht Farbe. Prüfpunkt 7d misst den Computed Style, nicht die Klasse — eine Klasse ohne Regel ist eine Zusage ohne Wirkung.
 3. Der dritte Punkt (denkendes Modell, `reasoning-consumed-budget`) war am 2026-09-06 erledigt.
 
 ### 2026-09-07 — Integrator: sechs Prüfpunkte, ein Treiber-Befund, eine Gegenprobe
 
-Anlass: Slice D (Integrator Stufe 1, Spec im Cockpit `_SDD/2026-09-07-integrator-linking-design.md`).
-Der Abschnitt 7c misst die **Verdrahtung** — die reinen Hälften (`link_writer`, `integrator_store`,
-`integrator`) sind unit-getestet, ob `acceptLink` den richtigen Schreiber wählt und der Store
-gespeichert wird, sieht nur der Lauf. Zwei neue Fixture-Notizen (`Integrator plain.md` ohne
-Frontmatter, `Integrator related.md` mit `related: []`), Fixture-Einstellungen mit
-`integratorEnabled` und `integratorFolders: ["Notes/"]`.
+Anlass: Slice D (Integrator Stufe 1, Spec im Cockpit `_SDD/2026-09-07-integrator-linking-design.md`). Der Abschnitt 7c misst die **Verdrahtung** — die reinen Hälften (`link_writer`, `integrator_store`, `integrator`) sind unit-getestet, ob `acceptLink` den richtigen Schreiber wählt und der Store gespeichert wird, sieht nur der Lauf. Zwei neue Fixture-Notizen (`Integrator plain.md` ohne Frontmatter, `Integrator related.md` mit `related: []`), Fixture-Einstellungen mit `integratorEnabled` und `integratorFolders: ["Notes/"]`.
 
 Vier Läufe, jeder mit Neustart der Zweitinstanz (Target-Leichen, s. Kopfkommentar):
 
-1. **42/43 — Treiber-Befund, kein Prüfling.** „Tab ist der sechste Tab" hatte die Sechs aus der Spec
-   übernommen; im Fixture ist Smart Apply aus, der Hub trägt fünf Tabs, der Integrator stand korrekt
-   an vierter Stelle vor „Umformatieren". Ein Prüfpunkt, der eine Konstante behauptet, die von einer
-   anderen Einstellung abhängt (CORE-TEST-22). Jetzt: Tab-Liste gegen Panel-Liste des Hubs, plus
-   Position vor `reformat`.
-2. **43/43.** Alle sechs Integrator-Punkte grün: Vorschlag über `proposeFor` (5 Ziele), Annehmen per
-   Klick auf den Knopf der Karte „Integrator plain" schreibt `## Verwandte Notizen` + Wikilink
-   (+74 Bytes), zweites Anwenden byte-identisch (`changed=false`), abgelehntes Ziel fehlt nach der
-   Neuberechnung, Frontmatter-Modus macht aus `related: []` eine Blockliste mit einem Eintrag bei
-   byte-identischem Rest.
-3. **Gegenprobe (CORE-TEST-13): 42/43.** Idempotenz-Guard in `appendSectionLink` entfernt, gebaut,
-   deployt — genau der Punkt „Zweites Anwenden … byte-identisch" rot, kein anderer fiel mit. Der
-   Punkt kann fehlschlagen, misst also etwas.
+1. **42/43 — Treiber-Befund, kein Prüfling.** „Tab ist der sechste Tab" hatte die Sechs aus der Spec übernommen; im Fixture ist Smart Apply aus, der Hub trägt fünf Tabs, der Integrator stand korrekt an vierter Stelle vor „Umformatieren". Ein Prüfpunkt, der eine Konstante behauptet, die von einer anderen Einstellung abhängt (CORE-TEST-22). Jetzt: Tab-Liste gegen Panel-Liste des Hubs, plus Position vor `reformat`.
+2. **43/43.** Alle sechs Integrator-Punkte grün: Vorschlag über `proposeFor` (5 Ziele), Annehmen per Klick auf den Knopf der Karte „Integrator plain" schreibt `## Verwandte Notizen` + Wikilink (+74 Bytes), zweites Anwenden byte-identisch (`changed=false`), abgelehntes Ziel fehlt nach der Neuberechnung, Frontmatter-Modus macht aus `related: []` eine Blockliste mit einem Eintrag bei byte-identischem Rest.
+3. **Gegenprobe (CORE-TEST-13): 42/43.** Idempotenz-Guard in `appendSectionLink` entfernt, gebaut, deployt — genau der Punkt „Zweites Anwenden … byte-identisch" rot, kein anderer fiel mit. Der Punkt kann fehlschlagen, misst also etwas.
 4. **43/43** mit wiederhergestelltem Guard, Prüfpunktmenge gegen Lauf 2 gediffed: identisch.
 
-Aufräumen im `finally`: beide Fixture-Notizen werden byteweise zurückgeschrieben und aus der Inbox
-entfernt. **Der Rückschreib-Vorgang trifft den automatischen Auslöser** (Notizen liegen unter
-`Notes/`), drei Sekunden später stehen die Vorschläge wieder in `integrator.json` — erwartet und
-harmlos, das Ablehnungs-Gedächtnis bleibt leer. Ein zweiter Lauf ohne `--setup` findet dieselbe Lage.
+Aufräumen im `finally`: beide Fixture-Notizen werden byteweise zurückgeschrieben und aus der Inbox entfernt. **Der Rückschreib-Vorgang trifft den automatischen Auslöser** (Notizen liegen unter `Notes/`), drei Sekunden später stehen die Vorschläge wieder in `integrator.json` — erwartet und harmlos, das Ablehnungs-Gedächtnis bleibt leer. Ein zweiter Lauf ohne `--setup` findet dieselbe Lage.
 
-Nicht gemessen und bewusst offen: die Sortierung „aktive Notiz zuerst" wird nur indirekt geprüft
-(der erste Accept-Knopf gehört zur Karte „Integrator plain", nachdem sie geöffnet wurde); der
-Doppelklick-Schutz ist unit-getestet, nicht am laufenden Obsidian.
+Nicht gemessen und bewusst offen: die Sortierung „aktive Notiz zuerst" wird nur indirekt geprüft (der erste Accept-Knopf gehört zur Karte „Integrator plain", nachdem sie geöffnet wurde); der Doppelklick-Schutz ist unit-getestet, nicht am laufenden Obsidian.
 
 ### 2026-09-03 — Staging-Vault auf der Zweitinstanz: sechs Läufe bis zum grünen, fünf Treiber-Befunde
 
-Anlass: die Task „17 von 40 Prüfpunkten sind in Pallas tot". Die Zahl 17 war falsch gezählt (grep über
-`record(` samt Definition und Kommentaren) — der llm-lab-Zweig trägt **fünf** Punkte, mit dem neuen
-Modal-Punkt sechs, dazu die zwei Endpunkt-Punkte: **acht** strukturell nicht messbare Punkte, nicht 17.
-Der Befund selbst stand: alle acht liefen in Pallas nie, und die Bilanz schwieg.
+Anlass: die Task „17 von 40 Prüfpunkten sind in Pallas tot". Die Zahl 17 war falsch gezählt (grep über `record(` samt Definition und Kommentaren) — der llm-lab-Zweig trägt **fünf** Punkte, mit dem neuen Modal-Punkt sechs, dazu die zwei Endpunkt-Punkte: **acht** strukturell nicht messbare Punkte, nicht 17. Der Befund selbst stand: alle acht liefen in Pallas nie, und die Bilanz schwieg.
 
 Was die Läufe gegen den frisch gebauten Vault gefunden haben — **alles Treiber, nichts Prüfling**:
 
-1. **Selbstfindungs-Probe sprengt `Cdp.send`.** Sechs `search()`-Aufrufe in EINEM `evaluate`; unter
-   Last (neun fremde Verbindungen an Ollama) dauert einer 5–8 s, die 30-s-Grenze fiel mit
-   „Zeitüberschreitung: Runtime.evaluate". Umbau: im Renderer starten, auf der Node-Seite pollen
-   (Dach-Muster „Mutation und Wartephase trennen"). In Pallas war das Modell warm — die Zeitbombe
-   lag unter der Schwelle und sah wie ein funktionierender Prüfpunkt aus.
-2. **Sprachquelle.** Der Treiber las `localStorage.language` (leer auf einem frischen Profil → „en"),
-   das Plugin nimmt `getLanguage()` → `document.documentElement.lang` („de"). Drei falsch-rote
-   Punkte. Zweiter Sprachbefund am Prüfstand nach dem vom 30.08., gleiche Wurzel, andere Quelle.
-3. **Kollabierte Sidebar.** `rightSplit.setSize()` wirkt nicht, solange die Sidebar eingeklappt ist
-   (frisches Profil): Hub 24 px breit, beide Breiten „2 Zeilen", Punkt rot ohne Befund. Jetzt wird
-   vorher ausgeklappt, nachher zurückgeklappt, und die **gemessene** Breite steht im Detail.
-4. **Kalter Chat-Endpunkt.** LM Studio lädt das 27B-Modell erst beim ersten Request und entlädt es
-   nach Leerlauf; der erste Chat-Punkt lief in die 180-s-Frist, der zweite kam in Sekunden. Ladezeit
-   ist Umgebung — deshalb ein Warmup vor dem Punkt, mit Dauer im Protokoll. Drei Anläufe: aus dem
-   Renderer scheitert `fetch` am CORS-Preflight; auf der Node-Seite traf er den **umsortierten**
-   Endpunkt (der Klick-Prüfpunkt hat den toten 1235 an Platz 1 gesetzt, zurückgeschrieben wird erst im
-   `finally`) → ECONNREFUSED. Jetzt über `chatEndpointInUse`, den Endpunkt, den das Plugin wirklich
-   benutzt. **Und der Warmup allein reichte nicht:** bei warmem Modell brauchte derselbe Prompt per
-   `curl` **218 s** — 1.191 Reasoning-Tokens für das Wort „Hallo". Die 180-s-Frist war also nicht
-   knapp, sondern falsch bemessen. Zwei Maßnahmen: das Fixture setzt `suppressThinking` (der Smoke
-   misst die Meldestrecke, nicht das Denken), und die Frist ist 360 s für den Fall, dass ein Modell
-   trotzdem denkt. Die rote Zeile nennt seitdem den gemessenen Widerspruch („Warmup sagte HTTP 200,
-   keine Ergebniszeile in 360 s") statt der geratenen Ursache „Endpunkt erreichbar?".
-5. **`\/` in einem Template-String wird zu `/`** — aus `/\/+$/` wurde `//+$/`, ein Zeilenkommentar,
-   der Rest der Zeile fiel weg, der Renderer warf „Uncaught" ohne Text. Zeichenklasse `[/]` statt Escape.
+1. **Selbstfindungs-Probe sprengt `Cdp.send`.** Sechs `search()`-Aufrufe in EINEM `evaluate`; unter Last (neun fremde Verbindungen an Ollama) dauert einer 5–8 s, die 30-s-Grenze fiel mit „Zeitüberschreitung: Runtime.evaluate". Umbau: im Renderer starten, auf der Node-Seite pollen (Dach-Muster „Mutation und Wartephase trennen"). In Pallas war das Modell warm — die Zeitbombe lag unter der Schwelle und sah wie ein funktionierender Prüfpunkt aus.
+2. **Sprachquelle.** Der Treiber las `localStorage.language` (leer auf einem frischen Profil → „en"), das Plugin nimmt `getLanguage()` → `document.documentElement.lang` („de"). Drei falsch-rote Punkte. Zweiter Sprachbefund am Prüfstand nach dem vom 30.08., gleiche Wurzel, andere Quelle.
+3. **Kollabierte Sidebar.** `rightSplit.setSize()` wirkt nicht, solange die Sidebar eingeklappt ist (frisches Profil): Hub 24 px breit, beide Breiten „2 Zeilen", Punkt rot ohne Befund. Jetzt wird vorher ausgeklappt, nachher zurückgeklappt, und die **gemessene** Breite steht im Detail.
+4. **Kalter Chat-Endpunkt.** LM Studio lädt das 27B-Modell erst beim ersten Request und entlädt es nach Leerlauf; der erste Chat-Punkt lief in die 180-s-Frist, der zweite kam in Sekunden. Ladezeit ist Umgebung — deshalb ein Warmup vor dem Punkt, mit Dauer im Protokoll. Drei Anläufe: aus dem Renderer scheitert `fetch` am CORS-Preflight; auf der Node-Seite traf er den **umsortierten** Endpunkt (der Klick-Prüfpunkt hat den toten 1235 an Platz 1 gesetzt, zurückgeschrieben wird erst im `finally`) → ECONNREFUSED. Jetzt über `chatEndpointInUse`, den Endpunkt, den das Plugin wirklich benutzt. **Und der Warmup allein reichte nicht:** bei warmem Modell brauchte derselbe Prompt per `curl` **218 s** — 1.191 Reasoning-Tokens für das Wort „Hallo". Die 180-s-Frist war also nicht knapp, sondern falsch bemessen. Zwei Maßnahmen: das Fixture setzt `suppressThinking` (der Smoke misst die Meldestrecke, nicht das Denken), und die Frist ist 360 s für den Fall, dass ein Modell trotzdem denkt. Die rote Zeile nennt seitdem den gemessenen Widerspruch („Warmup sagte HTTP 200, keine Ergebniszeile in 360 s") statt der geratenen Ursache „Endpunkt erreichbar?".
+5. **`\/` in einem Template-String wird zu `/`** — aus `/\/+$/` wurde `//+$/`, ein Zeilenkommentar, der Rest der Zeile fiel weg, der Renderer warf „Uncaught" ohne Text. Zeichenklasse `[/]` statt Escape.
 
-Dazu die zwei Bilanz-Fehler, die die Task nannte: „nur eine Endpunkt-Zeile — nicht prüfbar" zählte
-als ✗ (jetzt `skipped()`), der Lab-Skip verbarg fünf Punkte hinter einem Gedankenstrich (jetzt einer
-je Punkt, mit Grund). Ein Skip ohne Grund wäre von einem vergessenen Prüfpunkt nicht zu unterscheiden.
+Dazu die zwei Bilanz-Fehler, die die Task nannte: „nur eine Endpunkt-Zeile — nicht prüfbar" zählte als ✗ (jetzt `skipped()`), der Lab-Skip verbarg fünf Punkte hinter einem Gedankenstrich (jetzt einer je Punkt, mit Grund). Ein Skip ohne Grund wäre von einem vergessenen Prüfpunkt nicht zu unterscheiden.
 
-**Warum Zweitinstanz statt eigenes Fenster in der regulären:** der Treiber-Kopf verlangt vor jedem
-erneuten Lauf einen Neustart (Target-Leichen); sechs Läufe hätten sechs Neustarts auf vier fremde
-Vault-Fenster bedeutet. Die Zweitinstanz wurde sechsmal neu gestartet, `lsof` auf 9222 zeigte die
-reguläre Instanz jedes Mal unverändert. `pkill -f "user-data-dir=/tmp/obs-vault-rag"` trifft nur sie —
-ein ungefiltertes `pkill -f Obsidian` träfe beide.
+**Warum Zweitinstanz statt eigenes Fenster in der regulären:** der Treiber-Kopf verlangt vor jedem erneuten Lauf einen Neustart (Target-Leichen); sechs Läufe hätten sechs Neustarts auf vier fremde Vault-Fenster bedeutet. Die Zweitinstanz wurde sechsmal neu gestartet, `lsof` auf 9222 zeigte die reguläre Instanz jedes Mal unverändert. `pkill -f "user-data-dir=/tmp/obs-vault-rag"` trifft nur sie — ein ungefiltertes `pkill -f Obsidian` träfe beide.
 
 ### 2026-08-30 — Sprachbefund: der Treiber prueft hart gegen deutsche Zustandstexte
 
-`npm run smoke:gui -- --vault vault-rag` gegen `1df2cd1` (deployt). **25/30 gruen.** Fuenf rote
-Punkte, zwei davon sind der bekannte, dokumentierte Deckungsluecken-Fund dieser Fixture (nur je
-EIN Endpunkt konfiguriert — „Zeile 2 traegt den Prioritaets-Knopf", „Klick setzt die Zeile an
-die Spitze"), **kein Rueckschritt.**
+`npm run smoke:gui -- --vault vault-rag` gegen `1df2cd1` (deployt). **25/30 gruen.** Fuenf rote Punkte, zwei davon sind der bekannte, dokumentierte Deckungsluecken-Fund dieser Fixture (nur je EIN Endpunkt konfiguriert — „Zeile 2 traegt den Prioritaets-Knopf", „Klick setzt die Zeile an die Spitze"), **kein Rueckschritt.**
 
-**Die anderen drei sind neu und ein Treiber-/Umgebungs-Befund, keine Produktregression:**
-„Embedding: genau eine Zeile als aktiv markiert" (0 von 1), „Chat: genau eine Zeile als aktiv
-markiert" (0 von 1) und „Alle Zustandstexte sind bekannte Formulierungen" (`"active",
-"active"`) schlagen fehl, weil `scripts/gui-smoke.ts` die Zustandstexte hart gegen deutsche
-Literale prueft (`aktiv`, `nicht erreichbar`, `pruefe…`, …), die Obsidian-Instanz in diesem
-Lauf aber mit Oberflaeche **en** lief (`localStorage.getItem("language") === "en"`,
-`moment.locale() === "en"` — gemessen per CDP direkt am Fenster) und deshalb „active" statt
-„aktiv" rendert. Dieselbe Instanz zeigte auch fuer den Vault `llm-lab` „Oberflaeche en" —
-die Sprache ist eine Eigenschaft des **laufenden Obsidian-Prozesses**, nicht des einzelnen
-Vaults, und acht Vault-Fenster liefen zum Zeitpunkt dieses Laufs gleichzeitig in derselben
-Instanz (mehrere parallele Sessions). Die Sprache selbst zu korrigieren wurde bewusst
-unterlassen, um laufende Messungen anderer Sessions am selben Port nicht zu stoeren. Betroffen
-ist ausschliesslich das Rendering der Endpunkt-Zustandszeile hier im eigenen UI-Code
-(`i18n`-Text) plus die Haertung dieses Treibers gegen Nicht-Deutsch. Mit deutscher Oberflaeche
-waeren nach dieser Diagnose 27/30 zu erwarten (die zwei Endpunkt-Luecken bleiben bestehen).
-Diagnose gemessen und dokumentiert in `llm-lab/docs/SMOKE.md` (derselbe Lauf, aus Sicht des
-Anbieters); der Treiber-Fix selbst ist noch offen.
+**Die anderen drei sind neu und ein Treiber-/Umgebungs-Befund, keine Produktregression:** „Embedding: genau eine Zeile als aktiv markiert" (0 von 1), „Chat: genau eine Zeile als aktiv markiert" (0 von 1) und „Alle Zustandstexte sind bekannte Formulierungen" (`"active", "active"`) schlagen fehl, weil `scripts/gui-smoke.ts` die Zustandstexte hart gegen deutsche Literale prueft (`aktiv`, `nicht erreichbar`, `pruefe…`, …), die Obsidian-Instanz in diesem Lauf aber mit Oberflaeche **en** lief (`localStorage.getItem("language") === "en"`, `moment.locale() === "en"` — gemessen per CDP direkt am Fenster) und deshalb „active" statt „aktiv" rendert. Dieselbe Instanz zeigte auch fuer den Vault `llm-lab` „Oberflaeche en" — die Sprache ist eine Eigenschaft des **laufenden Obsidian-Prozesses**, nicht des einzelnen Vaults, und acht Vault-Fenster liefen zum Zeitpunkt dieses Laufs gleichzeitig in derselben Instanz (mehrere parallele Sessions). Die Sprache selbst zu korrigieren wurde bewusst unterlassen, um laufende Messungen anderer Sessions am selben Port nicht zu stoeren. Betroffen ist ausschliesslich das Rendering der Endpunkt-Zustandszeile hier im eigenen UI-Code (`i18n`-Text) plus die Haertung dieses Treibers gegen Nicht-Deutsch. Mit deutscher Oberflaeche waeren nach dieser Diagnose 27/30 zu erwarten (die zwei Endpunkt-Luecken bleiben bestehen). Diagnose gemessen und dokumentiert in `llm-lab/docs/SMOKE.md` (derselbe Lauf, aus Sicht des Anbieters); der Treiber-Fix selbst ist noch offen.
 
 ### 2026-08-24 — der `apiVersion`-2-Bump, erstmals gegen ein laufendes Obsidian
 
-Der Fix `f3c7f71` (Lab-Stub von `apiVersion: 1` auf `2`) war bis dahin **nie gefahren** — die
-Umgebung dafuer fehlte. Jetzt hergestellt: Staging-Vault `~/StagingVaults/vault-rag`, dort ist
-`vault-retrieval` deployt und **kein echtes llm-lab installiert**, also greift genau der
-Stub-Pfad, den der Bump anfasst. Ergebnis: alle fuenf Lab-Punkte gruen (`chat` mit
-`ttftMs`/`latencyMs`, `settings-probe` unter eigenem `feature`, `reformat:to-list`, und der
-Fall ohne Lab).
+Der Fix `f3c7f71` (Lab-Stub von `apiVersion: 1` auf `2`) war bis dahin **nie gefahren** — die Umgebung dafuer fehlte. Jetzt hergestellt: Staging-Vault `~/StagingVaults/vault-rag`, dort ist `vault-retrieval` deployt und **kein echtes llm-lab installiert**, also greift genau der Stub-Pfad, den der Bump anfasst. Ergebnis: alle fuenf Lab-Punkte gruen (`chat` mit `ttftMs`/`latencyMs`, `settings-probe` unter eigenem `feature`, `reformat:to-list`, und der Fall ohne Lab).
 
-**Zwei Punkte blieben rot und sind es zu Recht:** „Zeile 2 traegt den Prioritaets-Knopf" und
-„Klick setzt die Zeile an die Spitze" melden selbst, dass sie **nicht pruefbar** sind — der
-Staging-Vault hat je nur einen Embedding- und einen Chat-Endpunkt. Der Versuch, einen zweiten
-per `data.json` nachzulegen, scheitert erwartbar: Obsidian haelt die Datei im Speicher und
-schreibt sie beim naechsten `saveData` zurueck: **eine Plugin-Einstellung an einem laufenden
-Obsidian aendert man ueber die Oberflaeche oder gar nicht.** Beide Punkte sind eine
-Deckungsluecke der Umgebung, kein Defekt und nicht Gegenstand des Bumps.
+**Zwei Punkte blieben rot und sind es zu Recht:** „Zeile 2 traegt den Prioritaets-Knopf" und „Klick setzt die Zeile an die Spitze" melden selbst, dass sie **nicht pruefbar** sind — der Staging-Vault hat je nur einen Embedding- und einen Chat-Endpunkt. Der Versuch, einen zweiten per `data.json` nachzulegen, scheitert erwartbar: Obsidian haelt die Datei im Speicher und schreibt sie beim naechsten `saveData` zurueck: **eine Plugin-Einstellung an einem laufenden Obsidian aendert man ueber die Oberflaeche oder gar nicht.** Beide Punkte sind eine Deckungsluecke der Umgebung, kein Defekt und nicht Gegenstand des Bumps.
 
 ### 2026-08-23 — llm-lab-Meldestrecke (fünf Prüfpunkte)
 
-Die Abnahme der llm-lab-Anbindung lief bis dahin **einmalig von Hand**; die Skripte lagen im
-Session-Scratchpad und sind weg. Jetzt getrackt (CORE-TEST-02 b), im vorhandenen Treiber als
-Abschnitt 7b.
+Die Abnahme der llm-lab-Anbindung lief bis dahin **einmalig von Hand**; die Skripte lagen im Session-Scratchpad und sind weg. Jetzt getrackt (CORE-TEST-02 b), im vorhandenen Treiber als Abschnitt 7b.
 
-**Bauart — der Treiber hängt ein Lab-Stub ein, statt ein echtes llm-lab zu verlangen.** Das ist
-das Spiegelbild von `llm-lab/scripts/gui-smoke.ts`, wo der Treiber den *Konsumenten* spielt, um
-den Anbieter zu prüfen. Unsere Zusage lautet „wir rufen `readLabApi(app)?.log(...)` mit diesen
-Feldern" — die prüft ein Stub vollständig, ohne den Lauf an eine fremde Installation zu binden.
-Ob das Lab die Zeile speichert, filtert oder verwirft, ist dessen Zusage und dessen Smoke.
-Ist ein **echtes** Lab installiert, hängt der Treiber nichts ein und überspringt: er darf eine
-echte Aufzeichnung nicht mit Testzeilen verunreinigen.
+**Bauart — der Treiber hängt ein Lab-Stub ein, statt ein echtes llm-lab zu verlangen.** Das ist das Spiegelbild von `llm-lab/scripts/gui-smoke.ts`, wo der Treiber den *Konsumenten* spielt, um den Anbieter zu prüfen. Unsere Zusage lautet „wir rufen `readLabApi(app)?.log(...)` mit diesen Feldern" — die prüft ein Stub vollständig, ohne den Lauf an eine fremde Installation zu binden. Ob das Lab die Zeile speichert, filtert oder verwirft, ist dessen Zusage und dessen Smoke. Ist ein **echtes** Lab installiert, hängt der Treiber nichts ein und überspringt: er darf eine echte Aufzeichnung nicht mit Testzeilen verunreinigen.
 
-Was gemessen wird: ein Chat **über die Oberfläche** (Eingabefeld → Senden), die Endpunkt-Probe,
-ein Reformat-Transform über den echten Panel-Knopf, und der Fall ohne Lab.
+Was gemessen wird: ein Chat **über die Oberfläche** (Eingabefeld → Senden), die Endpunkt-Probe, ein Reformat-Transform über den echten Panel-Knopf, und der Fall ohne Lab.
 
-**Der Punkt zu Abschnitt 2 ist bewusst anders geschnitten als in der TaskNote.** Dort stand
-„`settings-probe` läuft und schreibt **nicht**". Das Nicht-Schreiben ist aber llm-labs
-Ausschlussliste, nicht unsere Verdrahtung — hier geprüft wird, dass die Probe unter einem
-**eigenen** `feature` ankommt. Ohne das kann sie dort niemand ausschließen.
+**Der Punkt zu Abschnitt 2 ist bewusst anders geschnitten als in der TaskNote.** Dort stand „`settings-probe` läuft und schreibt **nicht**". Das Nicht-Schreiben ist aber llm-labs Ausschlussliste, nicht unsere Verdrahtung — hier geprüft wird, dass die Probe unter einem **eigenen** `feature` ankommt. Ohne das kann sie dort niemand ausschließen.
 
 **Drei Fallen, die der Bau aufgedeckt hat** (alle sahen aus wie Verdrahtungsfehler, keine war einer):
-- `require("obsidian")` existiert im CDP-Renderer-Kontext nicht (`Cannot find module 'obsidian'`) —
-  der Editor kommt über `app.workspace.activeEditor.editor`.
-- Der **letzte** Knopf im Reformat-Panel ist der Freitext-Knopf, und der kehrt bei leerer
-  Anweisung bewusst sofort zurück. Der Prüfpunkt meldete „Transform lief nicht" und las sich wie
-  ein fehlender `trace`. Gewählt wird jetzt gezielt der erste Knopf der **zweiten** Gruppe.
-- Ein Backtick in einem Kommentar **innerhalb** des Renderer-Template-Strings beendet diesen
-  mitten im Code (`TS1005`).
+- `require("obsidian")` existiert im CDP-Renderer-Kontext nicht (`Cannot find module 'obsidian'`) — der Editor kommt über `app.workspace.activeEditor.editor`.
+- Der **letzte** Knopf im Reformat-Panel ist der Freitext-Knopf, und der kehrt bei leerer Anweisung bewusst sofort zurück. Der Prüfpunkt meldete „Transform lief nicht" und las sich wie ein fehlender `trace`. Gewählt wird jetzt gezielt der erste Knopf der **zweiten** Gruppe.
+- Ein Backtick in einem Kommentar **innerhalb** des Renderer-Template-Strings beendet diesen mitten im Code (`TS1005`).
 
-Gegenprobe gefahren (die Zeile in der Tabelle): ohne `trace` in `chat_session.ts` fallen genau
-die zwei Chat-Punkte, die übrigen bleiben grün.
+Gegenprobe gefahren (die Zeile in der Tabelle): ohne `trace` in `chat_session.ts` fallen genau die zwei Chat-Punkte, die übrigen bleiben grün.
 
 ### 2026-08-23 — Backlog-Durchgang (sechs Korrekturen)
 
-Gefahren als Regressionsschutz, nicht als Abnahme: von den sechs Änderungen betritt **keine** einen
-Prüfpunkt (der Treiber prüft Plugin-API, Endpunkt-Zeilen und Auto-Heal; Smart Apply und der
-Budget-Slider kommen darin nicht vor). Der Lauf beantwortet also „nichts kaputt gemacht", nicht
-„die Fixes wirken" — die Fixes selbst tragen Unit-Tests.
+Gefahren als Regressionsschutz, nicht als Abnahme: von den sechs Änderungen betritt **keine** einen Prüfpunkt (der Treiber prüft Plugin-API, Endpunkt-Zeilen und Auto-Heal; Smart Apply und der Budget-Slider kommen darin nicht vor). Der Lauf beantwortet also „nichts kaputt gemacht", nicht „die Fixes wirken" — die Fixes selbst tragen Unit-Tests.
 
-**Zwei Punkte bleiben danach ausdrücklich offen**, weil nur ein Mensch am laufenden Obsidian sie
-beantworten kann: ob das Öffnen und Schließen der Einstellungen `data.json` unberührt lässt
-(Zeitstempel-Vergleich), und ob der gesperrte „Auf aktive Notiz anwenden"-Knopf sich in der
-Oberfläche auch als gesperrt liest.
+**Zwei Punkte bleiben danach ausdrücklich offen**, weil nur ein Mensch am laufenden Obsidian sie beantworten kann: ob das Öffnen und Schließen der Einstellungen `data.json` unberührt lässt (Zeitstempel-Vergleich), und ob der gesperrte „Auf aktive Notiz anwenden"-Knopf sich in der Oberfläche auch als gesperrt liest.
 
 ### 2026-08-23 — Abnahme der llm-lab-Anbindung
 
-Der Lauf enthält den Prüfpunkt, der `index.bin` **absichtlich beschädigt**: die Auto-Heal-Kaskade
-holte den Index aus dem geräte-lokalen Backup zurück (6432 Notizen vorher wie nachher), Endpunkt-
-Reihenfolge und Index-Datei wurden im `finally` wiederhergestellt.
+Der Lauf enthält den Prüfpunkt, der `index.bin` **absichtlich beschädigt**: die Auto-Heal-Kaskade holte den Index aus dem geräte-lokalen Backup zurück (6432 Notizen vorher wie nachher), Endpunkt- Reihenfolge und Index-Datei wurden im `finally` wiederhergestellt.
 
-**Was der Smoke bei dieser Änderung strukturell nicht zeigen konnte:** die neue Meldestrecke sitzt
-in `ChatClient.stream`, und kein Prüfpunkt betritt sie. Deshalb zusätzlich einmalig gemessen (nicht
-getrackt, weil ein echter Modell-Aufruf weder schnell noch deterministisch ist): ein Chat-Turn in
-einem Vault **ohne** llm-lab — Antwort nach 25,6 s, Reasoning-Stream sauber, keine Fehlerbox.
+**Was der Smoke bei dieser Änderung strukturell nicht zeigen konnte:** die neue Meldestrecke sitzt in `ChatClient.stream`, und kein Prüfpunkt betritt sie. Deshalb zusätzlich einmalig gemessen (nicht getrackt, weil ein echter Modell-Aufruf weder schnell noch deterministisch ist): ein Chat-Turn in einem Vault **ohne** llm-lab — Antwort nach 25,6 s, Reasoning-Stream sauber, keine Fehlerbox.
 
-**Falle, die dabei auffiel:** Der Sende-Knopf (`Senden` ↔ `Stop`) ist als Ende-Signal untauglich —
-er durchläuft im selben Turn mehrere Übergänge, und ein Messskript, das darauf wartet, meldet zu
-früh „fertig" und liest null Antworten. Verlässlich ist die Ergebnis-Zeile `✓ Antwort in N s`:
-der Zustand, den nur ein fertiges Ergebnis herstellt. (`_docs/LESSONS.md`, 2026-08-23, n=2)
+**Falle, die dabei auffiel:** Der Sende-Knopf (`Senden` ↔ `Stop`) ist als Ende-Signal untauglich — er durchläuft im selben Turn mehrere Übergänge, und ein Messskript, das darauf wartet, meldet zu früh „fertig" und liest null Antworten. Verlässlich ist die Ergebnis-Zeile `✓ Antwort in N s`: der Zustand, den nur ein fertiges Ergebnis herstellt. (`_docs/LESSONS.md`, 2026-08-23, n=2)

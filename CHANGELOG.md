@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- The commands **Open reformat** and **Open integrator** are named after their tabs (before: "Open reformat panel", "Open integrator inbox"); the command ids stay, hotkeys keep working.
+- The commands **Open reformat** and **Open integrator** are named after their tabs, and the German **Ähnliche Notizen öffnen** (before: "Verwandte Notizen öffnen") after its tab "Ähnlich" (before: "Open reformat panel", "Open integrator inbox"); the command ids stay, hotkeys keep working.
 - **Reformatting writes the selection through the shared kit path (obsidian-kit `captureSelection` and `acceptPanel`).** The selection is found again even after lines were typed above it, the note no longer has to stay open in the same pane, and a refusal (reading view, changed text, text that occurs more than once) says what happened and what to do.
 - Kit pins move to obsidian-kit 0.115.0 and code-kit 0.96.0. **The model bar explains its warning sign in a line below it** (obsidian-kit 0.115.0) instead of a tooltip only, and on a phone without a home bar the chat footer no longer sits 10 px under the floating navigation bar.
 - **The system prompt setting gains three buttons: load the shipped prompt into the empty field, copy the prompt in use, and reset (obsidian-kit 0.110.0).** Resetting puts a prompt you wrote into the clipboard first, so it is never lost. A shipped prompt that sits in the field unchanged, in either language and with or without notes, counts as the default and keeps following the interface language and the context; before, only the old German default did. A prompt you wrote stays as it is.

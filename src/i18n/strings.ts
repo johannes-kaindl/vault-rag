@@ -719,7 +719,7 @@ export const DE = {
   "command.cancelReindex": "Vault-Indizierung stoppen",
   "command.healIndex": "Index vervollständigen (fehlende Notizen)",
   "command.restoreBackup": "Index aus Backup wiederherstellen",
-  "command.openRelated": "Verwandte Notizen öffnen",
+  "command.openRelated": "Ähnliche Notizen öffnen",
   "command.openSemanticSearch": "Semantische Suche öffnen",
   "command.openVaultChat": "Vault Chat öffnen",
   "command.newChat": "Neues Gespräch beginnen",

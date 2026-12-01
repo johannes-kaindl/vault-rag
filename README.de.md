@@ -97,7 +97,7 @@ Die Namen unten sind die deutschen — auf einem englischen Obsidian heißen die
 
 | Befehl | Wirkung |
 |---|---|
-| `Verwandte Notizen öffnen` · `Semantische Suche öffnen` · `Vault Chat öffnen` · `Umformatieren öffnen` | Öffnet die Sidebar auf dem jeweiligen Tab |
+| `Ähnliche Notizen öffnen` · `Semantische Suche öffnen` · `Vault Chat öffnen` · `Umformatieren öffnen` | Öffnet die Sidebar auf dem jeweiligen Tab |
 | `Abschnitt umformatieren` | Formt die aktuelle Auswahl um (siehe Schritt 6) |
 | `Smart Apply öffnen` | Baut die aktive Notiz in ein Template um |
 | `Integrator öffnen` · `Links für aktive Notiz vorschlagen` · `Links für Ordner vorschlagen` | Sammelt Verlinkungs-Vorschläge (opt-in); Annehmen schreibt den Link, Ablehnen merkt sich das Ziel |

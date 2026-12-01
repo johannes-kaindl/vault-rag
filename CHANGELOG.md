@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.54.0] — 2026-12-01
+
 ### Fixed
 
 - **A changed note that cannot be embedded is no longer dropped silently from the queue.** The background update (every 60 s) took an embedding error (a very large note, a timeout, a server error) for a deleted file and forgot the note; its search entry stayed old with no sign. It now stays queued for a retry, is counted, and a notice names how many notes could not be embedded (once per note, details in the developer console).

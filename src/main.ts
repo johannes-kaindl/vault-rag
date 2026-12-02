@@ -66,7 +66,8 @@ import { isSuspiciousShrink, PersistBlockedError, diffIndexVsVault, findDeadVect
 import { loadIndexStore, loadBackupCandidate } from "./index_store";
 import { CONTAINER_FILE, decodeContainer, type FileStamp } from "./vendor/kit/index-container";
 import { McpTools } from "./mcp/tools";
-import { generateToken } from "./mcp/auth";
+import { generateToken } from "./vendor/kit/mcp-auth";
+import { MCP_SELF_HEADER, type McpHost, type McpTokenRotation } from "./vendor/kit-obsidian/mcp-host";
 import { pickTransform, promptInstruction } from "./reformat_picker";
 import { buildTransforms, transformLabel, type TransformDef } from "./reformat_transforms";
 import { splitSelectionAffix } from "./vendor/kit/editor-span";
@@ -88,7 +89,6 @@ import { StampGap, type StampGapView } from "./stamp_gap";
 import { MAX_PATHS_IN_NOTICE, RecurringFindings, shouldOfferCompletion } from "./index_notices";
 import { summarizeList } from "./vendor/kit/list-summary";
 import { computeIndexDelta, classifyChunkless, splitHealTargets } from "./vendor/kit/index-delta";
-import type { McpServerHandle } from "./mcp/http_server";
 import { RetrievalFacade } from "./retrieval_facade";
 import { createVaultRetrievalApi, type VaultRetrievalApi, type ApiApplyResult } from "./plugin_api";
 import { IntegratorStore, INTEGRATOR_FILE } from "./integrator_store";
@@ -211,7 +211,7 @@ export default class VaultRagPlugin extends Plugin {
   /** Hat in DIESER Sitzung ein Embedding-Endpunkt geantwortet? Eine Eingangsgröße der Heil-Regel (`decideHealWrite`). */
   private embeddingReachedThisSession = false;
   private indexOpChain: Promise<void> = Promise.resolve();
-  private mcpServer: McpServerHandle | null = null;
+  private mcpServer: McpHost | null = null;
   private mcpLastStartError: StartErrorReason | null = null;
   private mcpOpChain: Promise<void> = Promise.resolve();
   private lastCapture: CapturedSelection | null = null;
@@ -2478,17 +2478,16 @@ export default class VaultRagPlugin extends Plugin {
   }
 
   mcpServerRunning(): boolean { return this.mcpServer !== null; }
-  mcpServerAddress(): string | null {
-    return this.mcpServer ? `http://127.0.0.1:${this.mcpServer.port}/mcp` : null;
-  }
+  mcpServerAddress(): string | null { return this.mcpServer?.url ?? null; }
 
   mcpStartError(): StartErrorReason | null { return this.mcpLastStartError; }
 
-  /** Neuen Token erzeugen, persistieren, Server neu starten. Alte Clients werden ungültig. */
-  async rotateMcpToken(): Promise<void> {
-    this.storeMcpToken(generateToken());
+  /** Neuen Token erzeugen, persistieren und dem laufenden Server geben (gilt ab der nächsten Anfrage, kein Neustart). Alte Clients werden ungültig; der Rückgabewert sagt, ob welche verbunden waren. */
+  async rotateMcpToken(): Promise<McpTokenRotation> {
+    const next = generateToken();
+    this.storeMcpToken(next);
     await this.saveSettings();
-    await this.restartMcpServer();
+    return this.mcpServer ? this.mcpServer.rotateToken(next) : { rotated: true, clientsAffected: false, lastClientAt: null };
   }
 
   /** Ruft den eigenen Loopback-Server wie ein externer Client (initialize) und klassifiziert. */
@@ -2505,6 +2504,7 @@ export default class VaultRagPlugin extends Plugin {
           url, method: "POST", throw: false,
           headers: {
             "Authorization": `Bearer ${this.settings.mcpToken}`,
+            [MCP_SELF_HEADER]: "1",   // der Selbsttest ist kein verbundener Client (Hinweis beim Token-Wechsel)
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
           },
@@ -2527,12 +2527,12 @@ export default class VaultRagPlugin extends Plugin {
     return this.runMcpOp(() => this.doStartMcpServer());
   }
 
-  private async doStartMcpServer(): Promise<void> {
+  private async doStartMcpServer(searchPorts = false): Promise<void> {
     await this.stopMcpServer();
     if (Platform.isMobile || !this.settings.mcpEnabled) return;
     const token = this.ensureMcpToken();
     try {
-      const { startMcpServer } = await import("./mcp/http_server");
+      const { startVaultMcpHost } = await import("./mcp/host");
       // Lese-Schutz für externe Agents: es passieren nur Pfade, die Obsidian selbst als
       // Vault-Datei kennt. Bewusst über die Vault-API statt über node:fs/realpath — der
       // Store-Scan flaggt jeden direkten fs-Zugriff ("Direct Filesystem Access"), und ein
@@ -2544,25 +2544,41 @@ export default class VaultRagPlugin extends Plugin {
         (rel) => this.app.vault.adapter.read(rel),
       );
       const tools = new McpTools(this.facadeFor("mcp"));
-      this.mcpServer = await startMcpServer({ port: this.settings.mcpPort, token, tools, version: this.manifest.version });
+      const r = await startVaultMcpHost({
+        port: this.settings.mcpPort, token, tools, version: this.manifest.version, searchPorts,
+        onError: (e) => console.warn("vault-rag: MCP-Anfrage fehlgeschlagen", e),
+      });
+      if (!r.ok) { this.reportMcpStartError(mapStartError(r)); return; }
+      this.mcpServer = r.host;
       this.mcpLastStartError = null;
+      if (r.host.moved) {
+        // Die Port-Suche lief nur auf Wunsch (Einschalten, Knopf): der gewählte Port wird gespeichert, damit Snippet und nächster Start ihn tragen.
+        this.settings.mcpPort = r.host.port;
+        await this.saveSettings();
+        new Notice(t("main.mcpPortMoved", String(r.host.requestedPort), String(r.host.port)), 10000);
+      }
     } catch (e) {
-      this.mcpLastStartError = mapStartError(e as { code?: string; message?: string });
       console.warn("vault-rag: MCP-Server-Start fehlgeschlagen", e);
-      new Notice(t("main.mcpStartFailed", describeStartError(this.mcpLastStartError)), 8000);
-      this.mcpServer = null;
+      this.reportMcpStartError({ kind: "other", raw: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  private reportMcpStartError(reason: StartErrorReason): void {
+    this.mcpLastStartError = reason;
+    this.mcpServer = null;
+    new Notice(t("main.mcpStartFailed", describeStartError(reason)), 8000);
   }
 
   async stopMcpServer(): Promise<void> {
     if (this.mcpServer) { try { await this.mcpServer.close(); } catch { /* egal */ } this.mcpServer = null; }
   }
 
-  /** Vollständiger Neustart (nach Toggle/Port/Token-Änderung in den Settings). Serialisiert
+  /** Vollständiger Neustart (nach Toggle/Port-Änderung in den Settings). Serialisiert
    *  über denselben mcpOpChain wie startMcpServerIfEnabled — konkurrierende Aufrufe (z.B. schnell
-   *  hintereinander getippte Port-Änderungen) können sich dadurch nicht überholen. */
-  async restartMcpServer(): Promise<void> {
-    return this.runMcpOp(() => this.doStartMcpServer());
+   *  hintereinander getippte Port-Änderungen) können sich dadurch nicht überholen.
+   *  `searchPorts`: bei belegtem Port den nächsten freien nehmen und speichern (nur auf Wunsch: Einschalten, Knopf). */
+  async restartMcpServer(opts: { searchPorts?: boolean } = {}): Promise<void> {
+    return this.runMcpOp(() => this.doStartMcpServer(opts.searchPorts === true));
   }
 
   async saveSettings() {

@@ -33,7 +33,6 @@ const EDGE = new Set([
   "src/chat_view.ts",                 // setIcon, App (Typ); das Kit-Chatfenster ist die Kante
   "src/smart_apply_view.ts",          // setIcon + Notice (Fehler-Feedback)
   "src/integrator_panel.ts",          // nur setIcon
-  "src/mcp/http_server.ts",           // Platform-Gate (desktop-only)
 ]);
 // Die bewusst obsidian-gekoppelte Vendor-Schicht. Die Grenze verlaeuft bei "pure", nicht bei
 // "vendored": ein neues gekoppeltes Kit-Modul gehoert in diesen Ordner, nicht in eine

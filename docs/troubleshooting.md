@@ -96,7 +96,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 **Cause:** the port is taken or the server cannot bind on `127.0.0.1`.
 
-**Fix:** change **Port** in the MCP section (default 8123; changing it restarts the server) and use **Test connection**. Setup for clients: [How-to](how-to/index.md#use-your-vault-from-an-mcp-client).
+**Fix:** press **Use next free port** next to the status line, or change **Port** in the MCP section (default 8123; changing it restarts the server), copy the client snippet again and use **Test connection**. Setup for clients: [How-to](how-to/index.md#use-your-vault-from-an-mcp-client).
 
 ## Getting help
 

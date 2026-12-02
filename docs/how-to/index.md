@@ -94,7 +94,7 @@ Note that `_vaultrag` is deliberately not a dot-folder: Obsidian Sync ignores do
 
 The plugin can expose its index to MCP clients (Claude Code, and others) through an in-plugin HTTP server. Desktop only — the toggle is disabled on mobile.
 
-1. Enable the MCP server in settings. A token is generated for you.
+1. Enable the MCP server in settings. A token is generated for you. If another vault already uses the port, the next free one is taken and the snippet carries it.
 2. Use the "copy command" button to get a ready-made registration command:
 
 ```bash

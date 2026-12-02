@@ -156,7 +156,7 @@ Der Embedding-Index taugt auch als Retrieval-Backend für MCP-Clients. Ein Plugi
 | `related` | Notizen, die einer gegebenen ähneln (direkt aus dem Index) | nein — offline |
 | `read_note` | Volltext einer Notiz (`.md`, Ausschlüsse werden respektiert) | nein — offline |
 
-In den Einstellungen unter „MCP-Server" aktivieren (nur Desktop). Der Server bindet an `127.0.0.1` auf einem konfigurierbaren Port (Default `8123`) und verlangt bei jeder Anfrage einen Bearer-Token. Ein Knopf erzeugt den fertigen Registrierungs-Befehl:
+In den Einstellungen unter „MCP-Server" aktivieren (nur Desktop). Der Server bindet an `127.0.0.1` auf einem konfigurierbaren Port (Default `8123`) und verlangt bei jeder Anfrage einen Bearer-Token. Ein Knopf erzeugt den fertigen Registrierungs-Befehl; ist der Port beim Einschalten belegt, wird der nächste freie genommen:
 
 ```bash
 claude mcp add --transport http vault-retrieval http://127.0.0.1:8123/mcp \

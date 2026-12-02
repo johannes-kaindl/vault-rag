@@ -26,15 +26,12 @@ describe("classifySelfCheck", () => {
 });
 
 describe("mapStartError", () => {
-  it("erkennt den belegten Port als eigenen Grund", () => {
-    expect(mapStartError({ code: "EADDRINUSE", message: "listen EADDRINUSE" }))
-      .toEqual({ kind: "port-in-use" });
+  it("erkennt den belegten Port als eigenen Grund samt Port", () => {
+    expect(mapStartError({ ok: false, reason: "port-in-use", port: 8123, tried: [8123] })).toEqual({ kind: "port-in-use", port: 8123 });
   });
   it("reicht jeden anderen Grund als Rohmeldung weiter", () => {
-    expect(mapStartError({ message: "boom" })).toEqual({ kind: "other", raw: "boom" });
-  });
-  it("bleibt ohne Message aussagefähig", () => {
-    expect(mapStartError({})).toEqual({ kind: "other", raw: null });
+    expect(mapStartError({ ok: false, reason: "error", message: "boom" })).toEqual({ kind: "other", raw: "boom" });
+    expect(mapStartError({ ok: false, reason: "no-token" })).toEqual({ kind: "other", raw: "no-token" });
   });
 });
 
@@ -43,7 +40,7 @@ describe("mapStartError", () => {
 // Statuszeile) müssten sie doppelt bauen.
 describe("describeStartError", () => {
   it("benennt den belegten Port", () => {
-    expect(describeStartError({ kind: "port-in-use" })).toBe("port already in use");
+    expect(describeStartError({ kind: "port-in-use", port: 8123 })).toBe("port 8123 is already in use");
   });
   it("zeigt die Rohmeldung, wenn es eine gibt", () => {
     expect(describeStartError({ kind: "other", raw: "boom" })).toBe("boom");

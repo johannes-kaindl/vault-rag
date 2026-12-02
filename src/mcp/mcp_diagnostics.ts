@@ -2,6 +2,7 @@
  *  Muster wie endpoint_diagnostics.ts. */
 
 import { t } from "../vendor/kit/i18n";
+import type { McpHostStartResult } from "../vendor/kit-obsidian/mcp-host";
 
 export type SelfCheckResult = "ok" | "unauthorized" | "wrong-response" | "unreachable";
 
@@ -19,18 +20,18 @@ export function classifySelfCheck(input: { networkError: boolean; status: number
  *  dazwischen im Plugin-Zustand gehalten — als fertiger String hätte er die Sprache zum
  *  Fehlerzeitpunkt eingefroren. `raw` ist die Node-Meldung und damit unübersetzbar. */
 export type StartErrorReason =
-  | { kind: "port-in-use" }
+  | { kind: "port-in-use"; port: number }
   | { kind: "other"; raw: string | null };
 
-/** Klassifiziert einen Server-Start-Fehler. Der belegte Port ist der einzige Fall, den wir
- *  benennen können — er ist zugleich der häufigste (zweite Obsidian-Instanz, alter Prozess). */
-export function mapStartError(e: { code?: string; message?: string }): StartErrorReason {
-  if (e.code === "EADDRINUSE") return { kind: "port-in-use" };
-  return { kind: "other", raw: e.message ?? null };
+/** Übersetzt die Absage des Kit-Wirts (`startMcpHost`) in den Grund. Der belegte Port ist der einzige Fall, den wir
+ *  benennen können — er ist zugleich der häufigste (zweite Obsidian-Instanz, anderer Vault mit Port 8123). */
+export function mapStartError(r: Exclude<McpHostStartResult, { ok: true }>): StartErrorReason {
+  if (r.reason === "port-in-use") return { kind: "port-in-use", port: r.port };
+  return { kind: "other", raw: r.reason === "error" ? r.message : r.reason };
 }
 
 /** Anzeigetext zu einem `StartErrorReason` — die einzige Stelle, an der aus ihm Text wird. */
 export function describeStartError(reason: StartErrorReason): string {
-  if (reason.kind === "port-in-use") return t("mcp.startError.portInUse");
+  if (reason.kind === "port-in-use") return t("mcp.startError.portInUse", String(reason.port));
   return reason.raw ?? t("mcp.startError.unknown");
 }

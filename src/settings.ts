@@ -21,6 +21,7 @@ import { renderModelPicker } from "./vendor/kit-obsidian/model-picker";
 import { createModelListCache, type ModelListCache } from "./vendor/kit/model-list-cache";
 import { MCP_CLIENTS, buildClientSnippet, maskToken, type McpClientId } from "./mcp/client_snippets";
 import { describeStartError, type SelfCheckResult, type StartErrorReason } from "./mcp/mcp_diagnostics";
+import { tokenRotationNotice, type McpTokenRotation } from "./vendor/kit-obsidian/mcp-host";
 import { getLang, t } from "./vendor/kit/i18n";
 import type { StampGapView } from "./stamp_gap";
 import { linkSettingDefinitions, resolveLinkSettingsStrings, type LinkSettingKey } from "./vendor/kit-obsidian/link-settings";
@@ -87,10 +88,10 @@ export interface VaultRagPluginHost extends Plugin {
   indexDelta(): { embedded: number; total: number; healthy: boolean; emptyCount: number; stampGap: StampGapView };
   mcpServerRunning(): boolean;
   mcpServerAddress(): string | null;
-  restartMcpServer(): Promise<void>;
+  restartMcpServer(opts?: { searchPorts?: boolean }): Promise<void>;
   ensureMcpToken(): string;
   mcpStartError(): StartErrorReason | null;
-  rotateMcpToken(): Promise<void>;
+  rotateMcpToken(): Promise<McpTokenRotation>;
   mcpSelfCheck(): Promise<SelfCheckResult>;
 }
 
@@ -572,7 +573,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
         this.plugin.settings.mcpEnabled = v;
         if (v) this.plugin.ensureMcpToken();
         await this.plugin.saveSettings();
-        await this.plugin.restartMcpServer();
+        // Beim Einschalten darf die Port-Suche den nächsten freien Port nehmen: ein zweiter Vault trägt sonst denselben Standardport.
+        await this.plugin.restartMcpServer({ searchPorts: v });
         this.refreshUi();
       }));
 
@@ -600,7 +602,15 @@ export class VaultRagSettingTab extends PluginSettingTab {
     const status = this.plugin.mcpServerRunning()
       ? t("settings.mcp.running", this.plugin.mcpServerAddress() ?? "")
       : (this.plugin.settings.mcpEnabled ? t("settings.mcp.offWithDetail", detail ?? t("settings.mcp.startFailed")) : t("settings.mcp.off"));
-    new Setting(containerEl).setName(t("settings.mcpStatus.name")).setDesc(status);
+    const statusRow = new Setting(containerEl).setName(t("settings.mcpStatus.name")).setDesc(status);
+    if (!this.plugin.mcpServerRunning() && startError?.kind === "port-in-use") {
+      statusRow.addButton(b => b.setButtonText(t("settings.button.nextFreePort"))
+        .onClick(async () => {
+          b.setDisabled(true);
+          await this.plugin.restartMcpServer({ searchPorts: true });
+          this.refreshUi();
+        }));
+    }
 
     if (!this.plugin.settings.mcpEnabled) return;
 
@@ -613,8 +623,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
         .onClick(() => { this.showMcpToken = !this.showMcpToken; this.refreshUi(); }))
       .addButton(b => applyDestructive(b.setButtonText(t("settings.button.regenerate")))
         .onClick(async () => {
-          await this.plugin.rotateMcpToken();
-          new Notice(t("settings.mcpToken.regenerated"));
+          const rotation = await this.plugin.rotateMcpToken();
+          new Notice(tokenRotationNotice(rotation, { lang: getLang() }), 10000);
           this.refreshUi();
         }));
 

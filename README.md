@@ -156,7 +156,7 @@ The plugin's embedding index doubles as a retrieval backend for MCP clients (Cla
 | `related` | Notes related to a given note (straight from the index) | no — works offline |
 | `read_note` | Full markdown text of a note (`.md` only, excludes respected) | no — works offline |
 
-Enable it in the plugin settings under "MCP-Server" (desktop only — the toggle and server are disabled on mobile). The server binds to `127.0.0.1` on a configurable port (default `8123`) and requires a Bearer token on every request. The settings section has a "copy command" button that generates the registration command for you, e.g.:
+Enable it in the plugin settings under "MCP-Server" (desktop only — the toggle and server are disabled on mobile). The server binds to `127.0.0.1` on a configurable port (default `8123`) and requires a Bearer token on every request. The settings section has a "copy command" button that generates the registration command for you; if the port is taken when you turn the server on, the next free one is used. E.g.:
 
 ```bash
 claude mcp add --transport http vault-retrieval http://127.0.0.1:8123/mcp \

@@ -2139,7 +2139,7 @@ export default class VaultRagPlugin extends Plugin {
 
   /** Der Indexer, auf den ein Live-Ereignis (Ändern, Löschen, Umbenennen) schreibt. Während eines Voll-Reindex ist das der rechnende: nur er zeichnet die Pfade auf, die der
    *  Lauf am Ende über den Snapshot legt, und nur er schreibt den Endstand. Ersetzt `applyEmbeddingResolution` `this.liveIndexer` mitten im Lauf (Modellname geändert), schriebe
-   *  ein Ereignis auf den Ersatz, und der Endstand des Laufs überschriebe es: die neu angelegte Notiz fehlte im Index (jkaindl-docs, 2026-11-21: 11 Notizen). */
+   *  ein Ereignis auf den Ersatz, und der Endstand des Laufs überschriebe es: die neu angelegte Notiz fehlte im Index (Doku-Vault, 2026-11-21: 11 Notizen). */
   private indexerForLive(): LiveIndexer {
     return this.reindexingIndexer ?? this.liveIndexer;
   }
@@ -2211,7 +2211,7 @@ export default class VaultRagPlugin extends Plugin {
       this.refresh();
       void this.snapshotIndex();
       // Notizen, deren Embedding im Lauf scheiterte (Anfrage zu lang, Frist, Endpunkt gestört), fehlen im Ergebnis: sie in die Warteschlange legen (der 60-s-Drain holt sie)
-      // und es sagen, statt „Vault indiziert“ zu melden (jkaindl-docs, 2026-11-21: eine 76-KB-Notiz fehlte still).
+      // und es sagen, statt „Vault indiziert“ zu melden (Doku-Vault, 2026-11-21: eine 76-KB-Notiz fehlte still).
       // Ersetzte `applyEmbeddingResolution` den Indexer im Lauf, trägt `this.liveIndexer` noch den Stand von vor dem Lauf: das nächste Live-Ereignis schriebe ihn über den Endstand
       // (gesperrt vom Schrumpf-Guard, der Index stünde auf „nicht gesund“). Neu säen aus dem Stand des Laufs, mit dem Modellnamen, den die Platte jetzt trägt (der Modell-Guard
       // vergleicht genau diesen) und den Stempeln des Laufs.

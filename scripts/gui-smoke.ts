@@ -19,7 +19,7 @@
  * derselben Sitzung ist nicht sauber (Target-Leichen, `attachTo("settings", …)` wird mehrdeutig). Darum je Messlauf
  * ein frischer Prozess. Die Single-Instance-Sperre hängt am Profil (Dach-AGENTS § Staging-Vaults).
  *
- * Im Arbeitsvault `10_Pallas` sind Prüfpunkte STRUKTURELL nicht messbar: dort ist ein echtes llm-lab installiert (der
+ * Im Arbeits-Vault sind Prüfpunkte STRUKTURELL nicht messbar: dort ist ein echtes llm-lab installiert (der
  * Meldestrecken-Zweig würde dessen Aufzeichnung verunreinigen) und die Endpunkt-Listen tragen je EINE Zeile. Der
  * Staging-Vault `vault-rag` (Fixture `docs/images/fixture/`, Einstellungen mit je ZWEI Zeilen aus
  * `docs/images/fixture/plugin/settings.json`) hat beides nicht — dort läuft der ganze Treiber.
@@ -754,7 +754,7 @@ async function main(): Promise<void> {
     // also eine Datei pruefen, die mit dem Lauf nichts zu tun hat. Geprueft wird, was gemessen
     // wird (Dach-README, korrigiert 2026-09-02).
     //
-    // Fuer dieses Repo besonders wichtig: die AGENTS.md fuehrte `10_Pallas` bis 2026-09-02 als
+    // Fuer dieses Repo besonders wichtig: die AGENTS.md fuehrte den Arbeits-Vault bis 2026-09-02 als
     // "Plugin-Ordner ist ein Symlink aufs Repo, Reload reicht". Gemessen ist es ein echtes
     // Verzeichnis mit Kopien — ohne `npm run deploy` misst der Lauf den alten Build (`7adf475`).
     const vaultInfo = await main.evaluate<{ basePath: string; configDir: string }>(`

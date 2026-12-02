@@ -166,6 +166,9 @@ const LAB_PRUEFPUNKTE = [
 ];
 
 /** Namen der Punkte, die im Ablauf an mehreren Stellen vorkommen — auf Modulebene, damit `PUNKTE` sie enthält. */
+/** 1, sobald das Integrator-Panel keine Aktion mehr ausführt. Ein Annehmen wartet bis zu 3 s darauf, dass Obsidian den Editor speichert; solange sind die Knöpfe gesperrt. */
+const PANEL_FREI = `return app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].integratorPanel?.pending ? null : 1;`;
+
 /** Das Aufräumen der Stub-Lage VOR dem Zurückstellen der Fixture-Listen (Renderer-Ausdruck): Pause setzen, Pending-Queue und
  *  Debounce-Timer leeren, laufende Einbettung abwarten. Der Punkt „Stub-Lage-Hygiene“ prüft genau diesen Ausdruck gegen einen zweiten
  *  Stub als „echten“ Endpunkt. */
@@ -173,8 +176,7 @@ const STUB_LAGE_SCHUTZ = `
   const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
   p.setEmbeddingPaused(true);
   await p.pendingQueue.clear();
-  for (const t of p.debounceTimers.values()) window.clearTimeout(t);
-  p.debounceTimers.clear();
+  p.embedAfterQuiet?.cancel();
   const t0 = Date.now();
   while (p.embeddingProgress.isEmbedding && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 200));`;
 const PAUSE_PUNKTE = [
@@ -1936,6 +1938,7 @@ async function main(): Promise<void> {
             await app.commands.executeCommandById("vault-retrieval:open-integrator");
           `);
           await pollUntil<number>(main, `const n = document.querySelectorAll(".vault-rag-int-accept").length; return n > 0 ? n : null;`, 5000, 250);
+          const klickZeit = Date.now();
           const acceptedFirst = await main.evaluate<{ title: string | null }>(`
             const card = document.querySelector(".vault-rag-int-card");
             const btn = card ? card.querySelector(".vault-rag-int-accept") : null;
@@ -1947,11 +1950,13 @@ async function main(): Promise<void> {
             const t = await app.vault.adapter.read(${JSON.stringify(PLAIN)});
             return t !== ${JSON.stringify(intPre.plain)} ? t : null;
           `, 5000, 250);
+          const frei = await pollUntil<number>(main, PANEL_FREI, 90000, 100);
+          const freiNach = frei === null ? "nach 90 s noch beschäftigt" : `Panel frei nach ${Date.now() - klickZeit} ms`;
           const wroteSection = typeof after1 === "string" && after1.startsWith(intPre.plain.replace(/\n+$/, ""))
             && after1.includes("## Verwandte Notizen") && after1.includes(expectLink);
           record("Annehmen im Panel schreibt den Abschnitt mit dem Wikilink in die Datei",
             wroteSection && acceptedFirst.title === "Integrator plain",
-            `Karte „${acceptedFirst.title ?? "—"}“ · +${(after1?.length ?? 0) - intPre.plain.length} Bytes · ${expectLink}`);
+            `Karte „${acceptedFirst.title ?? "—"}“ · +${(after1?.length ?? 0) - intPre.plain.length} Bytes · ${expectLink} · ${freiNach}`);
 
           const again = await main.evaluate<{ ok: boolean; changed?: boolean; reason?: string; text: string }>(`
             const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
@@ -2005,6 +2010,7 @@ async function main(): Promise<void> {
           unmeasured(INTEGRATOR_PRUEFPUNKTE[6]!, `nach Annehmen und Ablehnen blieben ${zweiter.links} Ziele (nötig: 2, zwei Klicks)`);
         } else {
           await pollUntil<number>(main, `const n = document.querySelectorAll(".vault-rag-int-accept").length; return n > 0 ? n : null;`, 5000, 250);
+          await pollUntil<number>(main, PANEL_FREI, 20000, 100);
           // ZWEI Klicks hintereinander ohne Neuberechnung dazwischen: der zweite sieht den Text, den der erste geschrieben hat.
           const klick = await main.evaluate<{ before: number; len0: number }>(`
             const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
@@ -2018,12 +2024,14 @@ async function main(): Promise<void> {
             return cur && cur.links.length < ${klick.before} ? cur.links.length + 1 : null;
           `, 5000, 250);
           const len1 = await main.evaluate<number>(`return (await app.vault.adapter.read(${JSON.stringify(PLAIN)})).length;`);
-          await main.evaluate(`document.querySelector(".vault-rag-int-card .vault-rag-int-accept").click();`);
+          // Erst klicken, wenn das Panel die erste Aktion beendet hat: der Knopf ist bis dahin gesperrt, ein Mensch kann ihn nicht druecken.
+          const zweitBereit = await pollUntil<number>(main, PANEL_FREI, 20000, 100);
+          await main.evaluate(`document.querySelector(".vault-rag-int-card .vault-rag-int-accept")?.click(); return true;`);
           const nach = await pollUntil<{ links: number; stale: boolean; staleEl: boolean }>(main, `
             const cur = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].integratorStore.get(${JSON.stringify(PLAIN)});
             return cur && cur.links.length < ${klick.before - 1} ? { links: cur.links.length, stale: cur.stale, staleEl: !!document.querySelector(".vault-rag-int-stale") } : null;
           `, 5000, 250);
-          record(INTEGRATOR_PRUEFPUNKTE[6]!, erst !== null && !!nach && !nach.stale && !nach.staleEl,
+          record(INTEGRATOR_PRUEFPUNKTE[6]!, erst !== null && zweitBereit !== null && !!nach && !nach.stale && !nach.staleEl,
             nach ? `Text ${klick.len0} → ${len1} Zeichen (nach Klick 1) · Ziele ${klick.before} → ${klick.before - 1} → ${nach.links} · stale=${String(nach.stale)} · Stale-Hinweis ${nach.staleEl ? "DA" : "fehlt (richtig)"}` : "der zweite Klick änderte nichts (veraltet?)");
 
           // Hotkey-Commands über die Palette (executeCommandById): erst ablehnen, dann annehmen — beide an der aktiven Notiz.
@@ -2933,8 +2941,7 @@ async function main(): Promise<void> {
           p.settings.embeddingEndpoints = ${JSON.stringify(orig.emb)}; await p.saveSettings();
           const f = app.vault.getAbstractFileByPath(${JSON.stringify(NOTE2)});
           if (f) await app.vault.modify(f, ${JSON.stringify(orig.text)});
-          for (const t of p.debounceTimers.values()) window.clearTimeout(t);
-          p.debounceTimers.clear(); await p.pendingQueue.clear();
+          p.embedAfterQuiet?.cancel(); await p.pendingQueue.clear();
           p.setEmbeddingPaused(false); await p.resolveAndReconnectEmbedder(); return true;`).catch(() => undefined);
         await echt.stop().catch(() => undefined);
       }

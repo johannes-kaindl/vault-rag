@@ -1783,8 +1783,9 @@ export default class VaultRagPlugin extends Plugin {
   async acceptLink(path: string, target: string): Promise<AcceptOutcome> {
     const p = this.integratorStore.get(path);
     if (!p) return { kind: "error", reason: "not-found" };
+    const expectHash = p.noteHash;
     const r = await applyLinkAtomic(obsidianWritePorts(this.app), {
-      path, expectHash: p.noteHash, hash: hashText, compute: (text) => this.writeLinkInto(text, target),
+      path, expectHash, hash: hashText, compute: (text) => this.writeLinkInto(text, target),
     });
     if (r.kind === "stale") {
       this.integratorStore.markStale(path); await this.saveIntegratorStore();
@@ -1793,8 +1794,10 @@ export default class VaultRagPlugin extends Plugin {
     if (r.kind === "error") return { kind: "error", reason: r.reason };
     this.integratorStore.resolve(path, target, "accepted");
     // Der Text hat sich durch UNS geaendert: der naechste Klick auf derselben Karte darf nicht
-    // als stale gelten. Hash auf den geschriebenen Stand setzen.
-    this.integratorStore.updateHash(path, hashText(r.content));
+    // als stale gelten. Hash auf den geschriebenen Stand setzen — aber nur am Vorschlag, gegen den geschrieben
+    // wurde: das Annehmen wartet bis zu 3 s auf Obsidians Speichern, und ein in dieser Zeit neu berechneter
+    // Vorschlag traegt schon den Hash seines eigenen, neueren Texts.
+    if (this.integratorStore.get(path)?.noteHash === expectHash) this.integratorStore.updateHash(path, hashText(r.content));
     await this.saveIntegratorStore();
     return { kind: r.kind };
   }

@@ -257,7 +257,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
       { name: t("settings.search.minSim.name"),
         desc: t("settings.search.minSim.desc"),
         control: { type: "slider", key: "minSim", min: 0, max: 0.9, step: 0.05,
-          displayFormat: (v: number) => `${Math.round(v * 100)} %` } },
+          displayFormat: (v: number) => `${Math.round(v * 100)}\u00a0%` } },
       { name: t("settings.search.exclude.name"),
         desc: t("settings.search.exclude.desc"),
         control: { type: "text", key: "exclude", placeholder: "Templates/, Archive/" } },   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnernamen)

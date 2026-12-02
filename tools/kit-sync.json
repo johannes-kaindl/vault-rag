@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.115.0"
+      "ref": "0.116.0"
     },
     "code-kit": {
-      "ref": "0.96.0"
+      "ref": "0.97.0"
     }
   },
   "targets": [
@@ -69,6 +69,7 @@
         "code-spans",
         "fences",
         "throttle-embedder",
+        "race-abort",
         "prompt-override",
         "editor-span",
         "ensure-dir",
@@ -173,6 +174,7 @@
         "chat-window",
         "chat-host",
         "chat-leaf",
+        "sidebar-view",
         "chat-window-strings",
         "model-bar",
         "model-bar-strings",

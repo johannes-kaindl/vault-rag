@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/chat-archive-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/chat-archive-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting, setIcon, type App } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 import { MAX_KEEP_CHATS } from "../kit/chat-archive";
@@ -65,7 +65,7 @@ function applyKeep(setting: Setting, opts: ChatArchiveSettingsOptions, s: ChatAr
     .onChange((v) => { void opts.onChange("keep", clampChatKeep(v)); }));
 }
 
-/** Für Tabs mit `display()`: Überschrift und die zwei Zeilen. Gibt die Zeilen zurück (für Tests und `setDisabled` im Plugin). */
+/** Für Orte ohne deklarative Definitionen (Modal, Panel, alter Floor; ein Einstellungs-Tab nimmt die Definitions-Variante, Floor 1.15.1 ohne `display()`): Überschrift und die zwei Zeilen. Gibt die Zeilen zurück (für Tests und `setDisabled` im Plugin). */
 export function buildChatArchiveSettings(containerEl: HTMLElement, opts: ChatArchiveSettingsOptions): { folder: Setting; keep: Setting } {
   const s = resolveChatArchiveStrings(opts.strings);
   if (opts.heading !== false) new Setting(containerEl).setName(s.settingsHeading).setHeading();

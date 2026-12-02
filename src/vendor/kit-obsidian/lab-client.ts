@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Konsumentenseite von llm-labs Plugin-API (`app.plugins.plugins["llm-lab"].api`, Vertrag v4).
  *
  *  Herkunft (Welle 8, 2026-09-25): vier byte-gleiche Kopien (bis auf Kommentare) —
@@ -25,6 +25,7 @@
  *  Aufrufer nie mit. */
 
 import { errorMessage } from "../kit/error-message";
+import { isRecord } from "../kit/is-record";
 
 export const LAB_PLUGIN_ID = "llm-lab";
 export const LAB_API_VERSION = 4;
@@ -68,10 +69,6 @@ export type LabLookup =
 export type LabLogOutcome =
   | { ok: true; id: string }
   | { ok: false; reason: LabUnavailableReason | "log-threw" | "log-not-sync"; detail: string };
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null;
-}
 
 export function findLabApi(app: unknown): LabLookup {
   const plugins = isRecord(app) ? app.plugins : undefined;

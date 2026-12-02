@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/system-prompt-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/system-prompt-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender, TextAreaComponent } from "obsidian";
 import { effectivePrompt, normalizePromptOverride, promptPlaceholder } from "../kit/prompt-override";
@@ -182,7 +182,7 @@ function applySystemPromptSetting(setting: Setting, opts: SystemPromptSettingOpt
   return field as unknown as TextAreaComponent;
 }
 
-/** Für Tabs mit `display()`: die Zeile unter `containerEl`. */
+/** Für Orte ohne deklarative Definitionen (Modal, Panel, alter Floor): die Zeile unter `containerEl`; ein Einstellungs-Tab nimmt `systemPromptSettingDefinition`. */
 export function buildSystemPromptSetting(containerEl: HTMLElement, opts: SystemPromptSettingOptions): SystemPromptSettingHandle {
   const setting = new Setting(containerEl);
   const textarea = applySystemPromptSetting(setting, opts);

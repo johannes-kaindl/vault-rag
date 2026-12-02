@@ -1,8 +1,9 @@
-// vendored from code-kit@0.96.0, src/ts/pure/throttle-embedder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/throttle-embedder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: vault-rag task "Reindex drosseln — kurze Embedding-Anfragen warten hinter Batches bis zu 30 s auf dem geteilten Ollama" (2026-11-06; decision
 // Breite-Master 2026-11-15, confirmed 2026-11-18: a kit wrapper, no local build in vault-rag). Sits next to `embeddings-client` (the `Embedder` interface).
 
 import type { Embedder } from "./embeddings-client";
+import { abortError } from "./race-abort";
 
 /** `throttleEmbedder(embedder, opts)`: the same `Embedder`, but with one call at a time and a rest after each call, so a runner that serves several clients
  *  (a shared Ollama: the embedding runner runs with `-np 1`, one request at a time, measured in llm-setup) keeps room for the short requests of the others.
@@ -50,11 +51,7 @@ interface Entry {
   onAbort?: () => void;
 }
 
-function abortError(): Error {
-  const e = new Error("throttleEmbedder: aborted while waiting");
-  e.name = "AbortError";
-  return e;
-}
+const WAIT_ABORTED = "throttleEmbedder: aborted while waiting";
 
 export function throttleEmbedder(embedder: Embedder, opts: ThrottleOptions): Embedder {
   const { faktor, slice } = opts;
@@ -86,10 +83,10 @@ export function throttleEmbedder(embedder: Embedder, opts: ThrottleOptions): Emb
   }
 
   function enqueue(entry: Entry): void {
-    if (entry.signal?.aborted) { detach(entry); entry.reject(abortError()); return; }
+    if (entry.signal?.aborted) { detach(entry); entry.reject(abortError(WAIT_ABORTED)); return; }
     if (entry.signal && !entry.onAbort) {
       entry.onAbort = () => {
-        if (leave(entry)) { detach(entry); entry.reject(abortError()); }
+        if (leave(entry)) { detach(entry); entry.reject(abortError(WAIT_ABORTED)); }
       };
       entry.signal.addEventListener("abort", entry.onAbort, { once: true });
     }
@@ -145,7 +142,7 @@ export function throttleEmbedder(embedder: Embedder, opts: ThrottleOptions): Emb
   return {
     embed(texts: string[], callOpts?: { signal?: AbortSignal }): Promise<Float32Array[]> {
       const signal = callOpts?.signal;
-      if (signal?.aborted) return Promise.reject(abortError());
+      if (signal?.aborted) return Promise.reject(abortError(WAIT_ABORTED));
       if (texts.length === 0) return Promise.resolve([]);
       return new Promise<Float32Array[]>((resolve, reject) => {
         enqueue({ texts, offset: 0, piece: pieceOf(texts, 0), signal, results: [], resolve, reject });

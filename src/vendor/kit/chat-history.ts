@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/pure/chat-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/chat-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The history of a chat window as pure data: rounds of one question and one answer, with the rule
  *  "only completed rounds go back to the model".
  *
@@ -29,6 +29,8 @@
  *  caller can skip a redraw with `next === prev`. A late call for an answer that is no longer
  *  running (an old stream, a cleared chat) changes nothing.
  */
+
+import { hasPlainPrototype } from "./is-record";
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
 
@@ -272,12 +274,6 @@ const MAX_JSON_DEPTH = 64;
 const ANSWER_STATES: readonly string[] = ["streaming", "done", "aborted", "failed"];
 const MODEL_ROLES: readonly string[] = ["user", "assistant", "tool"];
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  if (typeof v !== "object" || v === null) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-}
-
 /** Plain JSON: `null`, booleans, strings, finite numbers, arrays and plain objects of those. No `undefined`, no hole in an
  *  array, no class instance, no nesting beyond {@link MAX_JSON_DEPTH}. The depth cap bounds the recursion and also ends a
  *  cycle: a cyclic value is nested without end, and the first failing branch stops the walk. */
@@ -291,7 +287,7 @@ function isJsonValue(v: unknown, depth = 0): boolean {
     }
     return true;
   }
-  if (!isRecord(v)) return false;
+  if (!hasPlainPrototype(v)) return false;
   for (const key of Object.keys(v)) {
     if (!isJsonValue(v[key], depth + 1)) return false;
   }
@@ -307,7 +303,7 @@ function optionalNumber(o: Record<string, unknown>, key: string): boolean {
 }
 
 function errorProblem(v: unknown, at: string): string | null {
-  if (!isRecord(v)) return `${at}: expected an object`;
+  if (!hasPlainPrototype(v)) return `${at}: expected an object`;
   if (typeof v.kind !== "string") return `${at}.kind: expected a string`;
   if (!optionalNumber(v, "status")) return `${at}.status: expected a finite number`;
   if (!optionalNumber(v, "seconds")) return `${at}.seconds: expected a finite number`;
@@ -317,7 +313,7 @@ function errorProblem(v: unknown, at: string): string | null {
 }
 
 function modelMessageProblem(v: unknown, at: string): string | null {
-  if (!isRecord(v)) return `${at}: expected an object`;
+  if (!hasPlainPrototype(v)) return `${at}: expected an object`;
   if (typeof v.role !== "string" || !MODEL_ROLES.includes(v.role)) return `${at}.role: expected "user", "assistant" or "tool"`;
   if (typeof v.content !== "string") return `${at}.content: expected a string`;
   if (v.tool_calls !== undefined && !isJsonValue(v.tool_calls)) return `${at}.tool_calls: expected plain JSON`;
@@ -327,7 +323,7 @@ function modelMessageProblem(v: unknown, at: string): string | null {
 }
 
 function entryProblem(e: unknown, at: string): string | null {
-  if (!isRecord(e)) return `${at}: expected an object`;
+  if (!hasPlainPrototype(e)) return `${at}: expected an object`;
   if (e.kind === "user") {
     return typeof e.text === "string" ? null : `${at}.text: expected a string`;
   }
@@ -359,7 +355,7 @@ function entryProblem(e: unknown, at: string): string | null {
 }
 
 function historyProblem(value: unknown): string | null {
-  if (!isRecord(value)) return "expected an object with entries and nextId";
+  if (!hasPlainPrototype(value)) return "expected an object with entries and nextId";
   const { entries, nextId } = value;
   if (!Array.isArray(entries)) return "entries: expected an array";
   if (typeof nextId !== "number" || !Number.isSafeInteger(nextId) || nextId < 1) return "nextId: expected a whole number of at least 1";

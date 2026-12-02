@@ -1,6 +1,8 @@
-// vendored from code-kit@0.96.0, src/ts/pure/run-slot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/run-slot.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `3d-codeblocks/src/obsidian/prompt-panel.ts` (`controller: AbortController | null`, `runInner` with
-// `this.controller !== ctrl` after every await, `abort()` that sets it to null), the same pattern as lingotuner's `run`.
+// `this.controller !== ctrl` after every await, `abort()` that sets it to null), the same pattern as lingotuner's `run`. `Run.abort()` (Welle 40, ck40c, task K4):
+// json-editor `src/obsidian/RepairModal.ts` (own `AbortController`, `closing || ctrl.signal.aborted` after the await) and obsidian-kit `src/obsidian/chat-window.ts`
+// (`abort()`: abort the signal, then still close the same run with `endRun`, which stops at a stale run) both stop the work and keep the run for its own wrap-up.
 
 /** One run in a `RunSlot`. */
 export interface Run {
@@ -11,6 +13,12 @@ export interface Run {
   /** Runs `fn` and returns its value if this run is still current, otherwise `undefined` without calling `fn`. Put every write to shared
    *  state that comes after an `await` behind it: a run that was superseded meanwhile must not overwrite the newer one. */
   guard<T>(fn: () => T): T | undefined;
+  /** Aborts THIS run's signal and nothing else: the run stays the slot's current run (`isCurrent()` stays true, `running()` stays true, `guard` still runs) until
+   *  `finish()` frees the slot. For a holder that stops the work and then still closes the same run (timer, answer view, history) behind `guard` or an
+   *  `isCurrent()` check: a chat window's stop button, a modal's `onClose`. Idempotent; a run that was superseded keeps its already aborted signal and never
+   *  touches the run that took over; after `finish()` it still aborts the signal (harmless). Compare `RunSlot.abort()`: that one aborts the CURRENT run AND frees
+   *  the slot, so the run is no longer current. */
+  abort(): void;
   /** Frees the slot if this run is still current; a no-op for a run that was superseded, aborted or finished (idempotent). Call it in `finally`. */
   finish(): void;
 }
@@ -42,6 +50,9 @@ export function createRunSlot(): RunSlot {
         isCurrent: () => current !== null && current.run === run,
         guard<T>(fn: () => T): T | undefined {
           return current !== null && current.run === run ? fn() : undefined;
+        },
+        abort() {
+          controller.abort();
         },
         finish() {
           if (current !== null && current.run === run) current = null;

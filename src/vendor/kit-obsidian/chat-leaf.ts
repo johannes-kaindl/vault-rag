@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/chat-leaf.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/chat-leaf.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Platform, type Workspace, type WorkspaceLeaf } from "obsidian";
+import { openSidebarView } from "./sidebar-view";
 
 /** Wo ein Chat-Blatt öffnet (seit 0.77.0). Eine Wahl für alle Chat-Plugins: vorher baute jedes seine eigene Fassung (settings-assistant `openChat`, vault-rag `hubPlacement`, koda-agent `chatPlacement`,
  *  kuro-gamification `activateSidebar`), und drei von vier ließen ein in der Schublade gespeichertes Blatt für immer dort.
@@ -56,9 +57,13 @@ export async function openChatLeaf(workspace: Workspace, viewType: string, opts:
   const location: ChatLocation = first === undefined ? "none" : first.getRoot() === workspace.rootSplit ? "main" : "side";
   const place = chatPlacement(location, isMobile);
   if (place === "move-to-tab") for (const leaf of existing) leaf.detach();
-  const leaf = place === "existing" ? (first ?? null) : place === "sidebar" ? workspace.getRightLeaf(false) : tabLeaf(workspace);
+  // Ein vorhandenes Blatt bleibt, wo es ist, und kein Blatt am Desktop heißt rechte Seitenleiste: beides ist `openSidebarView` (finden oder anlegen, `setViewState` nur am neuen Blatt, aufdecken;
+  // seit Welle 40 die eine Wahrheit dafür). Nur der Tab am Mobilgerät ist die Regel dieses Bausteins (Entscheidung Johannes 2026-11-02). Folge der Umstellung: liefert Obsidian am Desktop kein
+  // Seitenleistenblatt, öffnet `openSidebarView` einen Tab (Rückfall von finance-ledger) statt `null` zu liefern.
+  if (place === "existing" || place === "sidebar") return openSidebarView(workspace, viewType);
+  const leaf = tabLeaf(workspace);
   if (leaf === null) return null;
-  if (place !== "existing") await leaf.setViewState({ type: viewType, active: true });
+  await leaf.setViewState({ type: viewType, active: true });
   await workspace.revealLeaf(leaf);
   return leaf;
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -74,6 +74,7 @@ import type { ChatArchiveStringsOverride } from "../kit/chat-archive-strings";
 import { openChatArchive } from "./chat-archive-dialog";
 import { markChatHost } from "./chat-host";
 import { confirmAction } from "./confirm";
+import { isRecord } from "../kit/is-record";
 
 export type { ChatAnswerEntry, ChatExtEntry, ChatHistory, ChatModelMessage, JsonValue } from "../kit/chat-history";
 
@@ -265,7 +266,7 @@ function secondsOf(detail: string | undefined): number | undefined {
 }
 
 function isAbortError(e: unknown): boolean {
-  return typeof e === "object" && e !== null && (e as { name?: unknown }).name === "AbortError";
+  return isRecord(e) && e.name === "AbortError";
 }
 
 /** Ein Gespräch im Verlauf: die Datei, in die es schreibt (`null` bis zur ersten Speicherung) und der Stand, den die Datei zuletzt bekam. Neu und `load` tauschen das Objekt aus. */
@@ -294,6 +295,10 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   let runAnnounced = false;
   let submitting = false;
   let destroyed = false;
+  // Kein `createRunSlot` (code-kit `run-slot`, Welle 40, Task K4), mit Grund: Der Abbruch des Nutzers (`abort()`) bricht das Signal ab UND schließt denselben Lauf danach noch
+  // mit `endRun(…, aborted)` ab (Zeitgeber, Antwortansicht, Verlauf), und `endRun` bricht bei einem veralteten Lauf ab. `RunSlot.abort()` gibt den Platz frei, danach ist
+  // `run.isCurrent()` falsch, und `finish()` bricht das Signal nicht ab: für „Signal abbrechen, Lauf bis zum Abschluss aktuell lassen“ fehlt dem Baustein ein `Run.abort()`.
+  // Mit dieser Methode wäre die Umstellung klein (`runNo`, `running`, `controller` entfallen); sie ist als Rest an den Kit-Master gemeldet.
   let controller: AbortController | null = null;
   let runStartedAt = 0;
   let timerHandle: number | null = null;

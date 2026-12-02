@@ -6,7 +6,7 @@ import { decodeContainer, CONTAINER_FILE } from "../src/vendor/kit/index-contain
 import type { Embedder } from "../src/vendor/kit/embeddings-client";
 
 /**
- * jkaindl-docs, 2026-11-21: nach einem Voll-Reindex fehlten 12 Notizen mit Text im Index, 11 davon waren während des Laufs neu angelegt worden
+ * Doku-Vault, 2026-11-21: nach einem Voll-Reindex fehlten 12 Notizen mit Text im Index, 11 davon waren während des Laufs neu angelegt worden
  * (docs-mirror schreibt Dateien neu), eine war 76 KB groß. Der Verdacht wird hier nachgestellt, mit den ECHTEN Methoden `reindexVault`, `handleModify`
  * und `handleDelete` des Plugins auf einem Objekt, das nur trägt, was sie lesen; Indexer und Platte dahinter sind echt (Speicher-Adapter), kein Reindex
  * im Vault, kein Modell.
@@ -98,7 +98,7 @@ function pfadeAufPlatte(platte: Map<string, ArrayBuffer | string>): string[] {
 }
 const imIndex = (x: Aufbau): string[] => [...(x.fake.index as { paths: string[] }).paths].sort();
 
-describe("Voll-Reindex mit Live-Ereignissen im Lauf (jkaindl-docs, 2026-11-21)", () => {
+describe("Voll-Reindex mit Live-Ereignissen im Lauf (Doku-Vault, 2026-11-21)", () => {
   const pfade = ["a.md", "b.md", "c.md", "d.md"];
 
   it("Kontrolle: ohne Ereignis steht jede Notiz im Index und auf der Platte", async () => {

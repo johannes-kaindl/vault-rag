@@ -6,7 +6,7 @@ import { decodeContainer, CONTAINER_FILE } from "../src/vendor/kit/index-contain
 import type { Embedder } from "../src/vendor/kit/embeddings-client";
 
 /**
- * Datenverlust beim Voll-Reindex (llm-setup, 2026-11-03, jkaindl-docs: 2 h 14 min Rechenzeit, am Ende `count: 0`).
+ * Datenverlust beim Voll-Reindex (llm-setup, 2026-11-03, Doku-Vault: 2 h 14 min Rechenzeit, am Ende `count: 0`).
  *
  * Mit dem Endpunkt-Manager löst jedes `embed` die Verbindung neu auf, und `applyEmbeddingResolution` ersetzt dabei `this.liveIndexer` durch einen NEUEN,
  * aus dem Index von vor dem Lauf gesäten Indexer. `reindexVault` rief `reindexAll` auf der alten Instanz, danach aber `buildIndex` und `persist` auf

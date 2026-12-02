@@ -4,7 +4,7 @@ Der Treiber ist `scripts/gui-smoke.ts` (`npm run smoke:gui`); was er prüft und 
 
 ## Voraussetzung
 
-Der Lauf gehört in eine **Zweitinstanz** mit eigenem Profil und eigenem Port auf dem **Staging-Vault** `vault-rag`; die reguläre Instanz (9222) wird weder genutzt noch beendet. Der Port ist Pflicht (`--port`, Rezept-Wert 9399), der Treiber hat keinen Default und bricht ohne ihn mit Exit 2 ab. Das vollständige Rezept steht im Kopf von `scripts/gui-smoke.ts` und weiter unten. Gegen den Arbeits-Vault `10_Pallas` ist der Lauf nicht vorgesehen: dort sind die Punkte des llm-lab-Zweigs und der zweiten Endpunkt-Zeile strukturell nicht messbar und zählen als „nichts gemessen“.
+Der Lauf gehört in eine **Zweitinstanz** mit eigenem Profil und eigenem Port auf dem **Staging-Vault** `vault-rag`; die reguläre Instanz (9222) wird weder genutzt noch beendet. Der Port ist Pflicht (`--port`, Rezept-Wert 9399), der Treiber hat keinen Default und bricht ohne ihn mit Exit 2 ab. Das vollständige Rezept steht im Kopf von `scripts/gui-smoke.ts` und weiter unten. Gegen den Arbeits-Vault ist der Lauf nicht vorgesehen: dort sind die Punkte des llm-lab-Zweigs und der zweiten Endpunkt-Zeile strukturell nicht messbar und zählen als „nichts gemessen“.
 
 Jeder Vault trägt eine Kopie des Plugins und braucht `npm run deploy` (gemessen 2026-09-03: der Plugin-Ordner ist kein Symlink aufs Repo, `7adf475`). Ohne Deploy bricht der Herkunfts-Guard `requireEigenerBuild` ab, statt eine falsche Bilanz zu liefern.
 
@@ -32,7 +32,7 @@ Der volle Lauf schickt keine Anfrage an die Fixture-Endpunkte (Ollama `:11434`, 
 
 ## Staging-Vault auf einer Zweitinstanz — der Normalweg seit 2026-09-03
 
-Im Arbeitsvault `10_Pallas` sind Prüfpunkte **strukturell** nicht messbar: dort ist ein echtes llm-lab installiert (der Meldestrecken-Zweig wird übersprungen, damit der Smoke dessen Aufzeichnung nicht verunreinigt), und die Endpunkt-Listen tragen je **eine** Zeile. Am 2026-09-02 liefen deshalb 25 von 40 Punkten, und die Bilanz „23/25 grün" verschwieg das. Der Staging-Vault `vault-rag` hat beides nicht: Fixture `docs/images/fixture/` (Notizen + `.obsidian/`) und `docs/images/fixture/plugin/settings.json` (je **zwei** Endpunkt-Zeilen, die zweite auf einem Port ohne Listener, damit „nicht erreichbar" echt gemessen wird).
+Im Arbeitsvault sind Prüfpunkte **strukturell** nicht messbar: dort ist ein echtes llm-lab installiert (der Meldestrecken-Zweig wird übersprungen, damit der Smoke dessen Aufzeichnung nicht verunreinigt), und die Endpunkt-Listen tragen je **eine** Zeile. Am 2026-09-02 liefen deshalb 25 von 40 Punkten, und die Bilanz „23/25 grün" verschwieg das. Der Staging-Vault `vault-rag` hat beides nicht: Fixture `docs/images/fixture/` (Notizen + `.obsidian/`) und `docs/images/fixture/plugin/settings.json` (je **zwei** Endpunkt-Zeilen, die zweite auf einem Port ohne Listener, damit „nicht erreichbar" echt gemessen wird).
 
 Weil ein zweiter Lauf in derselben Obsidian-Sitzung nicht sauber ist (Target-Leichen, s. Kopfkommentar des Treibers) und die reguläre Instanz fremden Sessions gehört, läuft der Smoke auf einer **Zweitinstanz mit eigenem Profil** (Dach-AGENTS.md § Staging-Vaults):
 

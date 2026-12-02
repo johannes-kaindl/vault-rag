@@ -13,7 +13,7 @@ describe("probeEndpoint", () => {
   });
   it("not-an-llm-api bei 200 + Fremd-Body", async () => {
     vi.mocked(requestUrl).mockResolvedValue({ status: 200, json: { foo: 1 } } as any);
-    expect((await probeEndpoint("http://192.168.178.27:1234")).kind).toBe("not-an-llm-api");
+    expect((await probeEndpoint("http://192.0.2.27:1234")).kind).toBe("not-an-llm-api");
   });
   it("refused bei geworfenem ECONNREFUSED", async () => {
     vi.mocked(requestUrl).mockRejectedValue(new Error("net::ERR_CONNECTION_REFUSED"));

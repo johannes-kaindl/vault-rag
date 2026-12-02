@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.55.0] — 2026-12-02
+
 ### Changed
 
 - **Requires Obsidian 1.15.1 or newer.** The settings tab is drawn by Obsidian's settings API only; the separate drawing path for older versions is gone.

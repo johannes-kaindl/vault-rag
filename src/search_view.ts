@@ -1,4 +1,5 @@
 import { Hit } from "./vendor/kit/vector-index";
+import { debounced } from "./vendor/kit/debounce";
 import { renderHitList } from "./vendor/kit-obsidian/hit-list";
 import { HubPanel, TabId } from "./hub_panel";
 import { t } from "./vendor/kit/i18n";
@@ -28,7 +29,7 @@ export class SearchPanel implements HubPanel {
   private container!: HTMLElement;
   private inputEl: HTMLInputElement | null = null;
   private resultsEl: HTMLElement | null = null;
-  private timer: number | null = null;
+  private readonly queryAfterQuiet = debounced((query: string): void => { void this.runQuery(query); }, DEBOUNCE_MS, window);
   /** Der Suchtext und das Ergebnis zu genau diesem Text überleben `destroy()` und ein erneutes `mount()` (das Panel bleibt dieselbe Instanz, `PanelPool`). */
   private lastQuery = "";
   private lastResult: { query: string; result: SearchResult } | null = null;
@@ -43,7 +44,7 @@ export class SearchPanel implements HubPanel {
     input.placeholder = t("panel.search.placeholder");
     this.inputEl = input;
     this.resultsEl = c.createDiv({ cls: "vault-rag-search-results" });
-    input.addEventListener("input", () => { this.lastQuery = input.value ?? ""; this.schedule(this.lastQuery); });
+    input.addEventListener("input", () => { this.lastQuery = input.value ?? ""; this.queryAfterQuiet.schedule(this.lastQuery); });
     input.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter") void this.runQuery(input.value ?? ""); });
     // Nach dem Schließen und Öffnen des Blatts: der letzte Text steht wieder im Feld, die Treffer dazu sofort (ohne Netz); ein Text ohne Ergebnis (das Blatt
     // schloss vor dem Entprellen) läuft jetzt.
@@ -52,11 +53,6 @@ export class SearchPanel implements HubPanel {
     if (this.lastResult && this.lastResult.query === q) this.renderResult(this.lastResult.result);
     else if (q.length >= MIN_QUERY) { this.renderState(t("panel.search.prompt")); void this.runQuery(q); }
     else this.renderState(t("panel.search.prompt"));
-  }
-
-  private schedule(query: string): void {
-    if (this.timer !== null) window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => void this.runQuery(query), DEBOUNCE_MS);
   }
 
   async runQuery(query: string): Promise<void> {
@@ -100,6 +96,6 @@ export class SearchPanel implements HubPanel {
   }
 
   destroy(): void {
-    if (this.timer !== null) window.clearTimeout(this.timer);
+    this.queryAfterQuiet.cancel();
   }
 }

@@ -611,3 +611,26 @@ describe("ChatPanel", () => {
     });
   });
 });
+
+describe("ChatPanel — Entprellung beim Schließen", () => {
+  it("destroy verwirft die ausstehende Kontextsuche (reine Anzeige)", async () => {
+    vi.useFakeTimers();
+    try {
+      const x = mkPanel();
+      typeInto(x, "eine lange frage zum kontext");
+      x.panel.destroy();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(x.embed).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("Gegenprobe: ohne destroy läuft die Kontextsuche", async () => {
+    vi.useFakeTimers();
+    try {
+      const x = mkPanel();
+      typeInto(x, "eine lange frage zum kontext");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(x.embed).toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+});

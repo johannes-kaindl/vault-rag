@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **Changing the MCP port and closing the settings right away now restarts the server.** Before, the saved port took effect only after the next start.
+- **A change made just before the plugin is turned off or reloaded is kept**: it is queued and embedded at the next start instead of running on the unloading plugin or being dropped.
 - **Index entries without a note no longer come back for a day each time another device writes an older index.** The index file is synced; a device with an older copy can write removed entries back, and the 24-hour waiting period started over every time. The plugin now remembers (per device, 30 days) how long a note has been missing, and removes a returned entry at the next hourly check.
 
 ## [0.54.0] — 2026-12-01

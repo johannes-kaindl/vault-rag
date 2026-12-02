@@ -3,6 +3,7 @@ import { prepareChatAsk, sentFromMeta, type AskDeps } from "./chat_ask";
 import { chatSendFailure } from "./chat_error";
 import type { ChatClient } from "./chat_client";
 import { ContextPanel, ContextPanelDeps } from "./context_panel";
+import { debounced } from "./vendor/kit/debounce";
 import { newTurnId } from "./lab_client";
 import { MODE_CHAT } from "./request_profile";
 import { HubPanel, TabId } from "./hub_panel";
@@ -51,7 +52,7 @@ export class ChatPanel implements HubPanel {
   private panel: ContextPanel;
   private win: ChatWindow | null = null;
   private bar: ModelBar | null = null;
-  private debTimer: number | null = null;
+  private readonly contextQuery = debounced((q: string): void => { void this.panel.setQuery(q); }, CONTEXT_DEBOUNCE_MS, window);
   /** Der Verlauf lebt im Panel, nicht im Fenster: das Panel bleibt über `destroy()` und ein erneutes `mount()` hinweg dieselbe Instanz. Das ist der Arbeitsstand der Ansicht
    *  (Sitzung); der Verlauf vergangener Chats (`deps.archive`) ist der Speicher im Vault und eine andere Sache. */
   private history: ChatHistory = EMPTY_CHAT;
@@ -104,7 +105,7 @@ export class ChatPanel implements HubPanel {
     // der Auto-Kontext (seine Knöpfe lösen kein `input` aus), gefiltert wird deshalb am Ziel.
     this.win.rootEl.addEventListener("input", (e: Event) => {
       const el = e.target as HTMLElement | null;
-      if (el?.hasClass("okit-chat-input")) this.scheduleQuery((el as HTMLTextAreaElement).value);
+      if (el?.hasClass("okit-chat-input")) this.contextQuery.schedule((el as HTMLTextAreaElement).value);
     });
   }
 
@@ -172,21 +173,12 @@ export class ChatPanel implements HubPanel {
     }
   }
 
-  private scheduleQuery(q: string): void {
-    this.clearDebounce();
-    this.debTimer = window.setTimeout(() => { void this.panel.setQuery(q); }, CONTEXT_DEBOUNCE_MS);
-  }
-
-  private clearDebounce(): void {
-    if (this.debTimer !== null) { window.clearTimeout(this.debTimer); this.debTimer = null; }
-  }
-
   /** Eine Runde: Kontext und Prompt bauen, streamen, Fehler dem Fenster so geben, dass die Begründung des Servers erhalten bleibt. */
   private async send(messages: readonly ChatModelMessage[], h: ChatSendHandlers): Promise<ChatSendResult> {
     const d = this.deps;
     // Die Frage ist gesendet: die Entprellung darf nicht mit dem alten Text nachfeuern und die Chips nach dem Zurücksetzen neu schreiben
     // (das programmatische Leeren des Textfelds löst kein `input` aus).
-    this.clearDebounce();
+    this.contextQuery.cancel();
     const paths = this.panel.currentPaths();
     this.panel.reset();
     let ask;
@@ -231,7 +223,7 @@ export class ChatPanel implements HubPanel {
   }
 
   private teardown(): void {
-    this.clearDebounce();
+    this.contextQuery.cancel();
     this.win?.destroy();   // meldet auch die Modellzeile ab (Abmelde-Rückgabe des Kopfs)
     this.win = null;
     this.bar = null;

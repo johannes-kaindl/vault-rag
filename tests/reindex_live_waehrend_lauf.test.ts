@@ -78,7 +78,7 @@ function bauen(pfade: string[], o: { tausche?: boolean; beiErstemEmbed?: (fake: 
     refresh: () => undefined, snapshotIndex: async () => undefined, persistBlockedMessage: (e: unknown) => String(e), syncProgress: () => undefined,
     countedEmbedder: () => ({ ping: async () => true, embed: async (texts: string[]) => texts.map(() => new Float32Array(DIM)) }), pendingQueue: { add: async (p: string) => { pendingSet.add(p); }, addMany: async (ps: string[]) => { for (const p of ps) pendingSet.add(p); }, has: (p: string) => pendingSet.has(p), pending: pendingSet },
     integratorStore: { remove: () => false }, saveIntegratorStore: async () => undefined,
-    mayWriteIndexWithoutEmbedder: async () => true,
+    mayWriteIndexWithoutEmbedder: async () => true, mayEmbed: (proto as unknown as { mayEmbed(p: string): boolean }).mayEmbed,
     settings: { showStatusBar: true, exclude: [], indexDir: "_vaultrag", integratorEnabled: false },
     app: { vault: { adapter: { ...a, read: async (p: string) => { const t = vault.get(p); if (t !== undefined) return t; return a.read(p); } }, getAbstractFileByPath: (p: string) => (vault.has(p) ? {} : null) } },
     vault,

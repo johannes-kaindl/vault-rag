@@ -6,7 +6,6 @@ import {
   resolveTemplateForType,
   detectType,
   templateFilesUnder,
-  isFolderNote,
   extractAnnotations,
   type DetectDeps,
 } from "../src/template_matcher";
@@ -245,31 +244,6 @@ describe("templateFilesUnder", () => {
       "Templates/Besprechung.md",
       "Templates/Meetings/Standup.md",
     ]);
-  });
-});
-
-describe("isFolderNote", () => {
-  it("erkennt Folder Note (Basename === unmittelbarer Elternordner)", () => {
-    expect(isFolderNote("Templates/Projekt/Projekt.md")).toBe(true);
-    expect(isFolderNote("A/B/B.md")).toBe(true);
-  });
-
-  it("echte Vorlage in einem Ordner ist keine Folder Note", () => {
-    expect(isFolderNote("Templates/Besprechung.md")).toBe(false);
-    expect(isFolderNote("Templates/Meetings/Standup.md")).toBe(false);
-  });
-
-  it("Top-Level-Datei ohne Elternordner ist keine Folder Note", () => {
-    expect(isFolderNote("Projekt.md")).toBe(false);
-  });
-
-  it("nur der unmittelbare Ordner zählt (nicht ein gleichnamiger Großelternordner)", () => {
-    expect(isFolderNote("Projekt/sub/Projekt.md")).toBe(false);
-  });
-
-  it("erkennt case-insensitiv (wie Obsidian auf macOS/Windows)", () => {
-    expect(isFolderNote("Projekt/projekt.md")).toBe(true);
-    expect(isFolderNote("A/B/b.md")).toBe(true);
   });
 });
 

@@ -18,6 +18,9 @@
         "chunker",
         "cooperative-yield",
         "crc32",
+        "fold-case",
+        "folder-scope",
+        "debounce",
         "embed-vector",
         "embeddings-client",
         "index-container",
@@ -120,7 +123,8 @@
         "note-edit",
         "filename-sanitizer-source",
         "plugin-id",
-        "link-target"
+        "link-target",
+        "vault-path"
       ],
       "rewrite": [
         [
@@ -200,7 +204,9 @@
         "path-reservation",
         "safe-file-name",
         "open-note",
-        "resolve-link"
+        "resolve-link",
+        "pick-note",
+        "plugin-language"
       ],
       "rewrite": [
         [

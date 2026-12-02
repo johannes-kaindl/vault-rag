@@ -20,6 +20,7 @@ import { resolveModelChoice, type ModelHintKey } from "./vendor/kit/model-choice
 import { renderModelPicker } from "./vendor/kit-obsidian/model-picker";
 import { createModelListCache, type ModelListCache } from "./vendor/kit/model-list-cache";
 import { MCP_CLIENTS, buildClientSnippet, maskToken, type McpClientId } from "./mcp/client_snippets";
+import { debounced } from "./vendor/kit/debounce";
 import { describeStartError, type SelfCheckResult, type StartErrorReason } from "./mcp/mcp_diagnostics";
 import { tokenRotationNotice, type McpTokenRotation } from "./vendor/kit-obsidian/mcp-host";
 import { getLang, t } from "./vendor/kit/i18n";
@@ -132,7 +133,11 @@ export function embeddingListTexts(lang: "en" | "de"): Pick<EndpointListStrings,
 }
 
 export class VaultRagSettingTab extends PluginSettingTab {
-  private mcpPortRestartTimer: number | null = null;
+  private mcpPortTabOpen = false;
+  /** Port-Eingabe: der Neustart wartet auf Tipp-Ruhe. Beim Schließen der Einstellungen läuft er sofort, sonst bliebe der schon gespeicherte Port bis zum nächsten Start ohne Wirkung. */
+  private readonly mcpPortRestart = debounced((): void => {
+    void this.plugin.restartMcpServer().then(() => { if (this.mcpPortTabOpen) this.refreshUi(); });
+  }, 800, window);
   private showMcpToken = false;
   private mcpClient: McpClientId = "claude-code";
   private lastCaps: Caps = { vision: "no", thinking: { support: "none", confidence: "no" } };
@@ -587,14 +592,9 @@ export class VaultRagSettingTab extends PluginSettingTab {
           if (!Number.isFinite(n) || n < 1 || n > 65535) return;
           this.plugin.settings.mcpPort = n;
           await this.plugin.saveSettings();
-          // Debounce (Fix 2): sonst würde jeder Tastendruck einen eigenen Server-Restart
-          // auslösen (mirrors scheduleEmbed's Debounce-Idee in main.ts) — Speichern bleibt
-          // sofort, nur der Neustart wartet ~800ms auf Tipp-Ruhe.
-          if (this.mcpPortRestartTimer !== null) window.clearTimeout(this.mcpPortRestartTimer);
-          this.mcpPortRestartTimer = window.setTimeout(() => {
-            this.mcpPortRestartTimer = null;
-            void this.plugin.restartMcpServer().then(() => this.refreshUi());
-          }, 800);
+          // Sonst löste jeder Tastendruck einen eigenen Server-Neustart aus: Speichern bleibt sofort, nur der Neustart wartet.
+          this.mcpPortTabOpen = true;
+          this.mcpPortRestart.schedule();
         }));
 
     const startError = this.plugin.mcpStartError();
@@ -789,7 +789,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
   hide(): void {
     for (const id of this.pollIntervals) window.clearInterval(id);
     this.pollIntervals = [];
-    if (this.mcpPortRestartTimer !== null) { window.clearTimeout(this.mcpPortRestartTimer); this.mcpPortRestartTimer = null; }
+    this.mcpPortTabOpen = false;
+    this.mcpPortRestart.flush();
     this.resolvedOnOpen = false;
     this.modelCache.clear();
     this.plugin.llm.hideSettings();

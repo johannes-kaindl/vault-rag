@@ -611,3 +611,28 @@ describe("Systemprompt-Zeile (Kit system-prompt-setting)", () => {
     expect(host.settings.chatSystemPrompt).toBe("Eigen.");
   });
 });
+
+describe("MCP-Port: Entprellung beim Schließen", () => {
+  it("tippt jemand den Port und schließt sofort, startet der Server trotzdem genau einmal neu (flush)", async () => {
+    vi.useFakeTimers();
+    const texte: any[] = [];
+    const alt = Setting.prototype.addText;
+    const spion = vi.spyOn(Setting.prototype, "addText").mockImplementation(function (this: any, cb: any) { return alt.call(this, (c: any) => { texte.push(c); cb(c); }); });
+    try {
+      const { tab, host } = makeTab();
+      host.settings.mcpEnabled = true;
+      host.restartMcpServer = vi.fn().mockResolvedValue(undefined);
+      const aufraeumen = renderSettingDefinitions(makeFakeEl() as any, tab.getSettingDefinitions(), tab, tab.app);
+      const port = texte.find((c) => c.placeholder === "8123");
+      await port.onChangeCB("8140");
+      await port.onChangeCB("8141");
+      expect(host.restartMcpServer).not.toHaveBeenCalled();
+      tab.hide();
+      expect(host.restartMcpServer).toHaveBeenCalledTimes(1);
+      expect(host.settings.mcpPort).toBe(8141);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(host.restartMcpServer).toHaveBeenCalledTimes(1);
+      if (typeof aufraeumen === "function") aufraeumen();
+    } finally { spion.mockRestore(); vi.useRealTimers(); }
+  });
+});

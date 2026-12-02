@@ -1167,3 +1167,20 @@ describe("MODE_LABELS labelKey", () => {
     expect(byId["transformativ"]).toBe("Transformative");
   });
 });
+
+describe("SmartApplyPanel — Entprellung beim Schließen", () => {
+  it("destroy verwirft das ausstehende neue Ranking (reine Anzeige); ohne destroy läuft es", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const schliessen of [true, false]) {
+        const { panel, deps } = mkPanel();
+        await vi.advanceTimersByTimeAsync(2000);
+        const vorher = vi.mocked(deps.rankTemplates).mock.calls.length;
+        (panel as unknown as { recompute: { schedule(): void } }).recompute.schedule();
+        if (schliessen) panel.destroy();
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(vi.mocked(deps.rankTemplates).mock.calls.length - vorher).toBe(schliessen ? 0 : 1);
+      }
+    } finally { vi.useRealTimers(); }
+  });
+});

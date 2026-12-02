@@ -2,9 +2,9 @@ import { EmbedCounter } from "./embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "./embedding_pause";
 import type { Embedder } from "./vendor/kit/embeddings-client";
 import { throttleEmbedder } from "./vendor/kit/throttle-embedder";
-import { Component, MarkdownRenderer, Plugin, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, requestUrl, getLanguage } from "obsidian";
+import { Component, MarkdownRenderer, Plugin, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, requestUrl } from "obsidian";
 import "./i18n/strings";
-import { getLang, pickLang, setLang, t } from "./vendor/kit/i18n";
+import { getLang, t } from "./vendor/kit/i18n";
 import { VectorIndex } from "./vendor/kit/vector-index";
 import { Hit } from "./vendor/kit/vector-index";
 import { RelatedPanel, VIEW_TYPE_RELATED } from "./view";
@@ -46,7 +46,8 @@ import { SearchPanel, VIEW_TYPE_SEARCH, SearchResult } from "./search_view";
 import { ChatClient } from "./chat_client";
 import { newTurnId } from "./lab_client";
 import { buildContext } from "./context_source";
-import { pickNote } from "./note_picker";
+import { pickNote } from "./vendor/kit-obsidian/pick-note";
+import { initPluginLanguage } from "./vendor/kit-obsidian/plugin-language";
 import { ChatPanel, VIEW_TYPE_CHAT } from "./chat_view";
 import { SmartApply, type ApplyProposal } from "./smart_apply";
 import { SmartApplyPanel, VIEW_TYPE_SMART_APPLY } from "./smart_apply_view";
@@ -67,6 +68,7 @@ import { loadIndexStore, loadBackupCandidate } from "./index_store";
 import { CONTAINER_FILE, decodeContainer, type FileStamp } from "./vendor/kit/index-container";
 import { McpTools } from "./mcp/tools";
 import { generateToken } from "./vendor/kit/mcp-auth";
+import { debounced, debouncedByKey, type DebouncedByKey } from "./vendor/kit/debounce";
 import { MCP_SELF_HEADER, type McpHost, type McpTokenRotation } from "./vendor/kit-obsidian/mcp-host";
 import { pickTransform, promptInstruction } from "./reformat_picker";
 import { buildTransforms, transformLabel, type TransformDef } from "./reformat_transforms";
@@ -174,7 +176,9 @@ export default class VaultRagPlugin extends Plugin {
   drainEmbedFailures = 0;
   private drainFailedReported = new Set<string>();
   private pendingQueue!: PendingQueue;
-  private debounceTimers = new Map<string, number>();
+  private embedAfterQuiet: DebouncedByKey<string, []> | null = null;
+  /** Nur während des Entladens gesetzt: dorthin sammelt die Einbettungs-Ruhe die noch ausstehenden Pfade. */
+  private unloadLeftovers: string[] | null = null;
   embeddingProgress: EmbeddingProgress = {
     isEmbedding: false,
     embeddedNotes: 0,
@@ -216,7 +220,6 @@ export default class VaultRagPlugin extends Plugin {
   private mcpOpChain: Promise<void> = Promise.resolve();
   private lastCapture: CapturedSelection | null = null;
   private lastReadiness: ReformatReadiness = { kind: "no-editor" };
-  private selectionDebounce: number | null = null;
   private reformatPanel: ReformatPanel | null = null;
   integratorStore = new IntegratorStore();
   private integratorPanel: IntegratorPanel | null = null;
@@ -315,7 +318,7 @@ export default class VaultRagPlugin extends Plugin {
   /** Steht die gemerkte Markierung noch in der Notiz (dieselbe Suche wie `acceptPanel`, findet sie auch nach Zeilen darüber)?
    *  Vor dem Modellaufruf, damit kein Aufruf für eine Stelle läuft, an die nicht mehr geschrieben werden kann. */
   private async captureStillThere(cap: CapturedSelection): Promise<boolean> {
-    if (!(this.app.vault.getAbstractFileByPath(cap.path) instanceof TFile)) return false;
+    if (!this.app.vault.getFileByPath(cap.path)) return false;
     const text = await readNoteText(obsidianWritePorts(this.app), cap.path);
     return !("problem" in locateSpan(text, cap.from, cap.to, cap.text, cap.noteLines));
   }
@@ -341,7 +344,7 @@ export default class VaultRagPlugin extends Plugin {
 
   async onload() {
     this.addChild(this.markdownComponent);
-    setLang(pickLang(getLanguage()));
+    initPluginLanguage();
     // Prä-0.19-data.json trägt die Endpunkte als blanke URL-Strings (und noch älter als
     // Einzelfeld) — hier ehrlich getypt, migriert wird gleich darunter.
     const loaded = await this.loadData() as (Omit<Partial<VaultRagSettings>, "embeddingEndpoints" | "chatEndpoints"> & {
@@ -480,6 +483,7 @@ export default class VaultRagPlugin extends Plugin {
     this.addSettingTab(new VaultRagSettingTab(this.app, this));
 
     // File-Events
+    this.register(() => { this.handOverPendingEmbeds(); });
     this.registerEvent(this.app.vault.on("modify", (file: TAbstractFile) => {
       if (!(file instanceof TFile)) return;
       if (file.extension !== "md") return;
@@ -708,19 +712,7 @@ export default class VaultRagPlugin extends Plugin {
         .onClick(() => void this.reformatFromCommand()));
     }));
 
-    // Bindet nur das beim Laden aktive Dokument: Auswahlen in einem Obsidian-Pop-out-Fenster
-    // aktualisieren die Mitschrift nicht. Ungefährlich — die Guards verweigern dann.
-    this.registerDomEvent(activeDocument, "selectionchange", () => {
-      if (this.selectionDebounce !== null) window.clearTimeout(this.selectionDebounce);
-      this.selectionDebounce = window.setTimeout(() => {
-        this.selectionDebounce = null;
-        this.captureSelection();
-        this.reformatPanel?.refresh();
-      }, SELECTION_DEBOUNCE_MS);
-    });
-    this.register(() => {
-      if (this.selectionDebounce !== null) window.clearTimeout(this.selectionDebounce);
-    });
+    this.watchSelection();
 
     // Notiz-/Pane-Wechsel bewegt die DOM-Selektion nicht zwingend — ohne dieses Event
     // zeigte das Panel nach einem Wechsel weiter die alte Auswahl als „bereit" an.
@@ -783,7 +775,7 @@ export default class VaultRagPlugin extends Plugin {
           const r = this.facadeFor("chat-context").searchVector(vec, { k: n });
           return r.kind === "hits" ? r.hits.map(h => h.path) : [];
         },
-        pickNote: () => pickNote(this.app),
+        pickNote: async () => (await pickNote(this.app, { strings: { placeholder: t("picker.note.placeholder") } }))?.path ?? null,
         autoK: this.settings.chatK,
         isPaused: () => this.pause.isPaused(),
         thinking: this.thinkingDeps(MODE_CHAT, () => this.chatModelInUse),
@@ -1845,21 +1837,45 @@ export default class VaultRagPlugin extends Plugin {
     await this.saveIntegratorStore();
   }
 
+  /** Auswahl-Mitschrift für das Umformatieren-Panel, nach kurzer Ruhe. Nur Anzeige: beim Entladen verworfen. */
+  private watchSelection(): void {
+    const refresh = debounced(() => { this.captureSelection(); this.reformatPanel?.refresh(); }, SELECTION_DEBOUNCE_MS, window);
+    // Bindet nur das beim Laden aktive Dokument: Auswahlen in einem Obsidian-Pop-out-Fenster
+    // aktualisieren die Mitschrift nicht. Ungefährlich — die Guards verweigern dann.
+    this.registerDomEvent(activeDocument, "selectionchange", () => { refresh.schedule(); });
+    this.register(() => { refresh.dispose(); });
+  }
+
   private scheduleEmbed(path: string): void {
-    const existing = this.debounceTimers.get(path);
-    if (existing !== undefined) window.clearTimeout(existing);
-    const tid = window.setTimeout(() => {
-      this.debounceTimers.delete(path);
-      void this.handleModify(path);
-    }, this.settings.debounceMs);
-    this.debounceTimers.set(path, tid);
+    (this.embedAfterQuiet ??= this.createEmbedQueue()).schedule(path);
+  }
+
+  /** Eine Einbettung je Pfad nach Ruhe. Die Ruhezeit steht in den Einstellungen und darf sich zur Laufzeit ändern: der Zeitgeber-Port liest sie beim Planen, das feste `ms` des Bausteins bleibt ungenutzt. */
+  private createEmbedQueue(): DebouncedByKey<string, []> {
+    return debouncedByKey<string, [], void, number>(
+      (path) => { if (this.unloadLeftovers) this.unloadLeftovers.push(path); else void this.handleModify(path); },
+      0,
+      { setTimeout: (fn) => window.setTimeout(fn, this.settings.debounceMs), clearTimeout: (id) => { window.clearTimeout(id); } },
+    );
+  }
+
+  /** Entladen: eine noch ausstehende Änderung wird nicht mehr eingebettet (das Plugin geht gerade), aber vorgemerkt; der nächste Start holt sie über die Warteschlange nach. */
+  private handOverPendingEmbeds(): void {
+    const left: string[] = [];
+    this.unloadLeftovers = left;
+    this.embedAfterQuiet?.flush();
+    (this.embedAfterQuiet ??= this.createEmbedQueue()).dispose();
+    const paths = this.isSwitchingIndexDir ? [] : left.filter((p) => this.mayEmbed(p));
+    if (paths.length > 0) void this.pendingQueue.addMany(paths).catch((e) => { console.error("vault-rag: ausstehende Änderungen konnten nicht vorgemerkt werden", e); });
+  }
+
+  /** Gehört der Pfad überhaupt in den Index (kein Punkt-Pfad, nicht ausgeschlossen, nicht der Index-Ordner selbst)? */
+  private mayEmbed(path: string): boolean {
+    return !path.startsWith(".") && !this.settings.exclude.some(e => path.startsWith(e)) && !path.startsWith(this.settings.indexDir + "/");
   }
 
   private async handleModify(path: string): Promise<void> {
-    if (this.isSwitchingIndexDir) return;
-    if (path.startsWith(".")) return;
-    if (this.settings.exclude.some(e => path.startsWith(e))) return;
-    if (path.startsWith(this.settings.indexDir + "/")) return;
+    if (this.isSwitchingIndexDir || !this.mayEmbed(path)) return;
     let content: string;
     try { content = await this.app.vault.adapter.read(path); } catch { return; }
 
@@ -2080,8 +2096,8 @@ export default class VaultRagPlugin extends Plugin {
 
   /** Stempel EINER Datei — fuer die Live-Pfade (update) und als `stampFor`-Callback. */
   private stampOf(path: string): [number, number] | undefined {
-    const f = this.app.vault.getAbstractFileByPath(path);
-    return f instanceof TFile ? [f.stat.mtime, f.stat.size] : undefined;
+    const f = this.app.vault.getFileByPath(path);
+    return f ? [f.stat.mtime, f.stat.size] : undefined;
   }
 
   /**
@@ -2417,7 +2433,6 @@ export default class VaultRagPlugin extends Plugin {
   }
 
   // SEAM-VERTRAG (5): templatePath="" → auto-detect; non-empty → direkt verwenden (Picker entfällt).
-  // Picker (pickTemplate) bleibt im Code, wird im Cockpit-Fluss nicht mehr aufgerufen.
   private async proposeSmartApply(
     notePath: string,
     templatePath: string,
@@ -2540,7 +2555,7 @@ export default class VaultRagPlugin extends Plugin {
       // Path-Traversal ist damit strenger abgedeckt als zuvor (Spec 2026-07-23).
       const { makeVaultReadGuard } = await import("./mcp/vault_read_guard");
       this.guardedRead = makeVaultReadGuard(
-        (rel) => this.app.vault.getAbstractFileByPath(normalizePath(rel)) instanceof TFile,
+        (rel) => this.app.vault.getFileByPath(normalizePath(rel)) !== null,
         (rel) => this.app.vault.adapter.read(rel),
       );
       const tools = new McpTools(this.facadeFor("mcp"));

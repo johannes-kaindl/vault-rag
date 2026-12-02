@@ -25,8 +25,6 @@ const EDGE = new Set([
   "src/settings.ts",                  // SettingTab
   "src/hub_view.ts",                  // der eine ItemView
   "src/http.ts",                      // kapselt requestUrl als einzigen Netz-Helfer
-  "src/note_picker.ts",               // duenne Modal-/Picker-Wrapper, bewusst ungetestet
-  "src/template_picker.ts",
   "src/reformat_picker.ts",
   "src/reformat_preview_modal.ts",
   "src/reformat_panel.ts",

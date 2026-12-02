@@ -1,3 +1,4 @@
+import { isFolderNote } from "./vendor/kit/vault-path";
 import { parseFrontmatter } from "./frontmatter";
 import { locateFrontmatter, splitFrontmatter } from "./vendor/kit/frontmatter";
 import type { FmValue } from "./frontmatter";
@@ -84,16 +85,6 @@ function normalizeType(s: string): string {
     .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, "")
     .replace(/\s+/g, "")
     .toLowerCase();
-}
-
-/** Eine Folder Note: eine Notiz, deren Dateiname (ohne .md) dem Namen ihres unmittelbaren
- *  Elternordners entspricht (z.B. `Projekt/Projekt.md`). Top-Level-Dateien sind keine. */
-export function isFolderNote(path: string): boolean {
-  const parts = path.split("/");
-  if (parts.length < 2) return false; // keine Elternordner-Ebene
-  const base = parts[parts.length - 1].replace(/\.md$/i, "");
-  const parent = parts[parts.length - 2];
-  return base.toLowerCase() === parent.toLowerCase(); // case-insensitiv wie Obsidian (macOS/Windows)
 }
 
 /** Alle Markdown-Pfade unter `dir` (inkl. Unterordnern), sibling-sicher. Folder Notes

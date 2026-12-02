@@ -335,8 +335,6 @@ export const EN = {
   "picker.cancel": "Cancel",
   "picker.reformat": "Reformat",
   "picker.note.placeholder": "Add note to context…",
-  "picker.template.placeholder": "Choose template…",
-  "picker.template.suggestion": "(suggestion)",
 
   // settings.ts — declarative groups
   "settings.search.group": "Search",
@@ -881,8 +879,6 @@ export const DE = {
   "picker.cancel": "Abbrechen",
   "picker.reformat": "Umformatieren",
   "picker.note.placeholder": "Notiz zum Kontext hinzufügen…",
-  "picker.template.placeholder": "Vorlage wählen…",
-  "picker.template.suggestion": "(Vorschlag)",
 
   // settings.ts — declarative groups
   "settings.search.group": "Suche",

@@ -10,6 +10,7 @@ import type { HubPanel, TabId } from "./hub_panel";
 import type { ApplyMode } from "./note_restructurer";
 import { buildReasoningBlock, buildStreamArea, type StreamArea } from "./vendor/kit-obsidian/stream-area";
 import { errorMessage } from "./vendor/kit/error-message";
+import { debounced } from "./vendor/kit/debounce";
 
 // Re-export for consumers (e.g. tests) that import from this module
 export type { ApplyProposal, ApplyResult, SectionDiff } from "./smart_apply";
@@ -98,7 +99,7 @@ export class SmartApplyPanel implements HubPanel {
   private expandedRanks = false;
   private userOverrodeTemplate = false;
   private rankGen = 0;
-  private rankTimer: number | null = null;
+  private readonly recompute = debounced((): void => { void this.recomputeRanking(true); }, 400, window);
   private connected: boolean | null = null;
   private selectedTemplate = "";
   // Pfad der Notiz, für die zuletzt gerankt wurde — macht onFileOpen pfad-bewusst (s.u.).
@@ -132,7 +133,7 @@ export class SmartApplyPanel implements HubPanel {
   onShow(): void {
     this.visible = true;
     this.bar?.update();   // Modell, Stufe oder Stufenwahl koennen in den Einstellungen geaendert worden sein
-    if (this.dirty) { this.scheduleRecompute(); this.dirty = false; }
+    if (this.dirty) { this.recompute.schedule(); this.dirty = false; }
   }
 
   /** Tab wird versteckt. */
@@ -147,7 +148,7 @@ export class SmartApplyPanel implements HubPanel {
   onFileOpen(path: string | null): void {
     if (path === this.lastContextPath) return;
     this.lastContextPath = path;
-    if (this.visible) { this.scheduleRecompute(); this.dirty = false; } else { this.dirty = true; }
+    if (this.visible) { this.recompute.schedule(); this.dirty = false; } else { this.dirty = true; }
   }
 
   /** Modell, Endpunkt oder Denkstufe haben sich außerhalb des Panels geändert (Einstellungen, Manager). */
@@ -160,7 +161,7 @@ export class SmartApplyPanel implements HubPanel {
     this.bar?.destroy();
     this.bar = null;
     this.stopTimer();
-    if (this.rankTimer !== null) { window.clearTimeout(this.rankTimer); this.rankTimer = null; }
+    this.recompute.cancel();
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -302,11 +303,6 @@ export class SmartApplyPanel implements HubPanel {
       const more = wrap.createDiv({ cls: "vault-rag-sa-rank-more", text: t("smartApply.moreRanks", this.ranking.length - TOP_N) });
       more.addEventListener("click", () => { this.expandedRanks = true; this.render(); });
     }
-  }
-
-  private scheduleRecompute(): void {
-    if (this.rankTimer !== null) window.clearTimeout(this.rankTimer);
-    this.rankTimer = window.setTimeout(() => { this.rankTimer = null; void this.recomputeRanking(true); }, 400);
   }
 
   /** Rankt für die aktive Notiz neu. noteChanged=true (Notizwechsel) verwirft eine manuelle Auswahl. */

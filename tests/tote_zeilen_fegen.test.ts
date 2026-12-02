@@ -112,6 +112,24 @@ describe("sweepDeadRows", () => {
     expect(zeilen(l.platte)).toHaveLength(10);
   });
 
+  it("kommt der alte Stand eines anderen Geräts mit den gefegten Zeilen zurück, fegt der nächste Lauf sie ohne neue Frist", async () => {
+    const l = await aufbau(3);
+    const alt = new Map(l.platte);
+    const altIndex = l.fake.index;
+    await fegen(l);
+    l.uhr.t += TAG;
+    expect((await fegen(l)).removed).toBe(3);
+    l.uhr.t += 3_600_000;
+    await fegen(l);                                   // Index ohne die Zeilen: die Merkliste behält sie
+    for (const [p, d] of alt) l.platte.set(p, d);      // der Sync legt den alten Container zurück …
+    l.fake.index = altIndex;                           // … und `maybeReload` übernimmt ihn samt Indexer
+    (l.fake.liveIndexer as LiveIndexer).init(altIndex as never);
+    l.uhr.t += 3_600_000;
+    const r = await fegen(l);
+    expect(r).toEqual({ removed: 3, waiting: 0, refused: false });
+    expect(zeilen(l.platte)).toHaveLength(7);
+  });
+
   it("am Handy wird nie gefegt", async () => {
     const mobil = Platform as unknown as { isMobile: boolean };
     mobil.isMobile = true;

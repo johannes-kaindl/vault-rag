@@ -2216,8 +2216,9 @@ export default class VaultRagPlugin extends Plugin {
     if (!index || !li.isReady() || !this.indexHealthy) return nichts;
     if (this.isSwitchingIndexDir || this.indexOpsRunning > 0 || this.embeddingProgress.isEmbedding) return nichts;
     if (this.vaultMarkdownPaths().length === 0) return nichts;   // Vault noch nicht geladen: „alles fehlt“ ist dann keine Beobachtung
-    const gone = index.paths.filter((p) => this.app.vault.getAbstractFileByPath(p) === null);
-    const obs = this.deadRows.observe(gone);
+    const fileExists = (p: string) => this.app.vault.getAbstractFileByPath(p) !== null;
+    const gone = index.paths.filter((p) => !fileExists(p));
+    const obs = this.deadRows.observe(gone, fileExists);
     if (obs.due.length === 0) return { removed: 0, waiting: obs.waiting, refused: false };
     if (isSuspiciousShrink(index.count, index.count - obs.due.length)) {
       new Notice(t("main.deadRowsRefused", obs.due.length, index.count), 10000);
@@ -2235,7 +2236,6 @@ export default class VaultRagPlugin extends Plugin {
         // buildIndex ERST nach erfolgreichem persist (wie handleDelete): ein geblockter Persist darf `this.index` nicht umschreiben.
         await li.persist("heal");
         this.index = li.buildIndex();
-        this.deadRows.forget(still);
         removed = still.length;
       } catch (e) {
         if (e instanceof PersistBlockedError) { this.indexHealthy = false; new Notice(this.persistBlockedMessage(e, t("main.persistBlockedGeneric")), 8000); }

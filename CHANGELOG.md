@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **A blocked index write no longer re-embeds the same notes every minute in silence.** The plugin now says once why it cannot write and retries after 2, 4, 8 … up to 60 minutes (or at once after you change the embedding endpoint).
 - **Accepting an Integrator proposal no longer marks the next click as outdated** when the proposal was recalculated while Obsidian was still saving the note.
 - **Changing the MCP port and closing the settings right away now restarts the server.** Before, the saved port took effect only after the next start.
 - **A change made just before the plugin is turned off or reloaded is kept**: it is queued and embedded at the next start instead of running on the unloading plugin or being dropped.

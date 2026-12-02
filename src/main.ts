@@ -175,6 +175,8 @@ export default class VaultRagPlugin extends Plugin {
   /** Embedding-Fehler im Drain seit dem Laden (gezählt je Versuch) und die Notizen, die schon gemeldet wurden. */
   drainEmbedFailures = 0;
   private drainFailedReported = new Set<string>();
+  /** Ein Drain, dessen Persist blockt, bettete dieselben Notizen sonst jede Minute neu ein: gemeldet wird einmal je Art, wiederholt mit wachsendem Abstand. */
+  private drainBlock: { kind: string; count: number; until: number } | null = null;
   private pendingQueue!: PendingQueue;
   private embedAfterQuiet: DebouncedByKey<string, []> | null = null;
   /** Nur während des Entladens gesetzt: dorthin sammelt die Einbettungs-Ruhe die noch ausstehenden Pfade. */
@@ -883,6 +885,7 @@ export default class VaultRagPlugin extends Plugin {
    *  und Anzeige macht `applyEmbeddingResolution`, das die Verbindung nach JEDER abgeschlossenen Auflösung ruft, auch
    *  nach der aus Liste und Wahl im Einstellungs-Tab: hier nur anstoßen, nicht ein zweites Mal übernehmen. */
   async resolveAndReconnectEmbedder(): Promise<void> {
+    this.drainBlock = null;   // anderer Endpunkt oder neue Einstellung: der nächste Drain darf sofort
     await this.emb.resolve({ force: true });
   }
 
@@ -1910,6 +1913,7 @@ export default class VaultRagPlugin extends Plugin {
           // In-Memory-Index, verwürfe den passenden Endpunkt und säte den nächsten LiveIndexer
           // (init(this.index)) mit fremden Vektoren unter einem passenden Modellnamen.
           await li.persist("live");
+          this.drainBlock = null;
           this.index = li.buildIndex();
           this.indexHealthy = true; // vormaliger (auch fälschlicher) Block ist aufgehoben — schreibt wieder gesund.
           this.syncProgress();
@@ -2001,10 +2005,20 @@ export default class VaultRagPlugin extends Plugin {
     });
   }
 
+  /** Wie `handleModify` beim geblockten Persist (Index gilt als ungesund, Meldung), aber die Meldung nur beim ersten Mal je Art und die nächsten Versuche nach 2, 4, 8 … höchstens 60 Minuten. */
+  private noteDrainBlock(e: PersistBlockedError): void {
+    this.indexHealthy = false;
+    const text = this.persistBlockedMessage(e, t("main.persistBlockedGeneric"));   // merkt die Art und schreibt sie in die Konsole
+    const count = this.drainBlock?.kind === e.kind ? this.drainBlock.count + 1 : 1;
+    if (count === 1) new Notice(text, 8000);
+    this.drainBlock = { kind: e.kind, count, until: Date.now() + Math.min(60_000 * 2 ** count, 3_600_000) };
+  }
+
   private async maybeDrainPending(): Promise<void> {
     if (this.isSwitchingIndexDir) return;
     if (this.pendingQueue.size === 0) return;
     if (this.pause.isPaused()) return;
+    if (this.drainBlock && Date.now() < this.drainBlock.until) return;
     if (!(await this.embedderReady())) return;
     await this.drainPending();
   }
@@ -2049,6 +2063,7 @@ export default class VaultRagPlugin extends Plugin {
         // buildIndex ERST nach erfolgreichem persist (Begründung s. handleModify): ein geblockter
         // Persist lässt `this.index` unberührt, statt ihn mit einem fremden Modell zu stempeln.
         await li.persist("live");
+        this.drainBlock = null;
         // `drain()` leerte nur den Speicher: ohne diesen Schreibvorgang zeigt `pending.json` im gesyncten Index-Ordner weiter alle
         // Pfade, und ein Neustart oder ein anderes Gerät bettet sie noch einmal ein. Einmal je Drain, mit dem Stand von jetzt
         // (Pfade, die während des Laufs hineinkamen, bleiben).
@@ -2058,7 +2073,9 @@ export default class VaultRagPlugin extends Plugin {
         this.indexHealthy = true;
         this.syncProgress();
         this.refresh();
-      } catch {
+      } catch (e) {
+        if (e instanceof PersistBlockedError) this.noteDrainBlock(e);
+        else console.warn("vault-rag: Drain fehlgeschlagen", e);
         // `drain()` hat die Liste schon geleert, und ein geblockter Persist (unreadable/
         // shrink/model-mismatch) heißt, dass KEINE dieser Notizen auf der Platte gelandet
         // ist — ohne Zurücklegen wären sie ersatzlos weg, und nichts trüge sie je wieder

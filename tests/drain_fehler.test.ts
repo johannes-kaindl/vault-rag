@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import VaultRagPlugin from "../src/main";
 import { Notice } from "obsidian";
 import { LiveIndexer } from "../src/vendor/kit/live-indexer";
 import { parseIndex } from "../src/vendor/kit/vector-index";
 import type { Embedder } from "../src/vendor/kit/embeddings-client";
+import { PersistBlockedError } from "../src/vendor/kit/index-guard";
 
 /**
  * Ein Embedding-Fehler im 60-s-Drain fiel im inneren `catch` als „Datei gelöscht oder unlesbar“ durch: der Pfad war aus der Warteschlange,
@@ -52,7 +53,8 @@ async function aufbau() {
   return { fake, queue: () => queue };
 }
 
-const proto = VaultRagPlugin.prototype as unknown as { drainPending(this: unknown): Promise<void> };
+const proto = VaultRagPlugin.prototype as unknown as { drainPending(this: unknown): Promise<void>; maybeDrainPending(this: unknown): Promise<void> };
+const intern = VaultRagPlugin.prototype as unknown as Record<string, unknown>;
 
 describe("Drain: Embedding-Fehler", () => {
   beforeEach(() => { vi.mocked(Notice).mockClear(); });
@@ -70,5 +72,39 @@ describe("Drain: Embedding-Fehler", () => {
     expect(x.queue()).toEqual(["kaputt.md"]);
     expect(x.fake.drainEmbedFailures).toBe(2);
     expect(vi.mocked(Notice)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Drain: geblockter Persist", () => {
+  beforeEach(() => { vi.mocked(Notice).mockClear(); vi.useFakeTimers(); vi.setSystemTime(0); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("meldet einmal, markiert den Index als ungesund und bettet erst nach wachsendem Abstand neu ein", async () => {
+    const x = await aufbau();
+    const li = x.fake.liveIndexer as LiveIndexer;
+    const persist = vi.spyOn(li, "persist").mockRejectedValue(new PersistBlockedError("shrink", "blockiert"));
+    const drain = vi.fn(proto.drainPending);
+    Object.assign(x.fake, {
+      isSwitchingIndexDir: false, pause: { isPaused: () => false }, embedderReady: async () => true, drainPending: drain, drainBlock: null,
+      noteDrainBlock: intern.noteDrainBlock, persistBlockedMessage: intern.persistBlockedMessage, blockedMessage: intern.blockedMessage,
+    });
+    Object.defineProperty(x.fake.pendingQueue as object, "size", { get: () => x.queue().length });
+    const tick = async (bis: number) => { vi.setSystemTime(bis); await proto.maybeDrainPending.call(x.fake); };
+    await tick(0);
+    expect(drain).toHaveBeenCalledTimes(1);
+    expect(x.fake.indexHealthy).toBe(false);
+    expect(new Set(x.queue())).toEqual(new Set(["a.md", "kaputt.md", "weg.md"]));   // die echte Warteschlange ist eine Menge
+    const nachErstem = vi.mocked(Notice).mock.calls.length;
+    await tick(60_000);                     // eine Minute: zu früh
+    expect(drain).toHaveBeenCalledTimes(1);
+    await tick(120_000);                    // zweiter Versuch, wieder blockiert: keine zweite Schreibschutz-Meldung
+    expect(drain).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(Notice).mock.calls.length).toBe(nachErstem);
+    await tick(120_000 + 180_000);          // 3 Minuten später: noch zu früh (Abstand jetzt 4)
+    expect(drain).toHaveBeenCalledTimes(2);
+    persist.mockResolvedValue(undefined as never);
+    await tick(120_000 + 240_000);
+    expect(drain).toHaveBeenCalledTimes(3);
+    expect(x.fake.drainBlock).toBeNull();
   });
 });

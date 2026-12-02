@@ -7,8 +7,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ohneToteZeilen } from "../scripts/messrahmen/index-lesen";
-import { describe, expect, it } from "vitest";
-import { pruefeLokaleAdresse } from "../scripts/messrahmen/endpunkt";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chatAnfrage, pruefeLokaleAdresse } from "../scripts/messrahmen/endpunkt";
 import { istPrivateAdresse, leseFragenliste, masse, pruefe, qwen3Praefix, rangVon, schreibeFragen, type Fall } from "../scripts/messrahmen/kern";
 import { fuehreTrockenlaufAus, vertauscheErwartung } from "../scripts/messrahmen/trockenlauf-lib";
 import { RetrievalFacade } from "../src/retrieval_facade";
@@ -141,4 +141,19 @@ describe("Messrahmen: Trockenlauf gegen die Attrappe", () => {
       "Gegenprobe falsche Zuordnung", "Gegenprobe falsche Antwort", "Original-Sperre", "Fragenvorschläge",
     ]);
   }, 30_000);
+});
+
+describe("Messrahmen: Chat-Anfrage schaltet das Denken ab", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("sendet reasoning_effort none (Qwen 3.8 dachte sonst über 300 s je Notiz, Node-fetch brach ab)", async () => {
+    let body: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", async (_u: string, init: { body: string }) => {
+      body = JSON.parse(init.body) as Record<string, unknown>;
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "ok" } }] }) };
+    });
+    const a = await chatAnfrage("http://localhost:1234", "m", "s", "n");
+    expect(a.text).toBe("ok");
+    expect(body.reasoning_effort).toBe("none");
+    expect(body.stream).toBe(false);
+  });
 });

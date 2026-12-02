@@ -7,6 +7,7 @@ import { lookup } from "node:dns/promises";
 import { createEmbeddingClient, type EmbedTransport, type Embedder } from "../../src/vendor/kit/embeddings-client";
 import { normalizeEndpoint } from "../../src/vendor/kit/endpoint";
 import { isLoopbackHost } from "../../src/vendor/kit/loopback";
+import { suppressParams } from "../../src/vendor/kit/reasoning";
 import { istPrivateAdresse } from "./kern";
 
 const fetchTransport: EmbedTransport = async (req) => {
@@ -43,13 +44,13 @@ export async function pruefeLokaleAdresse(
 
 export interface ChatAntwort { text: string; ms: number }
 
-/** Ein Chat-Aufruf ohne Streaming an `<Endpunkt>/v1/chat/completions`. Die Adresse prüft der Aufrufer vorher. */
+/** Ein Chat-Aufruf ohne Streaming an `<Endpunkt>/v1/chat/completions`, Denken aus (`suppressParams(true)`: ein denkendes Modell braucht sonst über 300 s je Notiz, Node-fetch bricht ab, gemessen Welle 38). Die Adresse prüft der Aufrufer vorher. */
 export async function chatAnfrage(endpunkt: string, modell: string, system: string, nutzer: string, apiKey?: string): Promise<ChatAntwort> {
   const t0 = performance.now();
   const r = await fetch(`${normalizeEndpoint(endpunkt)}/v1/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-    body: JSON.stringify({ model: modell, temperature: 0.2, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: nutzer }] }),
+    body: JSON.stringify({ model: modell, temperature: 0.2, stream: false, ...suppressParams(true), messages: [{ role: "system", content: system }, { role: "user", content: nutzer }] }),
   });
   if (!r.ok) throw new Error(`Chat HTTP ${r.status}`);
   const j = (await r.json()) as { choices?: { message?: { content?: unknown } }[] };

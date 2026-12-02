@@ -710,7 +710,7 @@ export default class VaultRagPlugin extends Plugin {
       if (!editor.getSelection().trim()) return;
       menu.addItem(item => item
         .setTitle(t("command.reformatSelection"))
-        .setIcon("wand")
+        .setIcon("pilcrow")
         .onClick(() => void this.reformatFromCommand()));
     }));
 

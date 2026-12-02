@@ -28,7 +28,7 @@ export interface ReformatPanelDeps {
 export class ReformatPanel implements HubPanel {
   readonly id = "reformat" as const;
   get label(): string { return t("panel.reformat.label"); }
-  readonly icon = "wand";
+  readonly icon = "pilcrow";
 
   private statusEl: HTMLElement | null = null;
   private buttons: HTMLButtonElement[] = [];

@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - **Requires Obsidian 1.15.1 or newer.** The settings tab is drawn by Obsidian's settings API only; the separate drawing path for older versions is gone.
-- **On a narrow side bar or phone (under 400 px) the hub tabs show their icon only**, so more tabs stay visible; the name is on the tab's tooltip and for screen readers (obsidian-kit 0.116.0, `iconOnlyBelow`).
+- **On a narrow side bar or phone (under 400 px) the hub tabs show their icon only**, so more tabs stay visible; the name is on the tab's tooltip and for screen readers (obsidian-kit 0.116.0, `iconOnlyBelow`). The Reformat tab and its editor menu entry now use a paragraph mark, so the tab no longer looks like Smart Apply.
 - Kit pins move to obsidian-kit 0.116.0 and code-kit 0.97.0.
 - **The MCP server finds a free port itself.** Turning the server on takes the next free port when the configured one is used by another vault; if it is taken at startup, the status line in the settings says so and offers **Use next free port**. The client snippet always carries the port that is really running. A new token now works at once, without a restart, and the notice says whether connected clients must be set up again. The server itself comes from the shared kit (obsidian-kit `startMcpHost`): only the exact path `/mcp` is answered, requests over 1 MiB and broken JSON are refused.
 

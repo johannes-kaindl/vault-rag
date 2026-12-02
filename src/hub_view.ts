@@ -18,7 +18,7 @@ export class VaultRetrievalView extends ItemView {
   getIcon(): string { return "layers"; }
 
   async onOpen(): Promise<void> {
-    this.ctrl = buildHubInto(this.contentEl, this.panels, this.navState, { overflow: "menu", lang: getLang() });
+    this.ctrl = buildHubInto(this.contentEl, this.panels, this.navState, { overflow: "menu", iconOnlyBelow: 400, lang: getLang() });
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.emitFileOpen()));
     this.registerEvent(this.app.workspace.on("file-open", () => this.emitFileOpen()));
   }

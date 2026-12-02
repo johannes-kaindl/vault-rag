@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **Requires Obsidian 1.15.1 or newer.** The settings tab is drawn by Obsidian's settings API only; the separate drawing path for older versions is gone.
+- **On a narrow side bar or phone (under 400 px) the hub tabs show their icon only**, so more tabs stay visible; the name is on the tab's tooltip and for screen readers (obsidian-kit 0.116.0, `iconOnlyBelow`).
+- Kit pins move to obsidian-kit 0.116.0 and code-kit 0.97.0.
+
+### Fixed
+
+- **Index entries without a note no longer come back for a day each time another device writes an older index.** The index file is synced; a device with an older copy can write removed entries back, and the 24-hour waiting period started over every time. The plugin now remembers (per device, 30 days) how long a note has been missing, and removes a returned entry at the next hourly check.
+
 ## [0.54.0] — 2026-12-01
 
 ### Fixed

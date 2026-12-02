@@ -6,6 +6,7 @@ import { normalizeChatArchiveSettings, shippedSystemPrompt, LEGACY_SYSTEM_PROMPT
 import { clampChatKeep, DEFAULT_CHAT_KEEP } from "../src/vendor/kit-obsidian/chat-archive-settings";
 import { makeFakeEl, Setting } from "./__mocks__/obsidian";
 import { findUntranslatedSinks } from "./i18n/sink_guard";
+import { renderSettingDefinitions } from "../src/vendor/kit-obsidian/settings_walker";
 import "../src/i18n/strings"; // Register i18n strings
 
 describe("settings", () => {
@@ -433,16 +434,16 @@ describe("resolvedOnOpen – Re-Resolve beim Tab-Öffnen", () => {
     expect(host.resolveAndReconnectChat).not.toHaveBeenCalled();
   });
 
-  it("display() feuert resolveAndReconnectChat genau einmal pro Öffnen (über den ersten render-Hatch), erneut nach hide()", () => {
+  it("das Zeichnen der Definitionen feuert resolveAndReconnectChat genau einmal pro Öffnen (über den ersten render-Hatch), erneut nach hide()", () => {
     const { tab, host } = makeTab();
-    tab.containerEl = makeFakeEl() as any;
-    tab.display();
-    tab.display();
+    const zeichne = () => renderSettingDefinitions(makeFakeEl() as any, tab.getSettingDefinitions(), tab, tab.app);
+    const cleanups = [zeichne(), zeichne()];
     expect(host.resolveAndReconnectChat).toHaveBeenCalledTimes(1);
     tab.hide();
-    tab.display();
+    cleanups.push(zeichne());
     expect(host.resolveAndReconnectChat).toHaveBeenCalledTimes(2);
-    tab.hide();   // räumt den 2s-Poll aus renderEmbeddingStatus ab (sonst Timer-Leak über das Test-Teardown)
+    for (const c of cleanups) c();   // räumt den 2s-Poll aus renderEmbeddingStatus ab (sonst Timer-Leak über das Test-Teardown)
+    tab.hide();
   });
 });
 
@@ -473,19 +474,13 @@ describe("Umformatieren-Gruppe: eigene Funktionen", () => {
   });
 });
 
-describe("renderImperative (display-Fallback für <1.13)", () => {
-  it("rendert alle 7 Gruppen ohne Crash", () => {
+describe("Definitionen zeichnen", () => {
+  it("rendert alle Gruppen ohne Crash", () => {
     const { tab } = makeTab();
-    tab.containerEl = makeFakeEl() as any;   // falls nicht schon gesetzt
-    expect(() => tab.display()).not.toThrow();
-    tab.hide();   // räumt den 2s-Poll aus renderEmbeddingStatus ab (sonst Timer-Leak über das Test-Teardown)
-  });
-  it("display() liest aus getSettingDefinitions (kein separater Baum)", () => {
-    const { tab } = makeTab();
-    const spy = vi.spyOn(tab, "getSettingDefinitions");
-    tab.display();
-    expect(spy).toHaveBeenCalled();
-    tab.hide();   // räumt den 2s-Poll aus renderEmbeddingStatus ab (sonst Timer-Leak über das Test-Teardown)
+    let cleanup: () => void = () => {};
+    expect(() => { cleanup = renderSettingDefinitions(makeFakeEl() as any, tab.getSettingDefinitions(), tab, tab.app); }).not.toThrow();
+    cleanup();   // räumt den 2s-Poll aus renderEmbeddingStatus ab (sonst Timer-Leak über das Test-Teardown)
+    tab.hide();
   });
 });
 
@@ -526,8 +521,7 @@ describe("settings render hatches i18n", () => {
 });
 
 // UI-STANDARD §8 „Hilfe-Zeile (Settings)": erstes Element, „Open documentation" auf den Doku-Index
-// und ein bug-Knopf auf die Issues. Unter Obsidian >= 1.13 zaehlt nur diese Liste — display()
-// wird nie gerufen —, deshalb ist die Reihenfolge hier zu pruefen, nicht im Fallback.
+// und ein bug-Knopf auf die Issues. Es zaehlt nur diese Liste, deshalb ist die Reihenfolge hier zu pruefen.
 describe("getSettingDefinitions – Hilfe-Zeile", () => {
   const DOCS = "https://github.com/johannes-kaindl/vault-rag/blob/main/docs/README.md";
   const ISSUES = "https://github.com/johannes-kaindl/vault-rag/issues";

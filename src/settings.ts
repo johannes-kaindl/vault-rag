@@ -9,7 +9,7 @@ import { confirmAction } from "./vendor/kit-obsidian/confirm";
 import { copyToClipboard } from "./vendor/kit-obsidian/clipboard";
 import { FolderSuggest } from "./vendor/kit-obsidian/folder-suggest";
 import { githubHelpUrls, helpSettingDefinition } from "./vendor/kit-obsidian/help-setting";
-import { renderSettingDefinitions, settingBodyHost, refreshSettingsTab } from "./vendor/kit-obsidian/settings_walker";
+import { settingBodyHost } from "./vendor/kit-obsidian/settings_walker";
 import { DEFAULT_SETTINGS, type ReformatPreset, normalizeTemplateDir, type VaultRagSettings, SHIPPED_SYSTEM_PROMPT_VARIANTS, shippedSystemPrompt } from "./settings_core";
 import { systemPromptSettingDefinition } from "./vendor/kit-obsidian/system-prompt-setting";
 import { splitList } from "./vendor/kit/split-list";
@@ -143,15 +143,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
   // zusätzlich defensiv alle hier gesammelten Intervalle ab (API garantiert Cleanup beim
   // Fenster-Zerstören nicht).
   private pollIntervals: number[] = [];
-  // Cleanup-Funktion des letzten renderSettingDefinitions()-Laufs (Kit-Walker, settings_walker.ts).
-  // Ab 1.13 ruft das Framework sie vor dem Zerlegen einer Zeile selbst auf; renderImperative()
-  // muss denselben Vertrag einhalten und sie vor jedem Rebuild abräumen (siehe dort).
-  private cleanupPrevious: () => void = () => {};
-  // Einmal pro Tab-Öffnen (nicht pro Re-Render) Embedder+Chat re-resolven — ersetzt das
-  // resolvedOnOpen-Gate aus dem alten display(). getSettingDefinitions() läuft sowohl im
-  // nativen Pfad (Framework ruft pro update() erneut auf) als auch im Fallback
-  // (renderImperative() pro Rebuild) — das Flag macht in beiden EINMAL pro Öffnen daraus;
-  // hide() setzt es zurück, damit das nächste Öffnen wieder re-resolved.
+  // Einmal pro Tab-Öffnen (nicht pro Re-Render) Embedder+Chat re-resolven: `update()` baut die Zeilen
+  // beliebig oft neu, das Flag macht daraus EINMAL pro Öffnen; hide() setzt es zurück.
   private resolvedOnOpen = false;
   /** Modell-Listen je Endpunkt (Schlüssel = normalizeEndpoint(url)) samt Generationszähler:
    *  eine Antwort aus einer alten Generation wird verworfen, sonst schriebe eine langsame
@@ -173,8 +166,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
   constructor(app: App, private plugin: VaultRagPluginHost) { super(app, plugin); }
 
   // ── Deklarative Settings-API (Obsidian 1.13) ────────────────────────────
-  // Fundament für die schrittweise Migration von display() auf
-  // getSettingDefinitions(): Lese-/Schreibschicht mit Coercion (exclude
+  // Lese-/Schreibschicht der Definitionen mit Coercion (exclude
   // string↔string[], templateDir-Normalisierung) + Seiteneffekten (refresh,
   // setStatusBarVisible, refreshIndexFolderHiding, refreshSmartApplyRanking).
   getControlValue(key: string): unknown {
@@ -206,8 +198,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    // Hilfe-Zeile (UI-STANDARD §8): ERSTES Element, keine Gruppe. Unter 1.13 ruft der Host display()
-    // nie; der Walker-Fallback zeichnet sie darunter von selbst.
+    // Hilfe-Zeile (UI-STANDARD §8): ERSTES Element, keine Gruppe.
     const help = helpSettingDefinition({
       ...githubHelpUrls("vault-rag"),
       texts: {
@@ -222,8 +213,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
 
   /** Einmal-pro-Öffnen die aktiven Endpunkte auflösen. An ein echtes Render-Signal (erster
    *  render-Hatch) gehängt statt an getSettingDefinitions() — Letzteres enumeriert die native
-   *  1.13-Settings-Suche auch ohne unser Tab anzuzeigen, was das Gate zu früh verbrauchen würde.
-   *  Läuft in beiden Pfaden (nativ: Framework ruft den Hatch beim Anzeigen; Fallback: renderImperative). */
+   *  Settings-Suche auch ohne unser Tab anzuzeigen, was das Gate zu früh verbrauchen würde. */
   private ensureResolvedOnOpen(): void {
     if (this.resolvedOnOpen) return;
     this.resolvedOnOpen = true;
@@ -232,37 +222,16 @@ export class VaultRagSettingTab extends PluginSettingTab {
     // activeChatEndpoint längst umgeschaltet hat: eine Zeile behauptet "aktiv", während eine
     // andere per Live-Status "verbunden" meldet — genau die Diskrepanz, die die Rollen-Zeile
     // verhindern soll. Kein Loop: resolvedOnOpen ist zu diesem Zeitpunkt bereits true, der
-    // Rebuild ruft ensureResolvedOnOpen() erneut auf, das dort sofort returned.
+    // Neuaufbau ruft ensureResolvedOnOpen() erneut auf, das dort sofort returned.
     void Promise.all([
       this.plugin.resolveAndReconnectEmbedder(),
       this.plugin.resolveAndReconnectChat(),
     ]).then(() => this.refreshUi());
   }
 
-  // ── Imperativer Fallback (Obsidian < 1.13) ──────────────────────────────
-  // Ab 1.13 ruft der Host getSettingDefinitions() selbst auf und display() wird nie
-  // aufgerufen; auf ≤1.12 fehlt getSettingDefinitions als Renderpfad, dort ruft der Host
-  // stattdessen display(). renderImperative() liest DIESELBE Struktur und zeichnet sie mit
-  // der klassischen Setting-API — eine Wahrheit, kein zweiter Definitionsbaum.
-  display(): void { this.renderImperative(); }
-
-  private renderImperative(): void {
-    // Vorherigen Durchlauf abräumen, bevor die Zeilen zerlegt werden — sonst laufen z.B. die
-    // 2s-Polls von renderEmbeddingStatus bei jedem refreshUi()-Rebuild unbegrenzt weiter (Leak).
-    this.cleanupPrevious();
-    this.containerEl.empty();
-    this.cleanupPrevious = renderSettingDefinitions(
-      this.containerEl,
-      this.getSettingDefinitions(),
-      this,
-      this.app,
-    );
-  }
-
-  /** Re-Render des Tabs. Ab 1.13 exponiert das deklarative Framework update(); auf dem <1.13-Fallback
-   *  existiert die Methode nicht → renderImperative() erneut laufen. */
+  /** Neuzeichnen des Tabs (Hatches laufen neu, ihr Cleanup vorher). */
   private refreshUi(): void {
-    refreshSettingsTab(this, () => this.renderImperative());
+    this.update();
   }
 
   /** Übersetzt den sprachfreien Hinweis-Schlüssel des Kit-Pickers (i18n Teil 3: das Kit
@@ -811,8 +780,6 @@ export class VaultRagSettingTab extends PluginSettingTab {
     for (const id of this.pollIntervals) window.clearInterval(id);
     this.pollIntervals = [];
     if (this.mcpPortRestartTimer !== null) { window.clearTimeout(this.mcpPortRestartTimer); this.mcpPortRestartTimer = null; }
-    this.cleanupPrevious();
-    this.cleanupPrevious = () => {};
     this.resolvedOnOpen = false;
     this.modelCache.clear();
     this.plugin.llm.hideSettings();

@@ -4,7 +4,7 @@
 
 **Retrieval über dein eigenes Vault — verwandte Notizen und semantische Suche, immer on-device — dazu gegroundeter Chat mit dem LLM-Endpunkt, den du einträgst.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.12.7%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero.png" width="820" alt="Obsidian mit einer geöffneten Notiz links und der Vault-Retrieval-Sidebar rechts, die die ähnlichsten Notizen mit ihren Ähnlichkeitswerten auflistet">
 
@@ -48,7 +48,7 @@ Alles lebt in **einer Sidebar-Ansicht** mit Tabs: Ähnlich, Suche, Chat, Umforma
 
 ## Voraussetzungen
 
-- **Obsidian 1.12.7+** (Desktop oder Mobil). Ab 1.13 rendert der Einstellungs-Tab über Obsidians native, durchsuchbare Settings-API; darunter zeichnet er dieselbe Struktur imperativ.
+- **Obsidian 1.15.1+** (Desktop oder Mobil). Der Einstellungs-Tab rendert über Obsidians native, durchsuchbare Settings-API.
 - Ein **Embedding-Endpunkt** — ein OpenAI-kompatibler Server, lokal wie [Ollama](https://ollama.com) oder ein gehosteter Anbieter, wenn du einen API-Schlüssel einträgst — um den Index zu bauen und zu pflegen. Einmal `Vault neu indizieren` ausführen, und das Plugin bettet dein Vault selbst nach `<vault>/_vaultrag/` ein; danach wird beim Speichern nachgezogen. Alternativ einen extern erzeugten Index desselben Formats ins Vault legen.
 - **Sonst nichts fürs Retrieval.** Sobald der Index existiert, laufen verwandte Notizen und semantische Suche vollständig on-device — kein Server, kein Daemon, offline, auch mobil.
 - Für **Chat**, **Smart Apply** und LLM-gestütztes Umformatieren: ein **OpenAI-kompatibler LLM-Endpunkt** — ein lokaler Server wie [LM Studio](https://lmstudio.ai), oder ein gehosteter Anbieter, wenn du einen API-Schlüssel einträgst. Neu bei lokalen LLMs? Der **[Setup-Guide](https://jkaindl.de/uplink/llm-setup/)** führt dich durch. In den Einstellungen konfigurierbar — spricht den Endpunkt an, den du einträgst, und erreicht einen Drittanbieter nur, wenn du dessen API-Schlüssel einträgst.

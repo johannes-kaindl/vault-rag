@@ -479,6 +479,9 @@ const SHOTS: Shot[] = [
   {
     name: "thinking.png",
     klasse: "feature",
+    // Über 640 px bleibt die Modellzeile oben; mit der Vorgabe 900 px stand zwischen Antwort und Composer mehr als ein Viertel
+    // Weißraum (`image-whitespace`, gemessen 2026-12-02).
+    fensterHoehe: 700,
     async run(cdp) {
       if (!(await hubTab(cdp, "chat"))) return null;
       await sidebarBreit(cdp);

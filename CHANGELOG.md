@@ -6,7 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
-- **"Cancel vault indexing" during "Complete index" now says that this run cannot be cancelled**; before, the command did nothing without a word.
+- **An embedding endpoint that goes down during "Reindex vault" no longer empties the index** (code-kit 0.104.0). A note that could not be embedded keeps its previous entry and is queued for a retry; the notice says how many keep it. Where the previous entry cannot be kept (changed embedding model or dimension, an index file that cannot be read or was never loaded), nothing is written, the previous search index stays in use and the notice says that the rebuild is incomplete. Before, the run wrote an index without the failed notes (measured on the indexer: 50 entries, endpoint throwing, 0 afterwards).
+- **Renaming a note during a reindex that changes the embedding model no longer carries the old model's entry into the new index**; the note is queued and embedded anew.
+- **"Complete index" can be stopped** with "Stop reindexing the vault" (and by disabling the plugin). It ends before the next note, keeps what it added and says how far it got; before, the command did nothing. An automatic recovery that is stopped writes nothing and leaves the write protection on.
+- **A cancelled reindex over an index file that cannot be read now says so** instead of naming a different embedding model.
 - **A full reindex and adding missing notes no longer run at the same time**: whichever is asked for second is refused with a notice.
 - **A second full reindex is refused while one is running** (the command and the settings button say so) instead of running alongside it and sharing its progress and cancel request.
 - **Cancel is no longer lost right at the start of a full reindex**: it also takes effect while the embedding endpoint is still being checked and while the run is getting under way.

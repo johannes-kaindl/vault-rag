@@ -14,5 +14,8 @@ export function neuaufbauMitglieder(): Record<string, unknown> {
     startReindex: proto.startReindex,
     runReindex: proto.runReindex,
     stopIndexRuns: proto.stopIndexRuns,
+    blockedMessage: proto.blockedMessage,
+    queueFailedNotes: proto.queueFailedNotes,
+    reseedFromSearchIndex: proto.reseedFromSearchIndex,
   };
 }

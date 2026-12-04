@@ -388,15 +388,15 @@ describe("Voll-Reindex: Abbruch sagt, ob er etwas abgebrochen hat", () => {
     expect(x.k.cancelRunningReindex()).toBe(false);
   });
 
-  it("während der Indexer anläuft (er setzt seine Abbruchmarke erst danach zurück): der Abbruch geht nicht verloren", async () => {
+  it("während der Indexer noch auf die Platte schaut: der Abbruch erreicht den Lauf vor der ersten Gruppe", async () => {
     const x = kern(viele);
     let abgebrochen: boolean | null = null;
     (x.li as unknown as { checkpointsAllowed(): Promise<boolean> }).checkpointsAllowed = async () => { abgebrochen = x.k.cancelRunningReindex(); return true; };
     x.embedTor.auf();
     await (await gestartet(x.k)).finished;
     expect(abgebrochen).toBe(true);
-    expect(zeilenAufPlatte(x.platte)).toBeGreaterThan(0);
-    expect(zeilenAufPlatte(x.platte)).toBeLessThan(viele.length);
+    expect(x.embed).not.toHaveBeenCalled();
+    expect(x.fake.lastReindex).toBe("cancelled");
   });
 
   it("nur der Fortschritt eines Nachzugs steht: false, nichts angefasst", () => {

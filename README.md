@@ -211,9 +211,9 @@ The plugin registers commands at the Obsidian command line interface (Obsidian 1
 | `vault-retrieval:pause` | `dry-run` | Holds every embedding request. A setting of this machine, for all vaults on it; no vault file changes. |
 | `vault-retrieval:resume` | `dry-run` | Lifts the pause. Notes that queued up are then embedded, and a reindex that was waiting goes on: this calls the endpoint and updates the index after the answer. The answer names the index folder in `data.writes_to` (not when nothing changes). |
 | `vault-retrieval:reindex` | `overwrite` (required to run), `dry-run` | Starts a full reindex and answers at once (`effect: "started"`, no paths). The run then overwrites the files in the index folder, and a finished run keeps a backup in the plugin folder. |
-| `vault-retrieval:reindex-cancel` | `dry-run` | Asks the running full reindex to stop; it ends at the next group of notes. Adding missing notes ("Complete index") cannot be cancelled. |
+| `vault-retrieval:reindex-cancel` | `dry-run` | Asks the running full reindex to stop; it ends at the next group of notes. It does not stop adding missing notes ("Complete index"); the command "Stop reindexing the vault" in Obsidian does. |
 
-If the embedding endpoint stops answering during a reindex, the notes that failed are missing from the new index and queued for a later try; `status` then shows `last_reindex: "incomplete"`, or `"failed"` if no note could be embedded (the index then holds no note until they are embedded). If the endpoint does not answer before the run starts, `reindex` answers `failed` and changes nothing.
+If the embedding endpoint stops answering during a reindex, the notes that failed keep their previous entry and are queued for a later try. Where that entry cannot be kept (the embedding model changed, or the index file cannot be read), nothing is written and the previous index stays in use; after a changed model, run the reindex again once the endpoint works. `status` then shows `last_reindex: "incomplete"`, or `"failed"` if no note could be embedded. If the endpoint does not answer before the run starts, `reindex` answers `failed` and changes nothing.
 
 Examples, recorded against a throwaway vault with invented notes and a stand-in embedding endpoint (lists shortened with `…`):
 

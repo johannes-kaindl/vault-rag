@@ -92,8 +92,12 @@ live-indexer   LiveIndexer → note-level Vektor-Map; update/remove/rename · bu
                   wird dann `mischeMitBestand` — neu berechnete Zeilen plus die noch nicht
                   erreichten aus dem bisherigen Bestand, dieselbe Mischung wie beim Checkpoint.
                   Ohne sie liesse `this.noteVectors = fresh` den Index auf die erreichten Notizen
-                  schrumpfen. Verpufft, wenn kein Lauf aktiv ist, und wird bei jedem Start
-                  zurueckgesetzt.
+                  schrumpfen. Seit code-kit 0.104.0 traegt jeder Lauf (`reindexAll`, `healMissing`)
+                  seine eigene Marke ab dem Aufruf; ein Wunsch ohne Lauf verfaellt. Eine
+                  gescheiterte Notiz behaelt ihre alte Zeile; wo das nicht geht (anderes Modell
+                  oder andere Dimension, Container unlesbar oder nie geladen), haelt der Lauf
+                  (`report.held`) und `persist` verweigert (`PersistBlockedError`, Art
+                  `incomplete`/`unreadable`/`model-mismatch`).
                   reindexAll persistiert seit 0.29.0 alle CHECKPOINT_EVERY (250) Notizen einen
                   VOLLSTAENDIGEN Zwischenstand (persistCheckpoint: neu berechnete Vektoren +
                   noch nicht erreichte aus dem bisherigen Bestand) — der In-Memory-Stand bleibt

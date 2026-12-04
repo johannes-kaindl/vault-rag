@@ -1,4 +1,4 @@
-// vendored from code-kit@0.97.0, src/ts/pure/live-indexer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.104.0, src/ts/pure/live-indexer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/src/live_indexer.ts, 2026-10-11 (Änderungen: Dimension als Option statt Konstante INDEX_DIM, Embedder-Interface statt der Klasse EmbeddingClient, IndexStorage statt VaultAdapter, `now` injizierbar, source_dim aus dem beobachteten Vektor, Dimensions-Guard, `noUncheckedIndexedAccess`-clean; Ablauf und Guards sonst unverändert; die Warnungen in der Konsole tragen nicht mehr den Namen des ersten Nutzers)
 /** The indexer: holds one vector per note in memory, keeps them current note by note (`update`, `remove`, `rename`),
  *  rebuilds all (`reindexAll`) or only the missing ones (`healMissing`), and writes the container with the guards of
@@ -9,6 +9,21 @@
  *  is the option `dim` (default 256 = what vault-rag always used), not a constant. An index on disk with another
  *  dimension is refused like one built with another model (`assertDimSafeToPersist`), and `init` refuses to load one.
  *
+ *  **Cancel.** `cancelReindex` stops every `reindexAll` and `healMissing` that is going, each through its own mark: it does
+ *  not reach a run that starts afterwards.
+ *
+ *  **A persist never drops the row of a note whose recomputation failed.** A note that `reindexAll` could not read or embed
+ *  keeps the row it had before the run, with its old stamp, as long as that row is in this indexer's vector space; a row of
+ *  another model is never kept and never merged, and a `rename` during the run does not carry one into the result either
+ *  (the new path comes back in `report.failed`, without a row). Where a row cannot be kept (model or dimension changed, the index was never
+ *  loaded, the container cannot be read), nothing writes over it: no checkpoint, no write after a cancel, and `persist`
+ *  refuses (`PersistBlockedError`, kind "incomplete", "unreadable" or "model-mismatch") — the **hold**. A note that failed and
+ *  had no row on disk holds nothing. The hold ends with the next `reindexAll` (which sets its own), with `init`, with a
+ *  `persist` that goes through, and by itself once every row it is about is there again (`healMissing`, `update`) or its
+ *  note is gone (`remove`, an `update` that finds it empty). `report.kept`, `report.held` and `report.atRisk` say after a run
+ *  which of this happened. A read that fails counts like a failed embedding: a note that left the vault has to be reported
+ *  with `remove`, or left out of `paths`.
+ *
  *  **`source_dim`** in the header is the length of the vectors the model returned BEFORE they were cut to `dim`
  *  (4 096 for qwen3-embedding:8b). It was written as the index dimension and never read; now it is the first vector this
  *  indexer saw, else the value of the manifest it was initialised from, else `dim`. */
@@ -18,7 +33,7 @@ import { toIndexVector } from "./embed-vector";
 import type { Embedder } from "./embeddings-client";
 import { CONTAINER_FILE, encodeContainer, decodeContainer, type FileStamp } from "./index-container";
 import {
-  assertSafeToPersist, assertModelSafeToPersist, assertDimSafeToPersist, PersistBlockedError, UNBEKANNTER_STEMPEL,
+  assertSafeToPersist, assertModelSafeToPersist, assertDimSafeToPersist, embeddingModelMatchesIndex, PersistBlockedError, UNBEKANNTER_STEMPEL,
   type PersistDecision, type PersistReason,
 } from "./index-guard";
 import { VectorIndex, quantizeInt8, type IndexManifest, type IndexStorage } from "./vector-index";
@@ -45,8 +60,42 @@ export interface HealReport {
   skippedEmpty: string[];
   failed: string[];
   /** Der Lauf wurde vorzeitig beendet (`cancelReindex`). `added`/`skippedEmpty`/`failed` zaehlen
-   *  dann nur, was bis dahin bearbeitet wurde — der Index selbst bleibt trotzdem vollstaendig. */
+   *  dann nur, was bis dahin bearbeitet wurde — der Index selbst bleibt trotzdem vollstaendig.
+   *  (After a cancelled `healMissing` the notes not reached are still missing, as before the run.) */
   cancelled: boolean;
+}
+
+/** The report of a full reindex. */
+export interface ReindexReport extends HealReport {
+  /** The paths out of `failed` whose row from before the run is still in the index, under its old stamp. A path in `failed`
+   *  and not in here has no row from before in the result (a live `update` during the run may have given it a new one). */
+  kept: string[];
+  /** `true`: the run wrote nothing over the rows it could not replace, and `persist` refuses to (see the module header for
+   *  when that ends). `false`: persist as after any run. */
+  held: boolean;
+  /** With `held`: the paths whose row on disk a `persist` with `acceptIncomplete` would drop, as of the end of the run, for
+   *  telling the user before asking. `null`: the container cannot be read, so it is not known. Empty when not `held`, and
+   *  after a cancelled run whose own rows were discarded (there is nothing to accept then). */
+  atRisk: string[] | null;
+}
+
+/** Options of {@link LiveIndexer.persist}. */
+export interface PersistOptions {
+  /** For this call only: write although notes the last full reindex did not replace lose the row they have on disk. For notes
+   *  that fail every time, after the caller has said so to the user. It has no effect after a cancelled run that discarded its
+   *  own rows (changed model or unreadable container): what is in memory then must not replace the container. */
+  acceptIncomplete?: boolean;
+}
+
+/** The cancel mark of one run. */
+interface RunMark { cancel: boolean }
+
+/** What a full reindex left open towards the container, read by `persist`. */
+interface Hold {
+  /** Notes the run did not replace and whose row on disk the result may lack. */
+  readonly open: Set<string>;
+  /** The run threw its own rows away and put the earlier holdings back (cancel under a changed model). */
+  readonly rolledBack: boolean;
 }
 
 /** Klassifikation eines Live-Updates: "empty" = Notiz ist chunk-los und wurde aus dem
@@ -88,6 +137,10 @@ export class LiveIndexer {
   private noteStamps = new Map<string, FileStamp>();
   private loadedManifest: IndexManifest | null = null;
   private ready = false;
+  /** Rows taken over by `init` from an index of another model than this indexer's. Marked per vector, so that a rename
+   *  carries the mark along and a note embedded anew by this indexer does not have it. */
+  private readonly foreign = new WeakSet<Float32Array>();
+  private hold: Hold | null = null;
   /**
    * Pfade, die WAEHREND eines laufenden `reindexAll` von einem Live-Handler beruehrt wurden
    * (update/remove/rename). `null`, solange kein Reindex laeuft.
@@ -109,21 +162,20 @@ export class LiveIndexer {
    */
   private liveWaehrendReindex: Set<string> | null = null;
 
-  /** Abbruchwunsch fuer den laufenden `reindexAll`. Wird beim Start jedes Laufs zurueckgesetzt —
-   *  bliebe er stehen, wuergte er den NAECHSTEN Lauf sofort ab, und zwar ohne Fehler, mit einem
-   *  Report, der wie ein Ergebnis aussieht. */
-  private abbruchGewuenscht = false;
+  /** One mark per run that is going (`reindexAll` or `healMissing`), set by `cancelReindex`. A run adds its own when it is
+   *  called and takes it away when it ends, so no run starts with another's wish, clears it or ends it. */
+  private readonly runs = new Set<RunMark>();
 
   /**
-   * Bittet den laufenden Voll-Reindex, an der naechsten Gruppengrenze aufzuhoeren. Kein
-   * `AbortController`: abgebrochen wird nicht die einzelne Embedding-Anfrage, sondern die
-   * Schleife — eine bereits laufende Anfrage laeuft zu Ende, damit ihre Vektoren nicht verfallen.
+   * Asks every run that is going, `reindexAll` and `healMissing` alike, to stop: a full reindex at its next group boundary,
+   * a heal at its next note boundary. Not an `AbortController`: what is aborted is the loop, not the embedding request; a
+   * request under way finishes, so its vectors are not lost. The run's report says `cancelled` if notes were left over.
    *
-   * Verpufft, wenn gerade kein Lauf aktiv ist (`liveWaehrendReindex` ist genau waehrend eines
-   * Laufs gesetzt). Sonst laege der Wunsch bis zum naechsten Reindex und schluege dort zu.
+   * A run counts as going from the call on, also while it still looks at the disk. With nothing going the wish is dropped:
+   * a run that starts later is never reached by it. There is no way to stop one of two overlapping runs only.
    */
   cancelReindex(): void {
-    if (this.liveWaehrendReindex !== null) this.abbruchGewuenscht = true;
+    for (const run of this.runs) run.cancel = true;
   }
 
   /** Columns of the index: what `toIndexVector` cuts a note vector to and what the container is written with. */
@@ -163,10 +215,15 @@ export class LiveIndexer {
     this.loadedSourceDim = typeof sd === "number" && Number.isFinite(sd) && sd > 0 ? sd : null;
     this.noteVectors.clear();
     this.noteStamps.clear();
+    const otherModel = !embeddingModelMatchesIndex(this.embeddingModel, (index.manifest as { embedding_model?: string }).embedding_model);
     for (const path of index.paths) {
       const v = index.vectorFor(path);
-      if (v) this.noteVectors.set(path, v.slice());
+      if (!v) continue;
+      const row = v.slice();
+      if (otherModel) this.foreign.add(row);
+      this.noteVectors.set(path, row);
     }
+    this.hold = null;
     // Ohne diese Uebernahme waere der Waechter nach jedem Neustart blind: der erste
     // Live-Persist schriebe den Container stempellos zurueck.
     if (Array.isArray(stamps)) {
@@ -222,11 +279,13 @@ export class LiveIndexer {
     }
     this.noteVectors.delete(path);
     this.noteStamps.delete(path);
+    this.hold?.open.delete(path); // an empty note has no row to lose
     return "empty";
   }
 
   remove(path: string): void {
     this.merkeLiveAenderung(path);
+    this.hold?.open.delete(path);
     this.noteVectors.delete(path);
     this.noteStamps.delete(path);
   }
@@ -283,11 +342,18 @@ export class LiveIndexer {
   private wendeLiveAenderungenAn(
     ergebnis: Map<string, Float32Array>,
     stempel?: Map<string, FileStamp>,
-  ): void {
-    if (!this.liveWaehrendReindex) return;
+  ): string[] {
+    const leftOut: string[] = [];
+    if (!this.liveWaehrendReindex) return leftOut;
     for (const path of this.liveWaehrendReindex) {
       const aktuell = this.noteVectors.get(path);
-      if (aktuell) {
+      if (aktuell && this.foreign.has(aktuell)) {
+        // Only a `rename` puts a row of another model on a touched path (`update` embeds anew). It must not enter a result
+        // of this model, and whatever the run had under this path belongs to another note by now.
+        leftOut.push(path);
+        ergebnis.delete(path);
+        stempel?.delete(path);
+      } else if (aktuell) {
         ergebnis.set(path, aktuell);
         // Vektor und Stempel wandern IMMER zusammen — ein Stempel ohne seinen Vektor (oder
         // umgekehrt) ist genau die Fehlzuordnung, gegen die der Waechter gebaut wird.
@@ -298,6 +364,7 @@ export class LiveIndexer {
         stempel?.delete(path);
       }
     }
+    return leftOut;
   }
 
   get noteCount(): number { return this.noteVectors.size; }
@@ -315,19 +382,22 @@ export class LiveIndexer {
     read: (p: string) => Promise<string>,
     onProgress?: (done: number, indexed: number, total: number) => void,
     stampFor?: (p: string) => FileStamp | undefined,
-  ): Promise<HealReport> {
+  ): Promise<ReindexReport> {
     let fresh = new Map<string, Float32Array>();
     let freshStamps = new Map<string, FileStamp>();
-    const report: HealReport = { added: 0, skippedEmpty: [], failed: [], cancelled: false };
+    const report: ReindexReport = { added: 0, skippedEmpty: [], failed: [], cancelled: false, kept: [], held: false, atRisk: [] };
+    let hold: Hold | null = null;
+    const mark: RunMark = { cancel: false };
+    this.runs.add(mark); // before the first await: a cancel that arrives during the look at the disk is meant for this run
     // Etappen-Persist: darf NUR laufen, wenn das Modell auf der Platte zum aktuellen passt.
     // Sonst stuende zwischenzeitlich ein Container aus zwei Vektorraeumen auf der Platte — genau
     // der Schaden, den `assertModelSafeToPersist` sonst verhindert und der bei reason="reindex"
     // bewusst NICHT geprueft wird (ein Voll-Ersatz konnte bisher nicht mischen).
-    const etappenErlaubt = await this.checkpointsAllowed();
+    // Same for rows of another model in memory: merged into a checkpoint they would mix the two vector spaces as well.
+    const etappenErlaubt = await this.checkpointsAllowed() && !this.holdsForeignRows();
     let seitLetztem = 0;
     // Ab hier zeichnen die Live-Handler ihre Pfade mit (s. Feld-Docblock).
     this.liveWaehrendReindex = new Set();
-    this.abbruchGewuenscht = false;
     try {
       let erledigt = 0;
       let i = 0;
@@ -335,7 +405,7 @@ export class LiveIndexer {
         // Abbruch NUR an der Gruppengrenze: mittendrin waeren die Vektoren einer bereits
         // laufenden Anfrage verloren, und der Zwischenstand muesste eine halb gefuellte Gruppe
         // verwerfen. Hier ist der Zustand konsistent — alles vor `i` ist entschieden.
-        if (this.abbruchGewuenscht) { report.cancelled = true; break; }
+        if (mark.cancel) { report.cancelled = true; break; }
         // (a) Gruppe fuellen: lesen + chunken, bis EMBED_BATCH Chunks beisammen sind. Eine
         //     einzelne Notiz darf die Grenze ueberschreiten — `embed` teilt intern weiter.
         const gruppe: { path: string; chunks: string[]; stamp: FileStamp | undefined }[] = [];
@@ -399,48 +469,117 @@ export class LiveIndexer {
         seitLetztem += gruppe.length + ohneEmbedding;
         if (etappenErlaubt && seitLetztem >= CHECKPOINT_EVERY && i < paths.length) {
           seitLetztem = 0;
-          await this.persistCheckpoint(fresh, freshStamps, paths);
+          await this.persistCheckpoint(fresh, freshStamps, paths, [...report.failed, ...paths.slice(i)]);
         }
       }
-      if (report.cancelled) {
+      if (report.cancelled && !etappenErlaubt) {
+        // Das Modell auf der Platte passt nicht zum aktuellen (oder die Platte war nicht
+        // lesbar): die Mischung waere ein Container aus zwei Vektorraeumen, und `reason="reindex"`
+        // laesst jedes Modell durch. Also nichts schreiben und den bisherigen Bestand behalten —
+        // die neu berechneten Zeilen gehen verloren, das ist der Preis; ein Zwischenstand haette
+        // aus demselben Grund nie geschrieben.
+        // The same holds where the memory carries rows of another model than this indexer's.
+        fresh = this.noteVectors;
+        freshStamps = this.noteStamps;
+        // The caller's `persist` must not write those earlier holdings over the container either, so the run leaves a hold behind.
+        hold = { open: new Set(this.notReplaced(report.failed, paths)), rolledBack: true };
+        report.kept = report.failed.filter(p => fresh.has(p));
+        report.held = (await this.judge(hold, fresh)).refusal !== null;
+      } else {
         // Ein Abbruch darf NICHTS kosten: `fresh` traegt nur die bereits erreichten Notizen, und
         // `this.noteVectors = fresh` liesse den Index von Tausenden auf eine Handvoll schrumpfen.
         // Uebernommen wird deshalb dieselbe Mischung, die auch ein Zwischenstand schreibt —
         // neu berechnete Zeilen plus die noch nicht erreichten aus dem bisherigen Bestand.
-        if (etappenErlaubt) {
-          const [gemischt, gemischteStempel] = this.mischeMitBestand(fresh, freshStamps, paths);
-          // Die Live-Aenderungen kommen NACH der Mischung: sie laeuft nur ueber `paths`, eine
-          // waehrend des Laufs angelegte oder umbenannte Notiz steht dort nicht und ginge sonst
-          // verloren (im Speicher wie auf der Platte). Der Zwischenstand macht es genauso.
-          this.wendeLiveAenderungenAn(gemischt, gemischteStempel);
+        if (report.cancelled) [fresh, freshStamps] = this.mischeMitBestand(fresh, freshStamps, paths);
+        // A failed note keeps its earlier row (and that row's stamp, so that it is still seen as stale).
+        this.keepEarlierRows(report.failed, fresh, freshStamps);
+        // Vault-Stand vom ENDE: was waehrend des Laufs hereinkam, gewinnt gegen den Snapshot. Bei einem Abbruch kommen die
+        // Live-Aenderungen NACH der Mischung: sie laeuft nur ueber `paths`, eine waehrend des Laufs angelegte oder
+        // umbenannte Notiz steht dort nicht und ginge sonst verloren (im Speicher wie auf der Platte).
+        this.reportAsFailed(report, this.wendeLiveAenderungenAn(fresh, freshStamps));
+        const open = this.notReplaced(report.failed, report.cancelled ? paths : []).filter(p => !fresh.has(p));
+        if (open.length > 0) {
+          hold = { open: new Set(open), rolledBack: false };
+          const { lost, refusal } = await this.judge(hold, fresh);
+          if (refusal === null) hold = null;
+          else { report.held = true; report.atRisk = lost; }
+        }
+        if (report.cancelled && hold === null) {
           try {
-            await this.persistVectors(gemischt, "reindex", undefined, gemischteStempel);
+            await this.persistVectors(fresh, "reindex", undefined, freshStamps);
           } catch (e) {
             console.warn("live-indexer: Stand nach Abbruch konnte nicht geschrieben werden", e);
           }
-          fresh = gemischt;
-          freshStamps = gemischteStempel;
-        } else {
-          // Das Modell auf der Platte passt nicht zum aktuellen (oder die Platte war nicht
-          // lesbar): die Mischung waere ein Container aus zwei Vektorraeumen, und `reason="reindex"`
-          // laesst jedes Modell durch. Also nichts schreiben und den bisherigen Bestand behalten —
-          // die neu berechneten Zeilen gehen verloren, das ist der Preis; ein Zwischenstand haette
-          // aus demselben Grund nie geschrieben.
-          fresh = this.noteVectors;
-          freshStamps = this.noteStamps;
         }
-      } else {
-        // Vault-Stand vom ENDE: was waehrend des Laufs hereinkam, gewinnt gegen den Snapshot.
-        this.wendeLiveAenderungenAn(fresh, freshStamps);
+        // The disk was read and written above: apply once more what the live handlers did meanwhile.
+        this.reportAsFailed(report, this.wendeLiveAenderungenAn(fresh, freshStamps));
+        // `?.`: an overlapping second reindex may have ended and dropped the shared record during the awaits above.
+        if (hold) for (const p of hold.open) if (this.liveWaehrendReindex?.has(p) && !this.noteVectors.has(p)) hold.open.delete(p);
+        report.kept = report.failed.filter(p => fresh.has(p) && !this.liveWaehrendReindex?.has(p));
       }
     } finally {
       this.liveWaehrendReindex = null;
-      this.abbruchGewuenscht = false;
+      this.runs.delete(mark);
     }
     this.noteVectors = fresh;
     this.noteStamps = freshStamps;
+    this.hold = hold;
     this.ready = true;
     return report;
+  }
+
+  /** Adds the paths to `report.failed` that are not in there yet: the run has no vector of its own for them. */
+  private reportAsFailed(report: HealReport, paths: readonly string[]): void {
+    if (paths.length === 0) return;
+    const known = new Set(report.failed);
+    for (const p of paths) if (!known.has(p)) report.failed.push(p);
+  }
+
+  private holdsForeignRows(): boolean {
+    for (const v of this.noteVectors.values()) if (this.foreign.has(v)) return true;
+    return false;
+  }
+
+  /** Puts the earlier row of every failed note into the result, where the run has none of its own and the earlier one is in
+   *  this indexer's vector space. A note removed during the run has no earlier row any more and does not come back. */
+  private keepEarlierRows(failed: readonly string[], into: Map<string, Float32Array>, stamps: Map<string, FileStamp>): void {
+    for (const p of failed) {
+      const v = this.noteVectors.get(p);
+      if (into.has(p) || !v || this.foreign.has(v)) continue;
+      into.set(p, v);
+      const st = this.noteStamps.get(p);
+      if (st) stamps.set(p, st);
+    }
+  }
+
+  /** The notes whose row the run did not replace: the failed ones and `others`, without those that a live handler removed
+   *  (or found empty) during the run. */
+  private notReplaced(failed: readonly string[], others: readonly string[]): string[] {
+    return [...failed, ...others].filter(p => !(this.liveWaehrendReindex?.has(p) && !this.noteVectors.has(p)));
+  }
+
+  /** Which of `open` have a row on disk that `result` does not carry. `null`: the container cannot be read. */
+  private async lostRows(open: Iterable<string>, result: ReadonlyMap<string, unknown>): Promise<string[] | null> {
+    const missing = [...open].filter(p => !result.has(p));
+    if (missing.length === 0) return [];
+    const disk = await this.readDiskState();
+    if (disk === null) return null;
+    const onDisk = new Set(disk.paths);
+    return missing.filter(p => onDisk.has(p));
+  }
+
+  /** What writing `result` over the container would cost under `hold`: the rows it would drop (`null`: not known) and why
+   *  that is refused (`null`: nothing speaks against it). */
+  private async judge(hold: Hold, result: ReadonlyMap<string, Float32Array>): Promise<{ lost: string[] | null; refusal: PersistBlockedError | null }> {
+    if (hold.rolledBack && [...result.values()].some(v => this.foreign.has(v))) {
+      return { lost: [], refusal: new PersistBlockedError("model-mismatch", "Persist verweigert: Der Neuaufbau wurde abgebrochen, im Speicher stehen die Vektoren des vorigen Embedding-Modells — sie dürfen nicht unter dem neuen Modellnamen geschrieben werden.") };
+    }
+    const lost = await this.lostRows(hold.open, result);
+    if (lost === null) {
+      return { lost, refusal: new PersistBlockedError("unreadable", "Persist verweigert: Der Neuaufbau war unvollständig, und der Index auf Platte ist nicht lesbar — ob Zeilen verloren gingen, ist nicht zu prüfen.") };
+    }
+    if (lost.length === 0) return { lost, refusal: null };
+    return { lost, refusal: new PersistBlockedError("incomplete", `Persist verweigert: Der Neuaufbau war unvollständig, ${lost.length} Notizen verlören ihre Zeile im Index auf Platte.`) };
   }
 
   /**
@@ -496,6 +635,7 @@ export class LiveIndexer {
     fresh: Map<string, Float32Array>,
     freshStamps: Map<string, FileStamp>,
     paths: string[],
+    open: readonly string[],
   ): Promise<void> {
     const [gemischt, gemischteStempel] = this.mischeMitBestand(fresh, freshStamps, paths);
     // Auch der Zwischenstand ist vollstaendig nur MIT dem, was live hereinkam: sonst fehlten die
@@ -509,6 +649,13 @@ export class LiveIndexer {
     // zuletzt, enthaelt er denselben. Vorher war „Checkpoint zuletzt" ein stiller Verlust.
     this.wendeLiveAenderungenAn(gemischt, gemischteStempel);
     try {
+      // An indexer that does not hold every row of the container would shrink it here.
+      const lost = await this.lostRows(this.notReplaced(open, []), gemischt);
+      if (lost === null || lost.length > 0) {
+        console.warn("live-indexer: Zwischenstand ausgelassen - Zeilen auf Platte gingen verloren");
+        return;
+      }
+      this.wendeLiveAenderungenAn(gemischt, gemischteStempel); // again: the disk was read in between
       await this.persistVectors(gemischt, "reindex", undefined, gemischteStempel);
     } catch (e) {
       console.warn("live-indexer: Zwischenstand konnte nicht geschrieben werden - Lauf geht weiter", e);
@@ -532,6 +679,9 @@ export class LiveIndexer {
    * Additiver Delta-Reindex: embeddet nur die fehlenden Pfade und fügt sie zur bestehenden
    * Vektor-Map hinzu (KEIN Reset). Dient als „Index vervollständigen" und als Resume für
    * abgebrochene Voll-Reindexe. Gibt die Zahl neu indizierter Notizen zurück.
+   *
+   * `cancelReindex` ends it before the next note; the report then says `cancelled`, and what was added up to there stays.
+   * It writes nothing itself: a caller that only persists a complete heal has to look at `cancelled` as well as `failed`.
    */
   async healMissing(
     missing: string[],
@@ -540,18 +690,25 @@ export class LiveIndexer {
     stampFor?: (p: string) => FileStamp | undefined,
   ): Promise<HealReport> {
     const report: HealReport = { added: 0, skippedEmpty: [], failed: [], cancelled: false };
-    for (let i = 0; i < missing.length; i++) {
-      const path = missing[i] ?? "";
-      try {
-        const v = await this.embedNote(await read(path));
-        if (v) {
-          this.noteVectors.set(path, v); report.added++;
-          const st = stampFor?.(path);
-          if (st) this.noteStamps.set(path, st);
-        }
-        else report.skippedEmpty.push(path);
-      } catch { report.failed.push(path); }
-      onProgress?.(i + 1, report.added, missing.length);
+    const mark: RunMark = { cancel: false };
+    this.runs.add(mark);
+    try {
+      for (let i = 0; i < missing.length; i++) {
+        if (mark.cancel) { report.cancelled = true; break; }
+        const path = missing[i] ?? "";
+        try {
+          const v = await this.embedNote(await read(path));
+          if (v) {
+            this.noteVectors.set(path, v); report.added++;
+            const st = stampFor?.(path);
+            if (st) this.noteStamps.set(path, st);
+          }
+          else report.skippedEmpty.push(path);
+        } catch { report.failed.push(path); }
+        onProgress?.(i + 1, report.added, missing.length);
+      }
+    } finally {
+      this.runs.delete(mark);
     }
     this.ready = true;
     return report;
@@ -585,8 +742,15 @@ export class LiveIndexer {
    *   beschreibt die Herkunft der VEKTOREN; ihn auf den gerade konfigurierten Endpunkt zu
    *   setzen, entwaffnete den Modell-Guard beim nächsten Live-Persist.
    */
-  async persist(reason: PersistReason = "live", stampModel?: string): Promise<void> {
-    return this.persistVectors(this.noteVectors, reason, stampModel);
+  async persist(reason: PersistReason = "live", stampModel?: string, opts: PersistOptions = {}): Promise<void> {
+    const hold = this.hold;
+    if (hold) {
+      // Every reason: `reindex` and `heal` may shrink the container, and `live` tolerates the loss of one row.
+      const { refusal } = await this.judge(hold, this.noteVectors);
+      if (refusal && !(opts.acceptIncomplete && !hold.rolledBack)) throw refusal;
+    }
+    await this.persistVectors(this.noteVectors, reason, stampModel);
+    if (hold && this.hold === hold) this.hold = null; // the container is what the memory holds now
   }
 
   /**
@@ -720,22 +884,22 @@ export class LiveIndexer {
    *  **Ein Manifest, das seinem Körper widerspricht, ist keine Wahrheit** und liefert `null`: `count 0` mit Pfaden oder
    *  Matrix-Bytes, oder `count > 0` ohne Pfade. `decodeContainer` prüft das nicht (nur Magic, CRC, Header, Schema,
    *  `paths` als Strings), also steht die Prüfung hier. */
-  private async readDiskState(): Promise<{ count: number; model: string; dim: number | undefined } | null> {
+  private async readDiskState(): Promise<{ count: number; model: string; dim: number | undefined; paths: readonly string[] } | null> {
     const containerPath = `${this.indexDir}/${CONTAINER_FILE}`;
     let exists: boolean;
     try { exists = await this.adapter.exists(containerPath); } catch { return null; }
-    if (!exists) return { count: 0, model: "", dim: undefined };
+    if (!exists) return { count: 0, model: "", dim: undefined, paths: [] };
     try {
       const { manifest, paths, matrix } = decodeContainer(await this.adapter.readBinary(containerPath));
       if (typeof manifest.count !== "number") return null;
       if (manifest.count === 0) {
         if (paths.length > 0 || matrix.byteLength > 0) return null;
-        return { count: 0, model: "", dim: undefined };
+        return { count: 0, model: "", dim: undefined, paths: [] };
       }
       if (paths.length === 0) return null;
       const model = (manifest as { embedding_model?: unknown }).embedding_model;
       const dim = (manifest as { index_dim?: unknown }).index_dim;
-      return { count: manifest.count, model: typeof model === "string" ? model : "", dim: typeof dim === "number" ? dim : undefined };
+      return { count: manifest.count, model: typeof model === "string" ? model : "", dim: typeof dim === "number" ? dim : undefined, paths };
     } catch { return null; }
   }
 }

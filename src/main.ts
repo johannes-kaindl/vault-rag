@@ -183,6 +183,8 @@ export default class VaultRagPlugin extends Plugin {
   private lastReindex: ReindexEnd = "never";
   /** Der Platz für höchstens einen Nachzug fehlender Notizen (`healVault`, Auto-Heal). Nachzug und Voll-Reindex weisen einander ab: beide rechnen auf demselben Indexer. */
   private readonly healSlot = createRunSlot();
+  /** Der manuelle Nachzug, damit ein Abbruch ihn auch erreicht, bevor er rechnet (der Indexer kennt einen Abbruch erst ab `healMissing`). */
+  private healRun: Run | null = null;
   /** Embedding-Fehler im Drain seit dem Laden (gezählt je Versuch) und die Notizen, die schon gemeldet wurden. */
   drainEmbedFailures = 0;
   private drainFailedReported = new Set<string>();
@@ -602,7 +604,7 @@ export default class VaultRagPlugin extends Plugin {
     this.addCommand({
       id: "cancel-reindex",
       name: t("command.cancelReindex"),
-      callback: () => { if (!this.cancelRunningReindex()) new Notice(t(this.healSlot.running() ? "main.healNotCancellable" : "main.noReindexRunning")); },
+      callback: () => { if (!this.cancelIndexRun()) new Notice(t("main.noReindexRunning")); },
     });
 
     this.addCommand({
@@ -963,8 +965,9 @@ export default class VaultRagPlugin extends Plugin {
    *  (`checkModelAgainstDisk`). `model-mismatch` bekommt Klartext samt Ausweg; die generische
    *  „Index wirkt beschädigt"-Meldung wäre dort schlicht falsch. Nie mit Schlüssel. */
   private blockedMessage(kind: PersistBlockedError["kind"] | undefined, fallback: string): string {
-    if (kind !== "model-mismatch") return fallback;
-    return t("main.blockedModelMismatch");
+    if (kind === "model-mismatch") return t("main.blockedModelMismatch");
+    if (kind === "incomplete") return t("main.blockedIncomplete");
+    return fallback;
   }
 
   /** Wie `blockedMessage`, nur direkt aus einem gefangenen Fehler — auch aus einem `unknown`
@@ -1612,7 +1615,8 @@ export default class VaultRagPlugin extends Plugin {
             const { missing } = diffIndexVsVault([...base.paths], this.vaultMarkdownPaths());
             const report = await this.underEmbedOp("auto-heal", () => this.whileRunning(li, () => li.healMissing(missing, (p) => this.app.vault.adapter.read(p),
               undefined, (p) => this.stampOf(p))));
-            if (!canPersistHealedIndex(report.failed.length)) {
+            // Ein Abbruch (Befehl, Entladen) endet mit leerem `failed`: ohne die zweite Frage ginge ein halb geheilter Index an alle Geräte.
+            if (report.cancelled || !canPersistHealedIndex(report.failed.length)) {
               li.markUnready(); // halb geheilten Index NICHT verteilen
               return;
             }
@@ -2144,10 +2148,16 @@ export default class VaultRagPlugin extends Plugin {
     this.stopIndexRuns();
   }
 
-  /** Bricht den startenden oder laufenden Voll-Reindex ab. `false`: es lief keiner, nichts wurde angefasst. Den Nachzug fehlender Notizen kann der Kit-Indexer
-   *  nicht abbrechen (`healMissing` prüft keine Abbruchmarke). */
+  /** Bricht den startenden oder laufenden Voll-Reindex ab (`reindex-cancel` am CLI). `false`: es lief keiner, nichts wurde angefasst, auch nicht der Nachzug. */
   private cancelRunningReindex(): boolean {
     if (this.reindexRun === null) return false;
+    this.stopIndexRuns();
+    return true;
+  }
+
+  /** Der Befehl „Stop reindexing the vault“: Voll-Reindex oder Nachzug fehlender Notizen. `false`: es lief keiner von beiden. */
+  private cancelIndexRun(): boolean {
+    if (this.reindexRun === null && !this.healSlot.running()) return false;
     this.stopIndexRuns();
     return true;
   }
@@ -2159,9 +2169,10 @@ export default class VaultRagPlugin extends Plugin {
     return { running, healing: this.healSlot.running(), done: progress?.done ?? 0, total: progress?.total ?? 0, last: this.lastReindex };
   }
 
-  /** Bittet den Voll-Reindex, an der nächsten Gruppengrenze aufzuhören. `cancelReindex` an den übrigen Indexern wirkt nur, wo ein `reindexAll` läuft. */
+  /** Bittet jeden Lauf aufzuhören: den Voll-Reindex an der nächsten Gruppengrenze, den Nachzug vor der nächsten Notiz. */
   private stopIndexRuns(): void {
     this.reindexRun?.abort();
+    this.healRun?.abort();
     for (const li of this.runningIndexers) li.cancelReindex();
     this.liveIndexer?.cancelReindex();   // verpufft, wenn dort kein Lauf aktiv ist
   }
@@ -2237,11 +2248,11 @@ export default class VaultRagPlugin extends Plugin {
     // `buildIndex`/`persist` auf `this.liveIndexer` schrieben den Stand von vor dem Lauf (llm-setup, 2026-11-03: 2 h 14 min Rechenzeit, `count: 0`).
     const li = this.liveIndexer;
     this.reindexingIndexer = li;
+    const vorher = { stamps: li.stampsSnapshot(), ready: li.isReady() };   // für den gehaltenen Lauf: dann steht im Indexer nur der frische Teil
     try {
       const report = await this.underEmbedOp("reindex", () => this.whileRunning(li, () => li.reindexAll(
         allPaths,
-        // `reindexAll` setzt die Abbruchmarke erst nach seiner ersten Plattenprüfung zurück: ein Abbruch davor wird beim ersten Lesen nachgereicht.
-        (p) => { if (run.signal.aborted) li.cancelReindex(); return this.app.vault.adapter.read(p); },
+        (p) => this.app.vault.adapter.read(p),
         (done, _indexed, tot) => {
           this.embeddingProgress.reindex = { done, total: tot };
           this.updateStatusBar();
@@ -2264,22 +2275,36 @@ export default class VaultRagPlugin extends Plugin {
         for (const p of liveRemoved) next.delete(p);
         this.emptyNotePaths = next;
       }
-      // Nach einem Abbruch schreibt der Kit-Indexer den Zwischenstand selbst, aber nur, wenn das Modell auf der Platte zu seinem passt; sonst behält er den
-      // Bestand von Modell A im Speicher. `persist("reindex")` prüft kein Modell und stempelte diesen Bestand unter den Namen von Modell B (Index im falschen
-      // Vektorraum, Zahl, Dimension und CRC unauffällig). Darum: nach Abbruch nur bei passendem Platten-Modell ein zweites Mal absichern, sonst nichts anfassen.
-      if (report.cancelled && !(await li.checkModelAgainstDisk("heal")).allowed) {
-        this.lastReindex = "cancelled";
-        notice.setMessage(t("main.indexingCancelledUnchanged", report.added, total));
+      // Bevor der Suchindex ersetzt wird. `report.held`: Notizen scheiterten, deren alte Zeile sich nicht behalten ließ (anderes Modell, Container unlesbar oder nie geladen);
+      // geschrieben wurde nichts darüber, und `persist` verweigert es. Nach einem Abbruch zusätzlich die eigene Frage an die Platte: die Sperre des Kits greift nicht, wenn der
+      // Bestand im Speicher vollständig ist, `persist("reindex")` prüft kein Modell und schriebe ihn dann über einen unlesbaren oder fremden Container.
+      const platte = report.cancelled ? await li.checkModelAgainstDisk("heal") : null;
+      if (report.held || (platte !== null && !platte.allowed)) {
+        if (report.held) {
+          this.reseedFromSearchIndex(vorher);
+          await this.queueFailedNotes(report.failed);
+        }
+        this.lastReindex = report.cancelled ? "cancelled" : report.added === 0 ? "failed" : "incomplete";
+        notice.setMessage(report.held
+          ? this.blockedMessage("incomplete", t("main.indexingFailed"))
+          : t(platte?.kind === "unreadable" ? "main.indexingCancelledUnreadable" : "main.indexingCancelledUnchanged", report.added, total));
         return;
       }
       this.index = li.buildIndex();
-      if (!report.cancelled) this.stampGap.settle();   // ein Voll-Reindex stempelt jede Zeile (ein Abbruch mischt, dann bleibt die Zahl wie sie war)
+      // Ein Voll-Reindex stempelt jede Zeile; eine behaltene trägt ihren alten Stempel oder keinen (ein Abbruch mischt, dann bleibt die Zahl wie sie war).
+      if (!report.cancelled) {
+        if (report.kept.length === 0) this.stampGap.settle();
+        else {
+          const stamps = li.stampsSnapshot();
+          this.stampGap.load(this.index.paths, stamps.size === 0 ? undefined : this.index.paths.map((p) => stamps.get(p) ?? ([0, 0] as [number, number])));
+        }
+      }
       await li.persist("reindex");
       this.indexHealthy = true;
       this.refresh();
       void this.snapshotIndex();
-      // Notizen, deren Embedding im Lauf scheiterte (Anfrage zu lang, Frist, Endpunkt gestört), fehlen im Ergebnis: sie in die Warteschlange legen (der 60-s-Drain holt sie)
-      // und es sagen, statt „Vault indiziert“ zu melden (Doku-Vault, 2026-11-21: eine 76-KB-Notiz fehlte still).
+      // Notizen, deren Embedding im Lauf scheiterte (Anfrage zu lang, Frist, Endpunkt gestört), tragen ihre alte Zeile oder fehlen: sie in die Warteschlange legen (der 60-s-Drain
+      // holt sie) und es sagen, statt „Vault indiziert“ zu melden (Doku-Vault, 2026-11-21: eine 76-KB-Notiz fehlte still).
       // Ersetzte `applyEmbeddingResolution` den Indexer im Lauf, trägt `this.liveIndexer` noch den Stand von vor dem Lauf: das nächste Live-Ereignis schriebe ihn über den Endstand
       // (gesperrt vom Schrumpf-Guard, der Index stünde auf „nicht gesund“). Neu säen aus dem Stand des Laufs, mit dem Modellnamen, den die Platte jetzt trägt (der Modell-Guard
       // vergleicht genau diesen) und den Stempeln des Laufs.
@@ -2288,13 +2313,12 @@ export default class VaultRagPlugin extends Plugin {
         gesaet.init(this.index, li.stampsSnapshot());
         this.liveIndexer = gesaet;
       }
-      const retry = report.failed.filter((p) => !p.startsWith(".") && this.app.vault.getAbstractFileByPath(p) !== null);
-      if (retry.length > 0) await this.pendingQueue.addMany(retry);
+      await this.queueFailedNotes(report.failed);
       this.lastReindex = report.cancelled ? "cancelled" : report.failed.length === 0 ? "ok" : report.added === 0 ? "failed" : "incomplete";
       notice.setMessage(report.cancelled
         ? t("main.indexingCancelled", report.added, total)
         : report.failed.length > 0
-          ? t("main.indexingCompleteWithFailures", report.added, report.failed.length)
+          ? t("main.indexingCompleteWithFailures", report.added, report.failed.length) + (report.kept.length > 0 ? t("main.indexingKeptSuffix", report.kept.length) : "")
           : t("main.indexingComplete", report.added));
     } catch (e) {
       this.lastReindex = "failed";
@@ -2309,6 +2333,20 @@ export default class VaultRagPlugin extends Plugin {
       releaseStatus?.();
       window.setTimeout(() => notice.hide(), 4000);
     }
+  }
+
+  /** Gescheiterte Notizen für den Nachzug vormerken. Der Lauf kann einen Pfad nennen, den er nicht als Auftrag hatte (neuer Name einer während eines Modellwechsels umbenannten
+   *  Notiz); vorgemerkt wird, was es als Datei gibt. */
+  private async queueFailedNotes(failed: readonly string[]): Promise<void> {
+    const retry = failed.filter((p) => !p.startsWith(".") && this.app.vault.getAbstractFileByPath(p) !== null);
+    if (retry.length > 0) await this.pendingQueue.addMany(retry);
+  }
+
+  /** Nach einem gehaltenen Voll-Reindex bleibt der Suchindex, wie er ist, und der Indexer wird wieder aus ihm gesät, mit den Stempeln von vor dem Lauf. Ohne Suchindex
+   *  (nie geladen) bleibt die Sperre des Kits; war der Indexer vor dem Lauf nicht bereit, ist er es wieder nicht. */
+  private reseedFromSearchIndex(vorher: { stamps: Map<string, [number, number]>; ready: boolean }): void {
+    if (this.index) this.liveIndexer.init(this.index, vorher.stamps);
+    if (!vorher.ready) this.liveIndexer.markUnready();   // `reindexAll` und `init` machen ihn bereit
   }
 
   /** Entfernt Zeilen, deren Notiz nicht mehr im Vault liegt (verschoben, umbenannt oder gelöscht, ohne dass ein Ereignis ankam). Nur am Desktop und nur für Zeilen, deren Datei hier seit
@@ -2364,10 +2402,11 @@ export default class VaultRagPlugin extends Plugin {
     if (this.reindexSlot.running()) { new Notice(t("main.healBlockedByReindex")); return; }
     const run = this.healSlot.begin();
     if (!run) { new Notice(t("main.healAlreadyRunning")); return; }
-    try { await this.runHeal(); } finally { run.finish(); }
+    this.healRun = run;
+    try { await this.runHeal(run); } finally { this.healRun = null; run.finish(); }
   }
 
-  private async runHeal(): Promise<void> {
+  private async runHeal(run: Run): Promise<void> {
     await this.sweepDeadRows();   // braucht keinen Embedder; wer hier fällig ist, wird mit dem Delta-Reindex abgeräumt
     if (this.pause.isPaused()) new Notice(t("main.embedderPaused"));
     if (!(await this.embedderReady())) {
@@ -2402,6 +2441,8 @@ export default class VaultRagPlugin extends Plugin {
     // statt der 1 echten Lücke (inkonsistent zur Index-Zustand-Zeile).
     const { embeddable, knownEmpty } = splitHealTargets(missing, this.emptyNotePaths);
     if (embeddable.length === 0) { new Notice(healResultMessage(0, knownEmpty.length, 0)); return; }
+    // Bis hier kennt der Indexer keinen Abbruch; ab `healMissing` (unten, ohne `await` dazwischen) trägt er ihn selbst.
+    if (run.signal.aborted) { new Notice(t("main.healCancelledBeforeStart")); return; }
     const notice = new Notice(t("main.healingProgress", 0, embeddable.length), 0);
     const releaseStatus = this.statusBar?.reveal();
     this.embeddingProgress.isEmbedding = true;
@@ -2427,7 +2468,9 @@ export default class VaultRagPlugin extends Plugin {
       this.indexHealthy = true;
       this.refresh();
       void this.snapshotIndex();
-      notice.setMessage(healResultMessage(report.added, knownEmpty.length + report.skippedEmpty.length, report.failed.length));
+      notice.setMessage(report.cancelled
+        ? t("main.healCancelled", report.added, embeddable.length)
+        : healResultMessage(report.added, knownEmpty.length + report.skippedEmpty.length, report.failed.length));
     } catch (e) {
       console.warn("vault-rag: healVault failed", e);
       notice.setMessage(this.persistBlockedMessage(e, t("main.healingFailed")));

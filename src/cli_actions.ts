@@ -231,8 +231,9 @@ function reindex(host: CliHost): CliAction {
     description: "Rebuild the whole index: every note is embedded again and the index files are overwritten. Answers as soon as the run has started; "
       + "the status command shows reindexing, reindex_done, reindex_total and last_reindex. Search answers from the old index until the run ends; "
       + "while the embedding model is unchanged, intermediate states are written to disk during the run. Refused while embedding is paused, "
-      + "while a full reindex runs and while missing notes are being added. If the endpoint stops answering during the run, the notes that failed are missing from the index "
-      + "and queued for a later try; status then shows last_reindex incomplete, or failed if no note could be embedded.",
+      + "while a full reindex runs and while missing notes are being added. If the endpoint stops answering during the run, the notes that failed keep their previous entry "
+      + "and are queued for a later try; where that entry cannot be kept (changed embedding model, index not readable) nothing is written and the previous index stays. "
+      + "Status then shows last_reindex incomplete, or failed if no note could be embedded.",
     writes: true,
     dryRun: true,
     confirm: "overwrite",
@@ -274,7 +275,7 @@ function reindexCancel(host: CliHost): CliAction {
     name: "reindex-cancel",
     description: "Stop a running full reindex. It takes effect at the next group boundary: a request already sent is waited for (it has no deadline of its own), "
       + "and while embedding is paused it takes effect only after resume. Afterwards the index holds the new rows computed so far and the old rows for the rest; "
-      + "if the index on disk was built with another embedding model, nothing is written, the old index stays and the new rows are lost. "
+      + "if the index on disk was built with another embedding model or cannot be read, nothing is written, the old index stays and the new rows are lost. "
       + "Adding missing notes is not stopped by this.",
     writes: true,
     dryRun: true,

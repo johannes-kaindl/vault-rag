@@ -506,18 +506,6 @@ describe("Nachzug und Voll-Reindex weisen einander ab", () => {
     expect(await lauf).toBe(true);
   });
 
-  it("der Befehl zum Abbrechen sagt beim Nachzug, dass er sich nicht abbrechen lässt", async () => {
-    const { plugin, p } = await mitLuecke();
-    const tor = embeddingTor();
-    const nachzug = p.healVault();
-    await bisAnfrage(tor.anfragen);
-    const vorher = meldungen().length;
-    (plugin as unknown as { commands: { id: string; callback(): void }[] }).commands.find((c) => c.id === "cancel-reindex")!.callback();
-    expect(meldungen().slice(vorher)).toEqual(["Adding missing notes cannot be cancelled; it ends on its own."]);
-    tor.auf();
-    await nachzug;
-  });
-
   it("ein Nachzug, der scheitert, gibt den Platz wieder frei", async () => {
     const { p } = await mitLuecke();
     (p as unknown as { runHeal(): Promise<void> }).runHeal = async () => { throw new Error("kaputt"); };
@@ -584,6 +572,76 @@ const bisRuhe = async (plugin: Loaded) => {
   for (let i = 0; i < 200; i++) { if ((await stateOfStatus(plugin))["reindexing"] === false) return; await settle(); }
   throw new Error("der Lauf endet nicht");
 };
+
+const abbrechenBefehl = (plugin: Loaded) => (plugin as unknown as { commands: { id: string; callback(): void }[] }).commands.find((c) => c.id === "cancel-reindex")!.callback();
+const alleMeldungen = () => (Notice as unknown as { instances: { message: string }[] }).instances.map((n) => n.message);
+
+/** Der Nachzug ist seit code-kit 0.104.0 abbrechbar (`healMissing` endet vor der nächsten Notiz): Befehl und Entladen müssen ihn erreichen. */
+describe("Abbruch erreicht den Nachzug", () => {
+  async function mitBackupUndVielen() {
+    const rig = await mitVielen(100);
+    rig.files.set(`bk/2026-01-01T00-00-00-000Z/${CONTAINER_FILE}`, container());
+    rig.p.listBackups = async () => [{ name: "2026-01-01T00-00-00-000Z" }];
+    rig.p.backupsRoot = () => "bk";
+    rig.p.indexHealthy = false;
+    return rig;
+  }
+
+  it.each([["Befehl", abbrechenBefehl], ["Entladen", (plugin: Loaded) => plugin.onunload()]] as const)("%s: der manuelle Nachzug endet vor der nächsten Notiz, behält das Ergänzte und meldet den Abbruch", async (_wie, abbrechen) => {
+    const { plugin, p, writes } = await mitVielen(100);
+    const tor = embeddingTor();
+    const nachzug = p.healVault();
+    await bisAnfrage(tor.anfragen);
+    const vorher = alleMeldungen().length;
+    abbrechen(plugin);
+    expect(alleMeldungen().slice(vorher)).toEqual([]);
+    tor.auf();
+    await nachzug;
+    expect(tor.anfragen).toHaveLength(1);
+    expect(plugin.api.status().noteCount).toBe(INDEXED.length + 1);
+    expect(indexSchreibt(writes()).length).toBeGreaterThan(0);
+    expect(alleMeldungen()).toContain("Completion stopped: 1 of 100 notes added, the rest is still missing.");
+  });
+
+  it("Abbruch, bevor der Nachzug zu rechnen beginnt: nichts gesendet, nichts geschrieben, mit Meldung", async () => {
+    const { plugin, p, writes } = await mitVielen(5);
+    let auf!: () => void;
+    const zu = new Promise<void>((r) => { auf = r; });
+    (plugin as unknown as { embedderReady(): Promise<boolean> }).embedderReady = async () => { await zu; return true; };
+    const tor = embeddingTor();
+    const nachzug = p.healVault();
+    await settle();
+    abbrechenBefehl(plugin);
+    tor.auf();
+    auf();
+    await nachzug;
+    expect(tor.anfragen).toHaveLength(0);
+    expect(indexSchreibt(writes())).toEqual([]);
+    expect(alleMeldungen()).toContain("Completion cancelled before it started.");
+  });
+
+  it.each([["Befehl", abbrechenBefehl], ["Entladen", (plugin: Loaded) => plugin.onunload()]] as const)("%s: ein abgebrochener Auto-Heal schreibt nichts, der Schreibschutz bleibt", async (_wie, abbrechen) => {
+    const { plugin, p, writes } = await mitBackupUndVielen();
+    const tor = embeddingTor();
+    const heilung = p.attemptAutoHeal();
+    await bisAnfrage(tor.anfragen);
+    abbrechen(plugin);
+    tor.auf();
+    await heilung;
+    expect(tor.anfragen).toHaveLength(1);
+    expect(indexSchreibt(writes())).toEqual([]);
+    expect(p.indexHealthy).toBe(false);
+    expect((plugin as unknown as { liveIndexer: { isReady(): boolean } }).liveIndexer.isReady()).toBe(false);
+    expect(alleMeldungen().at(-1)).toContain("Automatic recovery incomplete");
+  });
+
+  it("Kontrolle: ohne Abbruch zieht die Kaskade alle Notizen nach und schreibt", async () => {
+    const { p, writes } = await mitBackupUndVielen();
+    await p.attemptAutoHeal();
+    expect(p.indexHealthy).toBe(true);
+    expect(indexSchreibt(writes()).length).toBeGreaterThan(0);
+  });
+});
 
 describe("CLI: reindex", () => {
   it("die Beschreibung trägt Rückfrage, Schreibort und Lauf", async () => {

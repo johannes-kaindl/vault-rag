@@ -229,8 +229,8 @@ function reindex(host: CliHost): CliAction {
     description: "Rebuild the whole index: every note is embedded again and the index files are overwritten. Answers as soon as the run has started; "
       + "the status command shows reindexing, reindex_done, reindex_total and last_reindex. Search answers from the old index until the run ends; "
       + "while the embedding model is unchanged, intermediate states are written to disk during the run. Refused while embedding is paused, "
-      + "while a full reindex runs and while missing notes are being added. A note whose embedding fails is missing from the new index and queued for a later try: "
-      + "an endpoint that stops answering during the run leaves the index without those notes.",
+      + "while a full reindex runs and while missing notes are being added. If the endpoint stops answering during the run, the notes that failed are missing from the index "
+      + "and queued for a later try; status then shows last_reindex incomplete, or failed if no note could be embedded.",
     writes: true,
     dryRun: true,
     confirm: "overwrite",

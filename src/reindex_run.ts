@@ -6,8 +6,8 @@ export interface ReindexPlan {
   model: string;
 }
 
-/** `running`: ein Voll-Reindex ist unterwegs oder startet gerade. `unreachable`: kein Embedding-Endpunkt antwortet. `cancelled`: abgebrochen, bevor er begann. */
-export type ReindexNotStarted = "running" | "unreachable" | "cancelled";
+/** `running`: ein Voll-Reindex ist unterwegs oder startet gerade. `healing`: der Nachzug fehlender Notizen läuft. `unreachable`: kein Embedding-Endpunkt antwortet. `cancelled`: abgebrochen, bevor er begann. */
+export type ReindexNotStarted = "running" | "healing" | "unreachable" | "cancelled";
 
 /** `finished` löst sich am Ende des Laufs auf und wirft nie. */
 export type ReindexStart =
@@ -17,6 +17,7 @@ export type ReindexStart =
 /** Die Meldung der Oberfläche je Grund. */
 export const REINDEX_NOT_STARTED = {
   running: "main.reindexAlreadyRunning",
+  healing: "main.reindexBlockedByHeal",
   unreachable: "main.embeddingUnreachableIndexAborted",
   cancelled: "main.reindexCancelledBeforeStart",
 } as const satisfies Record<ReindexNotStarted, string>;

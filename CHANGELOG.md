@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **A full reindex and adding missing notes no longer run at the same time**: whichever is asked for second is refused with a notice.
 - **A second full reindex is refused while one is running** (the command and the settings button say so) instead of running alongside it and sharing its progress and cancel request.
 - **Cancel is no longer lost right at the start of a full reindex**: it also takes effect while the embedding endpoint is still being checked and while the run is getting under way.
 

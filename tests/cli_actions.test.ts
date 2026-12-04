@@ -91,10 +91,13 @@ async function settle(): Promise<void> {
 }
 
 let endpointUp = true;
+/** Läuft vor jeder Embedding-Antwort (ein Test hält damit einen Lauf an). */
+let vorEinbettung: ((body: string) => Promise<void>) | null = null;
 const net = vi.mocked(requestUrl);
 
 beforeEach(() => {
   endpointUp = true;
+  vorEinbettung = null;
   window.localStorage.clear();
   vi.stubGlobal("activeDocument", document);
   vi.stubGlobal("activeWindow", window);
@@ -105,6 +108,7 @@ beforeEach(() => {
     if (!endpointUp) throw new Error(`connect ECONNREFUSED ${req.url}`);
     if (req.url.endsWith("/v1/models")) return { status: 200, json: { data: [{ id: MODEL }] } };
     if (req.url.endsWith("/v1/embeddings")) {
+      await vorEinbettung?.(req.body ?? "");
       const input = (JSON.parse(req.body ?? "{}") as { input: string[] }).input;
       return { status: 200, json: { data: input.map((_t, index) => ({ index, embedding: [1, ...Array<number>(DIM - 1).fill(0)] })) } };
     }
@@ -397,5 +401,117 @@ describe("Neuaufbau am echten Plugin (Kern für den CLI-Anschluss)", () => {
     befehl(plugin, "cancel-reindex").callback();
     expect(await lauf).toBe(false);
     expect(meldungen().slice(vorher)).toEqual(["No vault indexing is running right now.", "Full reindex cancelled before it started."]);
+  });
+});
+
+/** Hält jede Embedding-Anfrage, die eine Notiz trägt, bis `auf()`; Ping und Modelliste antworten weiter. */
+function embeddingTor() {
+  let auf!: () => void;
+  const zu = new Promise<void>((r) => { auf = r; });
+  const anfragen: number[] = [];
+  vorEinbettung = async (body) => {
+    if (body.includes("Ein Inhalt")) { anfragen.push(1); await zu; }
+  };
+  return { auf, anfragen };
+}
+
+interface Laeufe {
+  reindexVault(): Promise<boolean>;
+  healVault(): Promise<void>;
+  startReindex(): Promise<{ started: boolean; reason?: string; finished?: Promise<void> }>;
+  attemptAutoHeal(): Promise<void>;
+  listBackups(): Promise<{ name: string }[]>;
+  backupsRoot(): string;
+  indexHealthy: boolean;
+  autoHealAttempted: boolean;
+}
+
+async function mitLuecke(): Promise<Rig & { p: Laeufe }> {
+  const rig = await load();
+  for (const p of [...INDEXED, UNINDEXED]) rig.files.set(p, `# ${p}\nEin Inhalt, lang genug für genau einen Chunk in der Notiz.`);
+  const app = (rig.plugin as unknown as { app: ReturnType<typeof makeFakeApp> }).app;
+  app.vault.getMarkdownFiles.mockReturnValue([...INDEXED, UNINDEXED].map((n) => app.vault.getAbstractFileByPath(n)));
+  return { ...rig, p: rig.plugin as unknown as Laeufe };
+}
+
+const bisAnfrage = async (anfragen: number[]) => { for (let i = 0; i < 50 && anfragen.length === 0; i++) await settle(); expect(anfragen.length).toBeGreaterThan(0); };
+
+describe("Nachzug und Voll-Reindex weisen einander ab", () => {
+  const meldungen = () => (Notice as unknown as { instances: { message: string }[] }).instances.map((n) => n.message);
+
+  it("während des Nachzugs: kein Voll-Reindex und kein zweiter Nachzug; danach geht beides wieder", async () => {
+    const { p, writes } = await mitLuecke();
+    const tor = embeddingTor();
+    const nachzug = p.healVault();
+    await bisAnfrage(tor.anfragen);
+    const vorher = meldungen().length;
+    expect(await p.startReindex()).toEqual({ started: false, reason: "healing" });
+    expect(await p.reindexVault()).toBe(false);
+    await p.healVault();
+    expect(meldungen().slice(vorher)).toEqual([
+      "Missing notes are being added to the index right now. Start the full reindex when that is done.",
+      "Missing notes are already being added to the index.",
+    ]);
+    expect(tor.anfragen).toHaveLength(1);
+    tor.auf();
+    await nachzug;
+    expect(writes()).toContain(`writeBinary _vaultrag/${CONTAINER_FILE}`);
+    expect(await p.reindexVault()).toBe(true);
+  });
+
+  it("während des Voll-Reindex: kein Nachzug, mit Meldung", async () => {
+    const { p } = await mitLuecke();
+    const tor = embeddingTor();
+    const lauf = p.reindexVault();
+    await bisAnfrage(tor.anfragen);
+    const vorher = meldungen().length;
+    await p.healVault();
+    expect(meldungen().slice(vorher)).toEqual(["A full reindex is running; it covers the missing notes."]);
+    expect(tor.anfragen).toHaveLength(1);
+    tor.auf();
+    expect(await lauf).toBe(true);
+  });
+
+  it("ein Nachzug, der scheitert, gibt den Platz wieder frei", async () => {
+    const { p } = await mitLuecke();
+    (p as unknown as { runHeal(): Promise<void> }).runHeal = async () => { throw new Error("kaputt"); };
+    await expect(p.healVault()).rejects.toThrow("kaputt");
+    expect(await p.reindexVault()).toBe(true);
+  });
+
+  /** Die Auto-Heal-Kaskade am echten Plugin: defekter Stand (von Hand gesetzt), ein CRC-gültiges Backup, eine fehlende Notiz. */
+  async function mitBackup() {
+    const rig = await mitLuecke();
+    rig.files.set(`bk/2026-01-01T00-00-00-000Z/${CONTAINER_FILE}`, container());
+    rig.p.listBackups = async () => [{ name: "2026-01-01T00-00-00-000Z" }];
+    rig.p.backupsRoot = () => "bk";
+    return rig;
+  }
+
+  it("die Auto-Heal-Kaskade weicht einem laufenden Voll-Reindex und gibt ihren Versuch frei", async () => {
+    const { p, writes } = await mitBackup();
+    const tor = embeddingTor();
+    const lauf = p.reindexVault();
+    await bisAnfrage(tor.anfragen);
+    p.indexHealthy = false;
+    await p.attemptAutoHeal();
+    expect(tor.anfragen).toHaveLength(1);
+    expect(writes().filter((w) => w.includes(CONTAINER_FILE))).toEqual([]);
+    expect(p.autoHealAttempted).toBe(false);
+    tor.auf();
+    expect(await lauf).toBe(true);
+  });
+
+  it("während die Kaskade nachzieht, wird der Voll-Reindex abgewiesen; danach nicht mehr", async () => {
+    const { p } = await mitBackup();
+    const tor = embeddingTor();
+    p.indexHealthy = false;
+    const heilung = p.attemptAutoHeal();
+    await bisAnfrage(tor.anfragen);
+    expect(await p.startReindex()).toEqual({ started: false, reason: "healing" });
+    tor.auf();
+    await heilung;
+    expect(p.indexHealthy).toBe(true);
+    expect(await p.reindexVault()).toBe(true);
   });
 });

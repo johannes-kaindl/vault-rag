@@ -180,6 +180,8 @@ export default class VaultRagPlugin extends Plugin {
   private readonly reindexSlot = createRunSlot();
   /** Der startende oder laufende Voll-Reindex. Sein Signal trägt einen Abbruchwunsch auch dort, wo der Indexer ihn nicht kennt: vor dem Start und während seines Anlaufs. */
   private reindexRun: Run | null = null;
+  /** Der Platz für höchstens einen Nachzug fehlender Notizen (`healVault`, Auto-Heal). Nachzug und Voll-Reindex weisen einander ab: beide rechnen auf demselben Indexer. */
+  private readonly healSlot = createRunSlot();
   /** Embedding-Fehler im Drain seit dem Laden (gezählt je Versuch) und die Notizen, die schon gemeldet wurden. */
   drainEmbedFailures = 0;
   private drainFailedReported = new Set<string>();
@@ -1598,28 +1600,32 @@ export default class VaultRagPlugin extends Plugin {
     try {
       await this.runIndexOp(async () => {
         // Re-Check (2/2): zwischen Kaskadenstart und dem Zug an der runIndexOp-Kette kann der
-        // gute Index zurück sein — dann nichts anfassen (auch kein markUnready).
-        if (this.indexHealthy) { aborted = true; return; }
-        li.init(base, candidateStamps);   // die Stempel des Backups gehen mit (siehe resolveAndReconnectEmbedder)
-        this.stampGap.load(base.paths, candidateStamps);
-        if (plan.kind === "restore-and-reindex") {
-          const { missing } = diffIndexVsVault([...base.paths], this.vaultMarkdownPaths());
-          const report = await this.underEmbedOp("auto-heal", () => this.whileRunning(li, () => li.healMissing(missing, (p) => this.app.vault.adapter.read(p),
-            undefined, (p) => this.stampOf(p))));
-          if (!canPersistHealedIndex(report.failed.length)) {
-            li.markUnready(); // halb geheilten Index NICHT verteilen
-            return;
+        // gute Index zurück sein — dann nichts anfassen (auch kein markUnready). Ebenso, wenn
+        // inzwischen ein Voll-Reindex oder ein Nachzug auf demselben Indexer rechnet.
+        const heal = this.indexHealthy || this.reindexSlot.running() ? null : this.healSlot.begin();
+        if (!heal) { aborted = true; return; }
+        try {
+          li.init(base, candidateStamps);   // die Stempel des Backups gehen mit (siehe resolveAndReconnectEmbedder)
+          this.stampGap.load(base.paths, candidateStamps);
+          if (plan.kind === "restore-and-reindex") {
+            const { missing } = diffIndexVsVault([...base.paths], this.vaultMarkdownPaths());
+            const report = await this.underEmbedOp("auto-heal", () => this.whileRunning(li, () => li.healMissing(missing, (p) => this.app.vault.adapter.read(p),
+              undefined, (p) => this.stampOf(p))));
+            if (!canPersistHealedIndex(report.failed.length)) {
+              li.markUnready(); // halb geheilten Index NICHT verteilen
+              return;
+            }
+            added = report.added;
           }
-          added = report.added;
-        }
-        // Auch ohne Reindex persistieren: die Basis ist CRC-bewiesen und vollständig in sich,
-        // sie kann nur ÄLTER sein. Sie im Speicher zu lassen hieße, den defekten Container auf
-        // der Platte zu behalten — beim nächsten Start wäre der Nutzer wieder bei „kein Index".
-        // Der Stempel ist das Modell des Backups: von dort stammt JEDER Vektor, den wir schreiben.
-        // Mit dem aktiven Modell gestempelt, ließe der Guard beim nächsten Live-Persist zwei
-        // Modelle im selben Index zusammenlaufen (Fall: Backup ohne Modell im Manifest).
-        await li.persist("heal", plan.kind === "restore-only" ? base.manifest.embedding_model : undefined);
-        healed = true;
+          // Auch ohne Reindex persistieren: die Basis ist CRC-bewiesen und vollständig in sich,
+          // sie kann nur ÄLTER sein. Sie im Speicher zu lassen hieße, den defekten Container auf
+          // der Platte zu behalten — beim nächsten Start wäre der Nutzer wieder bei „kein Index".
+          // Der Stempel ist das Modell des Backups: von dort stammt JEDER Vektor, den wir schreiben.
+          // Mit dem aktiven Modell gestempelt, ließe der Guard beim nächsten Live-Persist zwei
+          // Modelle im selben Index zusammenlaufen (Fall: Backup ohne Modell im Manifest).
+          await li.persist("heal", plan.kind === "restore-only" ? base.manifest.embedding_model : undefined);
+          healed = true;
+        } finally { heal.finish(); }
       });
     } catch (e) {
       // persist/read können werfen (Disk, mkdir, writeBinary). Unbehandelt bliebe der Nutzer
@@ -2173,6 +2179,7 @@ export default class VaultRagPlugin extends Plugin {
   /** Startet einen Voll-Reindex und kehrt zurück, sobald er läuft, ohne auf sein Ende zu warten. Während ein Lauf unterwegs ist, wird ein zweiter abgewiesen: der
    *  Platz wird vor dem ersten `await` belegt. Zur Abweisung zeigt es keine Meldung, die baut der Aufrufer. `finished` wirft nie. */
   async startReindex(): Promise<ReindexStart> {
+    if (this.healSlot.running()) return { started: false, reason: "healing" };
     const run = this.reindexSlot.begin();
     if (!run) return { started: false, reason: "running" };
     this.reindexRun = run;
@@ -2340,7 +2347,15 @@ export default class VaultRagPlugin extends Plugin {
   }
 
   /** Delta-Reindex: nur im Vault vorhandene, aber nicht indizierte Notizen nachziehen. */
+  /** Zieht die fehlenden Notizen nach. Während eines Voll-Reindex oder eines anderen Nachzugs meldet er das und tut nichts. */
   async healVault(): Promise<void> {
+    if (this.reindexSlot.running()) { new Notice(t("main.healBlockedByReindex")); return; }
+    const run = this.healSlot.begin();
+    if (!run) { new Notice(t("main.healAlreadyRunning")); return; }
+    try { await this.runHeal(); } finally { run.finish(); }
+  }
+
+  private async runHeal(): Promise<void> {
     await this.sweepDeadRows();   // braucht keinen Embedder; wer hier fällig ist, wird mit dem Delta-Reindex abgeräumt
     if (this.pause.isPaused()) new Notice(t("main.embedderPaused"));
     if (!(await this.embedderReady())) {

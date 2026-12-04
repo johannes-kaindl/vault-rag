@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- **Commands for the Obsidian CLI** (Obsidian 1.12.2 or newer): `vault-retrieval:status`, `vault-retrieval:related` (related notes from the local index), `vault-retrieval:search` (semantic search through your embedding endpoint), `vault-retrieval:pause`, `vault-retrieval:resume`, `vault-retrieval:reindex` (needs `overwrite`; starts a full reindex and answers at once, `status` shows its progress and how the last one ended) and `vault-retrieval:reindex-cancel`. Each takes `format=json`; the commands that change something take `dry-run`. No answer carries an endpoint address, a token or note text. The command contract is still being formed (`contract: 0`).
+- **Commands for the Obsidian CLI** (Obsidian 1.12.2 or newer): `vault-retrieval:status`, `vault-retrieval:related` (related notes from the local index), `vault-retrieval:search` (semantic search through your embedding endpoint), `vault-retrieval:pause`, `vault-retrieval:resume`, `vault-retrieval:reindex` (needs `overwrite`; starts a full reindex and answers at once, `status` shows its progress and how the last one ended) and `vault-retrieval:reindex-cancel`. Each takes `format=json`; the commands that change something take `dry-run`. No answer carries an endpoint address, a token or note text. The answers follow version 1 of the command contract (`contract: 1`); `resume` also names the index folder in `data.writes_to`, because the embeddings it releases write there (code-kit 0.102.0, obsidian-kit 0.120.0).
 
 ## [0.55.0] — 2026-12-02
 

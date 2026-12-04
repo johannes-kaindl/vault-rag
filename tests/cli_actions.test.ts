@@ -123,7 +123,7 @@ afterEach(() => {
 });
 
 interface Envelope {
-  ok: boolean; command: string; effect?: string; paths?: string[]; state_only?: boolean; dry_run?: boolean;
+  contract: number; ok: boolean; command: string; effect?: string; paths?: string[]; state_only?: boolean; dry_run?: boolean;
   planned?: { effect: string; paths: string[] }; data?: Record<string, unknown>; error?: { code: string; message: string; hint?: string };
 }
 
@@ -351,7 +351,7 @@ describe("CLI: pause und resume", () => {
   it("resume hebt die Pause auf und nennt die wartenden Notizen", async () => {
     window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1");
     const { plugin } = await load({ pending: [UNINDEXED] });
-    expect(await text(plugin, "resume")).toBe("Resumed embedding on this machine (all vaults). 1 queued note will now be embedded.");
+    expect((await text(plugin, "resume")).split("\n")[0]).toBe("Resumed embedding on this machine (all vaults). 1 queued note will now be embedded.");
     expect(plugin.embeddingPaused()).toBe(false);
   });
 
@@ -362,6 +362,30 @@ describe("CLI: pause und resume", () => {
     await settle();
     expect(writes()).toEqual([`removeItem ${EMBEDDING_PAUSE_KEY}`]);
     expect(await json(plugin, "resume")).toMatchObject({ effect: "unchanged", data: { paused: false, was_paused: false } });
+  });
+
+  it("resume nennt den Index-Ordner, in dem die freigegebene Arbeit schreibt: im Lauf, im Probelauf und als Textzeile", async () => {
+    window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1");
+    const { plugin } = await load();
+    const dry = await json(plugin, "resume", { "dry-run": "true" });
+    expect(dry.data?.["writes_to"]).toEqual({ place: "_vaultrag", description: expect.stringContaining("index folder") });
+    expect(await text(plugin, "resume", { "dry-run": "true" })).toContain("Work this releases goes on in the background and writes in the vault under _vaultrag: ");
+    const run = await json(plugin, "resume");
+    expect(run).toMatchObject({ contract: 1, effect: "changed", paths: [], state_only: true, data: { writes_to: { place: "_vaultrag" } } });
+  });
+
+  it("resume: der genannte Ort folgt dem eingestellten Index-Ordner", async () => {
+    window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1");
+    const { plugin } = await load();
+    (plugin as unknown as { settings: { indexDir: string } }).settings.indexDir = "ablage/index";
+    expect((await json(plugin, "resume")).data?.["writes_to"]).toMatchObject({ place: "ablage/index" });
+  });
+
+  it("ohne Freigabe wird kein Ort genannt: resume ohne Pause, und pause selbst", async () => {
+    const { plugin } = await load();
+    expect((await json(plugin, "resume")).data).not.toHaveProperty("writes_to");
+    expect((await json(plugin, "pause", { "dry-run": "true" })).data).not.toHaveProperty("writes_to");
+    expect((await json(plugin, "pause")).data).not.toHaveProperty("writes_to");
   });
 
   it("ein gesperrter Speicher ist failed und hat nichts geändert", async () => {

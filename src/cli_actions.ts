@@ -157,6 +157,8 @@ function pauseSwitch(host: CliHost, paused: boolean): CliAction {
     writes: true,
     dryRun: true,
     stateOnly: true,
+    // Das Fortsetzen schreibt im Aufruf nur die Marke, gibt aber Arbeit frei, die im Index-Ordner schreibt: die Kit-Hilfe nennt den Ort in der Antwort.
+    ...(paused ? {} : { writesTo: { description: "The index folder of the plugin settings: queued notes are embedded and a full reindex that was waiting goes on.", state: "index_folder" } }),
     preview: () => answer(host.pause.plan(paused).changes, true),
     run: () => {
       const plan = host.pause.plan(paused);

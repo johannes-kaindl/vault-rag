@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.119.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.120.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -36,7 +36,24 @@
  *  - **What trails behind a run counts as the run.** A plugin that reacts to its own writes (an automatic that renames, relinks or reindexes
  *    seconds later) keeps that reaction inside the scope the call named: "writes nothing outside the scope" holds for what follows the answer
  *    as well. This module cannot see it; the plugin's own test does (found at filename-sanitizer: after a `folder=` run its automatic renamed
- *    the folder itself). What Obsidian does as a consequence (it rewrites links after a rename) is said in the action's description.
+ *    the folder itself). What Obsidian does as a consequence (it rewrites links after a rename) is said in the action's description and
+ *    counted in `data.linked_from` (the contract fixes the name). Not meant: what the plugin's automatic would do anyway on a change by
+ *    anyone (a note Obsidian rewrote while it updated links reaches it as a modification like any other), and standing background work an
+ *    action only releases (`stateOnly` with `writesTo`).
+ *
+ *  - **An answer is held against the vault where it names something.** After a real run every path under `created` and `changed` has to be
+ *    in the vault and every path under `deleted` gone; else the answer is `failed`. So an action that deletes while it says `changed` is
+ *    caught at the path it names. And an action names only what something named: for one without `writesTo`, called without a value
+ *    parameter of its own, every path lies in the scope (a file scope also holds the file under a new name in its folder). A value names
+ *    no file to delete: a deleted path lies in the scope whatever the call carried. A path that nothing named is `failed`, in the dry run as well. What an action does without naming it, no check here sees:
+ *    that is what the run against a throwaway vault is for.
+ *
+ *  - **The root folder is the whole vault.** `folder=/` on an action that does not offer `all` is `usage`.
+ *
+ *  - **An action that releases background work names where it writes.** For `stateOnly` with `writesTo` this module puts the place into the
+ *    answer (`data.writes_to` with `place` and `description`, one line in the text form), so that a caller knows without the status command.
+ *
+ *  - **The status command lists what is registered.** An action whose name the app refused is a defect and is not listed.
  *
  *  Measured at the real CLI (Obsidian 1.16.0, a second instance, line cli-shell on 2026-12-04) and built in accordingly:
  *  - Parameters arrive as text, a switch without a value as `"true"`; the CLI adds no key of its own ({@link CLI_HOST_KEYS} stays empty).
@@ -44,15 +61,18 @@
  *  - A parameter declared to the CLI as required is refused by the CLI itself when it is missing, in two lines outside the contract and
  *    also under `format=json`. So nothing is declared as required (`flagsFor`): the description says "(required)", this module checks, and
  *    the answer is the envelope.
- *  - The CLI waits for an asynchronous handler (measured up to 60 s, nothing beyond) and runs two calls side by side.
+ *  - The CLI waits for an asynchronous handler and runs two calls side by side. Measured up to 300 s with no limit of its own (line cli-shell-2,
+ *    the window of the instance visible and in front); a hidden window and anything beyond 300 s are not measured.
  *  - What a handler throws arrives as one line `Error: <text>`, and a returned text that starts so is not told apart from it. No handler of
  *    this module throws, and a success in text form never starts with `Error:` (the contract's `cliText`). The exit code of the CLI for an
  *    error is not measured: nothing here relies on it.
  *  - A second registration of a name throws in the plugin; `registerCliActions` catches it and reports it as a defect.
  *
  *  New in the kit (2026-12-04, line cli-vertrag). No plugin carried a CLI binding before; the shape comes from the approved design and is formed
- *  at filename-sanitizer, epub-exporter and vault-retrieval. Tested against the mock only so far (`tests/cli-actions.test.ts`); the proof at the
- *  real CLI is the test bench `obsidian-shell plugin-check`. */
+ *  at filename-sanitizer, epub-exporter and vault-retrieval. Proven at the real CLI on 2026-12-04 (Obsidian 1.16.0, a second instance, a
+ *  throwaway vault per run): the three plugins, and the guards `confirm: "delete"` and `review: true` at the guest plugin `pilot/cli-proof`.
+ *  The test bench `obsidian-shell plugin-check` proves a plugin's status command and help; that a writing action does what its answer says
+ *  is proven only by a run that compares the vault before and after each call (the plan next to the guest plugin shows the form). */
 
 import { TFile, TFolder, normalizePath, type App, type Plugin } from "obsidian";
 import {
@@ -232,11 +252,85 @@ function describeDefects(id: unknown, actions: readonly CliAction[], hasState: b
 
 /** A real run of an action that may not run: only its preview is called. Nothing to do is an ordinary `unchanged`; anything else leaves as
  *  `needs-review` (a promised review) or `refused` (the confirm switch is missing), with the preview next to it. */
-async function guarded(command: string, action: CliWriteAction, call: CliCall): Promise<CliOutcome> {
-  const preview = await action.preview(call);
+async function guarded(command: string, action: CliWriteAction, call: CliCall, named: (outcome: CliOutcome) => CliOutcome): Promise<CliOutcome> {
+  const preview = named(await action.preview(call));
   if (preview.effect === "unchanged" && (preview.needsReview ?? []).length === 0) return preview;
   const { error, extra } = cliGuardError(command, action, preview);
   throw new CliActionError(error.code, error.message, error.hint, extra);
+}
+
+/** `folder=/` is the whole vault: an action that does not offer `all` does not take it through the folder either. */
+function refuseWholeVault(action: CliActionSpec, target: CliTarget | null): void {
+  if (target?.kind === "folder" && target.folder.isRoot() && !(action.scope ?? []).includes("all")) {
+    throw new CliActionError("usage", "the root folder is the whole vault, and this action does not take the whole vault", `Name a folder below the root with ${CLI_PARAM.folder}=.`);
+  }
+}
+
+/** A path in the answer that nothing named: not what the scope holds, although neither the description (`writesTo`) nor a value parameter of
+ *  the call could have named another place. A file scope also holds the file under a new name in its folder (a rename in place). A deleted
+ *  path has to lie in the scope whatever the call carried. `null` when every path is accounted for. */
+function unnamedPath(action: CliWriteAction, target: CliTarget | null, values: Readonly<Record<string, string>>, outcome: CliOutcome): string | null {
+  if (target === null || action.writesTo !== undefined) return null;
+  const deleted = outcome.effect === "deleted";
+  if (!deleted && Object.keys(values).length > 0) return null;
+  const folderOf = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf("/")));
+  for (const raw of outcome.paths ?? []) {
+    const path = normalizePath(raw);
+    if (cliInScope(target, path)) continue;
+    if (!deleted && target.kind === "file" && folderOf(path) === folderOf(target.file.path)) continue;
+    return raw;
+  }
+  return null;
+}
+
+/** After a real run: what the answer names is held against the vault. Under `created` and `changed` every path is there, under `deleted`
+ *  none is. The adapter is asked first, because it sees what was written past Obsidian's file list (`adapter.writeBinary`) before the list
+ *  does; a path the adapter does not report but Obsidian's list knows counts as there. A net, not the proof: where the adapter cannot say
+ *  (no `exists`, a throw) and the list knows nothing, the path is passed over. */
+async function heldAgainstVault(app: App, command: string, outcome: CliOutcome): Promise<void> {
+  const gone = outcome.effect === "deleted";
+  if (!gone && outcome.effect !== "created" && outcome.effect !== "changed") return;
+  const adapter = app.vault.adapter as unknown as { exists?: (path: string) => Promise<unknown> } | undefined;
+  for (const raw of outcome.paths ?? []) {
+    const path = normalizePath(raw);
+    let onDisk: unknown;
+    let listed = false;
+    try {
+      onDisk = typeof adapter?.exists === "function" ? await adapter.exists(path) : undefined;
+    } catch {
+      onDisk = undefined;
+    }
+    try {
+      listed = app.vault.getAbstractFileByPath(path) !== null;
+    } catch {
+      listed = false;
+    }
+    if (gone && (onDisk === true || (typeof onDisk !== "boolean" && listed))) {
+      throw new CliActionError("failed", `"${command}" says it deleted ${raw}, which is still in the vault`);
+    }
+    if (!gone && onDisk === false && !listed) {
+      throw new CliActionError("failed", `"${command}" says ${outcome.effect} and names ${raw}, which is not in the vault after the run`, "An action that deletes answers deleted and carries the delete guard.");
+    }
+  }
+}
+
+/** An action on plugin state that releases background work which writes in the vault (`stateOnly` with `writesTo`): the answer names the
+ *  place too, in `data.writes_to` and as one line of the text form. Nothing released (`unchanged`), nothing named. */
+function withReleasedPlace(action: CliWriteAction, state: CliActionsOptions["state"], outcome: CliOutcome): CliOutcome {
+  if (action.stateOnly !== true || action.writesTo === undefined || outcome.effect === "unchanged") return outcome;
+  let shown: unknown;
+  try {
+    shown = state?.()[action.writesTo.state];
+  } catch {
+    shown = undefined;
+  }
+  const place = typeof shown === "string" ? shown : shown === undefined || shown === null ? "" : JSON.stringify(shown);
+  const description = action.writesTo.description;
+  return {
+    ...outcome,
+    details: [...(outcome.details ?? []), `Work this releases goes on in the background and writes in the vault${place === "" ? "" : ` under ${place}`}: ${description}`],
+    data: { ...(outcome.data ?? {}), writes_to: { place, description } },
+  };
 }
 
 /**
@@ -250,6 +344,8 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
   if (typeof register !== "function") return { available: false, commands: [], defects };
   const commands: string[] = [];
   const refused = [...defects];
+  /** Actions whose name the app refused: a defect, and not listed by the status command. */
+  const unbound = new Set<string>();
 
   type Produce = (check: CliParamsOk, command: string, previewOnly: () => void) => CliOutcome | Promise<CliOutcome>;
   const bind = (spec: CliActionSpec, produce: Produce): void => {
@@ -279,6 +375,7 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
       commands.push(command);
     } catch (e) {
       defects.push(`${command}: the app refused the registration: ${cliErrorOf(e).message}`);
+      unbound.add(spec.name);
     }
   };
 
@@ -286,7 +383,7 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
     if (refused.length > 0) {
       throw new CliActionError("failed", `the actions of this plugin contradict the contract and were not registered: ${refused.join("; ")}`);
     }
-    const outcome = cliStatusOutcome(id, plugin.manifest.version, actions, options.state?.());
+    const outcome = cliStatusOutcome(id, plugin.manifest.version, actions.filter((a) => !unbound.has(a.name)), options.state?.());
     // An envelope that is no success already says why (a secret in the state); the status rules are asked only of a success.
     const env = cliOkEnvelope(command, outcome);
     const wrong = env.ok ? validateCliStatus(env) : [];
@@ -295,14 +392,26 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
   });
   if (refused.length === 0) {
     for (const action of actions) {
-      bind(action, (check, command, previewOnly) => {
+      bind(action, async (check, command, previewOnly) => {
         const target = resolveCliTarget(plugin.app, check.scope, action.writes);
+        refuseWholeVault(action, target);
         const call: CliCall = { app: plugin.app, command, target, values: check.values, flags: check.flags, format: check.format };
         if (!action.writes) return action.run(call);
-        if (check.dryRun) return action.preview(call);
-        if (cliGuard(action, check.confirmed) === null) return action.run(call);
+        const named = (outcome: CliOutcome): CliOutcome => {
+          const stray = unnamedPath(action, target, check.values, outcome);
+          if (stray !== null) {
+            throw new CliActionError("failed", `"${command}" names ${stray}, which nothing in the call or in the description of the action named`, "An action writes what its scope holds, or says where else with writesTo.");
+          }
+          return withReleasedPlace(action, options.state, outcome);
+        };
+        if (check.dryRun) return named(await action.preview(call));
+        if (cliGuard(action, check.confirmed) === null) {
+          const outcome = await action.run(call);
+          await heldAgainstVault(plugin.app, command, outcome);
+          return named(outcome);
+        }
         previewOnly();
-        return guarded(command, action, call);
+        return guarded(command, action, call, named);
       });
     }
   }

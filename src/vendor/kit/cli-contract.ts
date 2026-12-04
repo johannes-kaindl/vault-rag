@@ -1,4 +1,4 @@
-// vendored from code-kit@0.101.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.102.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in
@@ -8,22 +8,45 @@
 // the vectors `validateCliEnvelope` and `validateCliStatus` in `src/conformance/` (fixture rule, AGENTS.md).
 //
 // New in code-kit (2026-12-04, line cli-vertrag, stage 2 of obsidian-shell). No plugin carried this before: the shape comes from
-// the approved design and is formed at three plugins (filename-sanitizer, epub-exporter, vault-retrieval). While it is being
-// formed an envelope says `contract: 0`; the frozen form says `1`. After the freeze new optional fields and new error codes are
-// backward compatible, anything else needs a new contract number.
+// the approved design and was formed at three plugins (filename-sanitizer, epub-exporter, vault-retrieval) and at a fixture for
+// the two guards they do not carry. Frozen as contract 1 on 2026-12-04; the draft said `contract: 0` and is no valid answer.
+// How it grows: a new optional field needs no new number (a checker passes over fields it does not know). The lists of effects
+// and error codes are closed, so that a typo is a finding; they grow only together with the number, as do the reserved
+// parameter names and the guards. A plugin answers with the number of the module it carries. A checker judges every answer
+// whose number is not above its own by its own rules, and says of a higher number only that it is too old (a test bench
+// reports that as not measured, never as passed or failed).
+//
+// What a READER of an answer may rely on. Contract 1 freezes the core: `contract`, `ok`, `command`, `effect`, `paths`, `data`
+// and `error` with `code`, `message` and `hint`, and what they mean. A higher number means growth of the closed lists and
+// nothing else. So at any number a reader relies on `ok`, `command`, `paths` and `error.message`; an error code it does not
+// know it treats like `failed`, an effect it does not know as "effect unknown, see `paths`". A break of the core is not part
+// of this count: it would be a new contract with a design of its own.
+//
+//   number | what came with it
+//   1      | the frozen form (2026-12-04). Effects: none, created, changed, deleted, unchanged, unknown, started. Error codes:
+//          | usage, not-found, refused, needs-review, failed. Reserved parameters: format, path, file, folder, all, dry-run;
+//          | vault belongs before the command. Guards: review, confirm delete, confirm overwrite. Runs with state and cancel.
 //
 // The rules a reader should know before the code:
 //  - `ok: true` means the action ran. It does not mean anything changed; `effect` says what happened in the vault, honestly.
 //  - `paths` lists the vault files the action itself created, changed or deleted before it answered: all of them and only
 //    those (empty for `none`, `unchanged` and `started`). A log the plugin keeps as a vault file is one of them. What follows
-//    from the action without being its own write is not: when Obsidian rewrites the links to a renamed file in other notes
-//    (the user's setting), the description of the action says that this happens, and the answer says how many notes link to
-//    what was renamed (`data.linked_from`); when an action only releases work the plugin does in the background on its own
-//    data (indexing goes on after a pause is lifted), the description says so and the answer names what is waiting.
+//    from the action without being its own write is not, and is named another way:
+//    - Renaming or moving through Obsidian makes Obsidian rewrite links in other notes (the user's setting). The description
+//      says that this happens, and the answer says how far it reaches under the fixed name `data.linked_from`: the number of
+//      notes that link to what was (in a dry run: would be) renamed or moved; the text form says it in one sentence. It is a
+//      lower bound: where the new name meets a file of the same name, Obsidian also lengthens the links to that file.
+//    - An action that releases work the plugin does in the background (indexing goes on once a pause is lifted) says so in
+//      its description and names in the answer what is waiting. If that work writes in the vault, the action names the
+//      place with `writesTo`, and the answer itself names it too, so that a caller knows without asking the status command
+//      where writing goes on after the call: under the fixed name `data.writes_to` (`place`, the value the status command
+//      shows under the key, and `description`), and as one sentence in the text form. The Obsidian helper sets both.
 //  - A dry run writes nothing, so its `effect` is `none`; what the real run would do stands in `planned`.
 //  - An action that only writes the plugin's own state (a setting, a value kept per device, a log outside the vault) touches
-//    no vault file: it needs no scope, keeps its dry run, and answers with `state_only: true` and no paths. A log that is a
-//    vault file is a vault write: its path stands in `paths`, and the action names the place (`writesTo`).
+//    no vault file in the call: it needs no scope, keeps its dry run, and answers with `state_only: true` and no paths. A
+//    log that is a vault file is a vault write: its path stands in `paths`, and the action names the place (`writesTo`).
+//    `state_only` speaks of the call, not of what the plugin does afterwards: an action that releases background work which
+//    writes in the vault carries `writesTo` next to `stateOnly`, and the status command shows both.
 //  - **Where the app promises a review before it writes, the CLI does not write** (`review: true` in the description): the
 //    action is offered as its preview, and a real run answers `needs-review`. Where the promise holds case by case, the
 //    action writes exactly the cases the app writes without asking and names the others in `needs_review`; if every case
@@ -33,25 +56,35 @@
 //  - **Where the app asks a plain safety question, the call has to name the destructive part** (`confirm: "delete"` or
 //    `"overwrite"` in the description, the switch of that name on the call). Without the switch the answer is `refused`
 //    with the preview. There is no general `yes`, and the dry run stays. An action that deletes in the vault (the trash
-//    included) carries `confirm: "delete"` even where the app does not ask: at the CLI nobody sees what goes. An answer with
-//    `effect: "deleted"` from a vault action that carries neither it nor `review` leaves as `failed`. `confirm` belongs to
-//    the action, not to a value of a parameter: a destructive variant (move instead of copy) is an action of its own.
+//    included) carries `confirm: "delete"` even where the app does not ask: at the CLI nobody sees what goes. What holds
+//    that here: an answer with `effect: "deleted"` from a vault action that carries neither it nor `review` leaves as
+//    `failed`, and an action that deletes among other things answers `deleted`, not `changed`. That an action which deletes
+//    says so is beyond this module: the Obsidian helper checks the paths an answer names against the vault, and what an
+//    action does not name only a run against a throwaway vault shows. `confirm` belongs to the action, not to a value of a
+//    parameter: a destructive variant (move instead of copy) is an action of its own.
 //  - **An action that outlasts a call is offered as a run** (`runs` in the description): the call starts it and answers at
 //    once with `effect: "started"` and no paths, the status command shows under the named key whether a run is under way
 //    (true or false; next to it, as short values, how far it is and how the last one ended), and an action of its own
-//    cancels it. A second start while one runs is `refused`. The dry run says what the run would do and plans `started`.
+//    cancels it: a run without one is not offered. A second start while one runs is `refused`. The dry run says what the
+//    run would do and plans `started`.
 //  - An action that writes somewhere its scope does not name (an export folder from the settings) says so in its
 //    description (`writesTo`), the status command shows the current place, and the answer carries the paths.
 //  - An answer is held to the action's description: an action described as reading that reports an effect, or a writing one
 //    that reports `none`, leaves as `failed`. A writing action that fails in a real run answers `effect: "unknown"` unless it
 //    says itself what it left behind; the refusals `usage`, `not-found`, `refused` and `needs-review` come before any write.
+//    Nothing here can see the vault. That an answer tells the truth about it (a reading action that writes, a preview that
+//    writes, a path outside the scope) is checked by the Obsidian helper where the answer gives it something to check, and
+//    proven only by a run against a throwaway vault that compares the vault before and after each call.
 //  - A reserved name carries its meaning and nothing else. A destination (where something is moved or written to) is not a
 //    scope and gets a name of its own (`to=`), never `folder=` or `path=`.
+//  - The text form is the plugin's own sentences: the summary says what was written, or would be, and where. Effect and
+//    paths stand in the envelope; a caller that acts on them asks with `format=json`.
 //  - No action answers with a secret, and none opens a service to the outside (a new token, a server switched on): such
 //    functions stay in the app. The status command may say whether a service runs; it never prints a token. That holds for a
 //    secret that rides along in a harmless result too (an endpoint with its key): the handler leaves the field out and says
 //    only whether one is set. A net behind the rule, not the rule: an answer whose `data` holds text under a field named like
-//    a secret leaves as `failed` ({@link cliSecretPaths}).
+//    a secret, at any depth, leaves as `failed` ({@link cliSecretPaths}). The net reads the names in `data` and nothing
+//    else: `summary`, `details`, `needs_review` and the message of an error are the plugin's own sentences.
 //  - No action takes a secret as a parameter: a command line is logged and shown, and there is no other safe way in. Setting
 //    a token stays in the app; deleting one is an ordinary action. An action that only moves a secret inside the machine
 //    (from the key ring into a request of its own) is not out for that: the rule is about what an answer and a command line
@@ -93,8 +126,9 @@
 //    for a review before it keeps it stays in the app: the CLI action is the preview.
 import { isRecord } from "./is-record";
 
-/** The contract number an envelope of this module carries: `0` while the contract is formed, `1` once it is frozen. */
-export const CLI_CONTRACT = 0;
+/** The contract number an envelope of this module carries. `1` is the frozen form of 2026-12-04; `0` was the draft. It rises when
+ *  one of the closed lists grows (effects, error codes, reserved parameter names, guards). */
+export const CLI_CONTRACT = 1;
 
 /** The reserved parameter names, the same in every plugin, modelled on the core CLI. A name is a constant here and nowhere
  *  else: should the CLI turn out to consume one itself, it gets its substitute in this table before the contract freezes. */
@@ -129,7 +163,8 @@ export type CliScopeKind = (typeof CLI_SCOPE_KINDS)[number];
 /** What happened in the vault. `none`: the action only reads. `unchanged`: a writing action found nothing to do.
  *  `unknown`: the action cannot tell. `started`: a run was started that goes on after this answer; what it changes is not in
  *  this answer, the status command shows the run ({@link CliActionSpec.runs}). If more than one of `created`, `changed`,
- *  `deleted` applies, the answer is `changed`. */
+ *  `deleted` applies, the answer is `deleted` as soon as a file is gone from the vault (the delete guard then holds),
+ *  otherwise `changed`. */
 export const CLI_EFFECTS = ["none", "created", "changed", "deleted", "unchanged", "unknown", "started"] as const;
 export type CliEffect = (typeof CLI_EFFECTS)[number];
 
@@ -235,8 +270,9 @@ export interface CliActionSpec {
   writes: boolean;
   /** The action can show what it would do without writing. Required for a writing action. */
   dryRun?: boolean;
-  /** The action writes the plugin's own state only (a setting, a log outside the vault): no vault file is touched, so no scope is demanded.
-   *  It still writes, so it still needs a dry run. */
+  /** The action writes the plugin's own state only (a setting, a log outside the vault): the call touches no vault file, so no scope
+   *  is demanded. It still writes, so it still needs a dry run. If it releases background work that writes in the vault, it names
+   *  the place with {@link writesTo}. */
   stateOnly?: boolean;
   /** The app promises a review before it does what this action does (a diff, a list to tick). Then the CLI never writes: the
    *  action is its preview, and a real run answers `needs-review` with it. */
@@ -246,12 +282,14 @@ export interface CliActionSpec {
   confirm?: CliConfirmKind;
   /** Where the action writes when that is not what its scope names: a place the user fixed in the settings or in a vault file
    *  ("the export folder of the settings"). `state` is the key under which the status command shows the current place. An
-   *  action that writes to the vault takes a scope or names this. */
+   *  action that writes to the vault takes a scope or names this. Next to {@link stateOnly} it names where the work writes that
+   *  the action releases. */
   writesTo?: { description: string; state: string };
   /** The action starts a run that outlasts the call (a rebuild that takes minutes). It answers at once with `effect: "started"`;
    *  `state` is the key under which the status command shows whether a run is under way (true or false), `cancel` the name of
-   *  the action that stops it. What the run writes is named by the scope or by {@link writesTo}. */
-  runs?: { state: string; cancel?: string };
+   *  the action that stops it: a run that cannot be stopped is not offered. What the run writes is named by the scope or by
+   *  {@link writesTo}. */
+  runs?: { state: string; cancel: string };
   /** Which of the reserved scope parameters the action takes. An action that writes to the vault demands exactly one of them
    *  on every call (when it offers any); any other action may be called without and then says in its answer what it referred to. */
   scope?: readonly CliScopeKind[];
@@ -318,23 +356,33 @@ const whole = (v: unknown): v is number => typeof v === "number" && Number.isInt
 const oneLine = (s: string): string => s.replace(/\s*[\r\n]+\s*/g, " ").trim();
 
 const SECRET_WORDS: readonly string[] = [
-  "token", "apikey", "secret", "password", "passwd", "passphrase", "credential", "credentials", "cookie", "auth", "authorization", "bearer",
+  "token", "apikey", "apikeys", "secret", "secrets", "password", "passwords", "passwd", "passphrase", "passphrases", "credential", "credentials",
+  "cookie", "cookies", "auth", "authorization", "bearer",
 ];
 const SECRET_KEY_KINDS: readonly string[] = ["api", "private", "access", "secret", "signing", "encryption"];
+/** `tokens` alone counts tokens (a usage figure); behind one of these words it is a list of secrets. */
+const SECRET_TOKEN_KINDS: readonly string[] = [...SECRET_KEY_KINDS, "refresh", "session"];
 
 /**
  * Does a field or parameter name say that its value is a secret? Read by words, not by substring: `apiKey`, `api_key`,
- * `access-token`, `Authorization` and `password` do, `tokens`, `tokenizer`, `author`, `keyword` and a bare `key` do not.
+ * `apiKeys`, `access-token`, `access_tokens`, `Authorization`, `password` and `secrets` do; `tokens` (a count), `tokenizer`,
+ * `author`, `keyword` and a bare `key` or `keys` do not.
  * A name is all this sees: a secret under a harmless name passes.
  */
 export function cliSecretName(name: string): boolean {
   const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
-  return words.some((w, i) => SECRET_WORDS.includes(w) || (w === "key" && i > 0 && SECRET_KEY_KINDS.includes(words[i - 1] ?? "")));
+  return words.some((w, i) => {
+    if (SECRET_WORDS.includes(w)) return true;
+    const before = i > 0 ? (words[i - 1] ?? "") : "";
+    if (w === "key" || w === "keys") return SECRET_KEY_KINDS.includes(before);
+    return w === "tokens" && SECRET_TOKEN_KINDS.includes(before);
+  });
 }
 
 /**
- * The places in an answer's `data` that look like a secret, as dotted paths (`endpoints.0.apiKey`): text (or a list holding
- * text) under a field named like a secret ({@link cliSecretName}). `true`, a number and an empty text are no secret, so
+ * The places in an answer's `data` that look like a secret, as dotted paths (`endpoints.0.apiKey`, `endpoints.0.apiKey.value`):
+ * every text, at any depth, under a field named like a secret ({@link cliSecretName}); a secret wrapped in an object or a
+ * list is still one. `true`, a number and an empty text are no secret, so
  * `tokenSet: true` and `token: ""` pass. The builders refuse an answer with such a place; the value is never repeated.
  */
 export function cliSecretPaths(data: unknown): string[] {
@@ -347,8 +395,8 @@ export function cliSecretPaths(data: unknown): string[] {
     }
     if (typeof v !== "object" || v === null || seen.has(v) || path.length > 24) return;
     seen.add(v);
-    if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, String(i)], named && typeof x === "string"));
-    else for (const [k, x] of Object.entries(v)) walk(x, [...path, k], cliSecretName(k));
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, String(i)], named));
+    else for (const [k, x] of Object.entries(v)) walk(x, [...path, k], named || cliSecretName(k));
   };
   walk(data, [], false);
   return found;
@@ -433,8 +481,9 @@ export function validateCliEnvelope(value: unknown): string[] {
   const d: string[] = [];
   const contract = value.contract;
   if (absent(contract)) d.push("contract is missing");
-  else if (!whole(contract)) d.push("contract is not a whole number from 0 up");
-  else if (contract > CLI_CONTRACT) d.push(`contract is newer than this validator knows (up to ${CLI_CONTRACT})`);
+  else if (!whole(contract) || contract < 1) d.push("contract is not a whole number from 1 up");
+  // An answer of a later contract may use what this validator does not know: it says that it is too old, and nothing else.
+  else if (contract > CLI_CONTRACT) return [`contract is newer than this validator knows (up to ${CLI_CONTRACT}): update the validator`];
   const ok = value.ok;
   if (typeof ok !== "boolean") d.push("ok is not true or false");
   const command = value.command;
@@ -567,7 +616,7 @@ export function validateCliStatus(value: unknown): string[] {
       }
       const runs = a.runs;
       if (!absent(runs)) {
-        if (!isRecord(runs) || !filled(runs.state) || (!absent(runs.cancel) && !filled(runs.cancel))) d.push(`${label}: runs is not an object with state and an optional cancel`);
+        if (!isRecord(runs) || !filled(runs.state) || !filled(runs.cancel)) d.push(`${label}: runs is not an object with state and cancel`);
         else if (a.writes !== true) d.push(`${label}: runs is set although writes is not true`);
         else {
           if (!isRecord(data.state) || typeof own(data.state, runs.state) !== "boolean") d.push(`${label}: runs names the state "${runs.state}", which data.state does not show as true or false`);
@@ -652,7 +701,7 @@ export function validateCliActions(pluginId: string, specs: readonly CliActionSp
     const place: unknown = s.writesTo;
     if (s.writes === true && s.stateOnly !== true && scope.length === 0 && place === undefined) d.push(`${label} writes but takes no scope`);
     if (place !== undefined) {
-      if (s.writes !== true || s.stateOnly === true) d.push(`${label} names where it writes but does not write to the vault`);
+      if (s.writes !== true) d.push(`${label} names where it writes but does not write`);
       if (!isRecord(place) || !filled(place.description) || typeof place.state !== "string" || !STATE_KEY_RE.test(place.state)) {
         d.push(`${label}: writesTo needs a description and the state key that shows the place`);
       }
@@ -667,9 +716,9 @@ export function validateCliActions(pluginId: string, specs: readonly CliActionSp
     const runs: unknown = s.runs;
     if (runs !== undefined) {
       if (s.writes !== true) d.push(`${label} starts a run but does not write`);
-      if (!isRecord(runs) || typeof runs.state !== "string" || !STATE_KEY_RE.test(runs.state) || (runs.cancel !== undefined && (typeof runs.cancel !== "string" || !NAME_RE.test(runs.cancel)))) {
-        d.push(`${label}: runs needs the state key that shows the run and, if the run can be cancelled, the name of the action that does it`);
-      } else if (typeof runs.cancel === "string") cancels.push([label, String(s.name), runs.cancel]);
+      if (!isRecord(runs) || typeof runs.state !== "string" || !STATE_KEY_RE.test(runs.state) || typeof runs.cancel !== "string" || !NAME_RE.test(runs.cancel)) {
+        d.push(`${label}: runs needs the state key that shows the run and the name of the action that cancels it`);
+      } else cancels.push([label, String(s.name), runs.cancel]);
     }
     if (s.writes !== true && s.dryRun === true) d.push(`${label} has a dry run but does not write`);
     if (s.writes !== true && s.stateOnly === true) d.push(`${label} is marked as writing plugin state but does not write`);
@@ -1012,7 +1061,7 @@ export interface CliStatusAction {
   /** Where the action writes besides what its scope names, and the key in `state` that shows the place. */
   writes_to?: { description: string; state: string };
   /** The action starts a run: the key in `state` that says whether one is under way, and the full command that cancels it. */
-  runs?: { state: string; cancel?: string };
+  runs?: { state: string; cancel: string };
   params: (CliParamSpec & { required: boolean })[];
 }
 
@@ -1039,14 +1088,14 @@ export function cliStatusOutcome(
     ...(s.writes && s.review === true ? { review: true as const } : {}),
     ...(confirmOf(s) === undefined ? {} : { confirm: confirmOf(s) }),
     ...(s.writes && s.writesTo !== undefined ? { writes_to: { description: s.writesTo.description, state: s.writesTo.state } } : {}),
-    ...(s.writes && s.runs !== undefined ? { runs: { state: s.runs.state, ...(s.runs.cancel === undefined ? {} : { cancel: cliCommandName(pluginId, s.runs.cancel) }) } } : {}),
+    ...(s.writes && s.runs !== undefined ? { runs: { state: s.runs.state, cancel: cliCommandName(pluginId, s.runs.cancel) } } : {}),
     params: cliParamsFor(s),
   }));
   const data: CliStatusData = { plugin: { id: pluginId, version }, contract: CLI_CONTRACT, actions, ...(state === undefined ? {} : { state }) };
   const mark = (a: CliStatusAction): string => {
     if (!a.writes) return "";
     const guard = a.review === true ? "; preview only, the app reviews first" : a.confirm === undefined ? "" : `; needs ${a.confirm}`;
-    const run = a.runs === undefined ? "" : `; starts a run, state ${a.runs.state}${a.runs.cancel === undefined ? "" : `, cancel with ${a.runs.cancel}`}`;
+    const run = a.runs === undefined ? "" : `; starts a run, state ${a.runs.state}, cancel with ${a.runs.cancel}`;
     return ` (${a.state_only === true ? "writes plugin state" : "writes"}${run}${guard})`;
   };
   const details = actions.map((a) => `${a.name}${mark(a)}: ${a.description}`);

@@ -4,6 +4,7 @@ import { LiveIndexer } from "../src/vendor/kit/live-indexer";
 import { parseIndex } from "../src/vendor/kit/vector-index";
 import { decodeContainer, CONTAINER_FILE } from "../src/vendor/kit/index-container";
 import type { Embedder } from "../src/vendor/kit/embeddings-client";
+import { neuaufbauMitglieder } from "./reindex_mitglieder";
 
 /**
  * Doku-Vault, 2026-11-21: nach einem Voll-Reindex fehlten 12 Notizen mit Text im Index, 11 davon waren während des Laufs neu angelegt worden
@@ -67,7 +68,7 @@ function bauen(pfade: string[], o: { tausche?: boolean; beiErstemEmbed?: (fake: 
   const pendingSet = new Set<string>();
   Object.assign(fake, {
     liveIndexer: li, runningIndexers: new Set<LiveIndexer>(), index: leererIndex(), indexHealthy: true,
-    whileRunning: proto.whileRunning, indexerForLive: proto.indexerForLive, reindexingIndexer: null, runIndexOp: proto.runIndexOp, adoptOwnIndexWrite: async () => undefined, indexOpChain: Promise.resolve(), indexOpsRunning: 0,
+    whileRunning: proto.whileRunning, ...neuaufbauMitglieder(), indexerForLive: proto.indexerForLive, reindexingIndexer: null, runIndexOp: proto.runIndexOp, adoptOwnIndexWrite: async () => undefined, indexOpChain: Promise.resolve(), indexOpsRunning: 0,
     underEmbedOp: async (_op: string, fn: () => Promise<unknown>) => fn(), embedOp: "indexer",
     pause: { isPaused: () => false }, embedderReady: async () => true, isSwitchingIndexDir: false,
     vaultMarkdownPaths: () => [...vault.keys()],
@@ -86,7 +87,7 @@ function bauen(pfade: string[], o: { tausche?: boolean; beiErstemEmbed?: (fake: 
   return { fake, platte: a.written, tausch: () => tausch, fehler };
 }
 
-const reindex = (x: Aufbau): Promise<void> => (proto.reindexVault as unknown as (this: unknown) => Promise<void>).call(x.fake);
+const reindex = async (x: Aufbau): Promise<void> => { await (proto.reindexVault as unknown as (this: unknown) => Promise<boolean>).call(x.fake); };
 const modify = (x: Aufbau, p: string): Promise<void> => (proto.handleModify as unknown as (this: unknown, p: string) => Promise<void>).call(x.fake, p);
 const del = (x: Aufbau, p: string): Promise<void> => (proto.handleDelete as unknown as (this: unknown, p: string) => Promise<void>).call(x.fake, p);
 

@@ -79,7 +79,7 @@ export interface VaultRagPluginHost extends Plugin {
   setStatusBarVisible(visible: boolean): void;
   embeddingPaused(): boolean;
   setEmbeddingPaused(paused: boolean): void;
-  reindexVault(): Promise<void>;
+  reindexVault(): Promise<boolean>;
   healVault(): Promise<void>;
   refreshIndexFolderHiding(): void;
   changeIndexDir(newDir: string): Promise<void>;

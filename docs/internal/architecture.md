@@ -191,6 +191,8 @@ hub_view.ts       VaultRetrievalView (ItemView, VIEW_TYPE_HUB="vault-retrieval-h
                   Klassen zu.
 cli_actions.ts    Die Befehle am Obsidian-CLI (`vault-retrieval:status|related|search|pause|resume`). Obsidian-frei:
                   Beschreibungen und dünne Übersetzer, angemeldet in `main.ts` (`registerCli`) über das Kit.
+reindex_run.ts    Die Werte rund um den Start eines Voll-Reindex (`ReindexPlan`, `ReindexStart`, Meldung je Abweisungsgrund);
+                  Sperre, Lauf und Abbruch selbst liegen in `main.ts`.
 plugin_api.ts     Öffentlicher Vertrag für ANDERE Obsidian-Plugins, hängt als `plugin.api` am
                   Plugin-Objekt (`app.plugins.plugins["vault-retrieval"]?.api`). Dünner Adapter
                   über die RetrievalFacade, exakt nach dem Muster von `mcp/tools.ts` — bewusst

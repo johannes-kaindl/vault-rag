@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { requestUrl } from "obsidian";
+import { Notice, requestUrl } from "obsidian";
 import VaultRagPlugin from "../src/main";
 import manifest from "../manifest.json";
 import { TFile, makeFakeApp, runCli } from "./vendor/kit/obsidian-mock";
@@ -371,5 +371,31 @@ describe("CLI: pause und resume", () => {
     const { plugin, writes } = await load();
     expect((await json(plugin, "pause", params as Record<string, string>)).error?.code).toBe("usage");
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("Neuaufbau am echten Plugin (Kern für den CLI-Anschluss)", () => {
+  const meldungen = () => (Notice as unknown as { instances: { message: string }[] }).instances.map((n) => n.message);
+  const befehl = (plugin: Loaded, id: string) => (plugin as unknown as { commands: { id: string; callback(): void }[] }).commands.find((c) => c.id === id)!;
+
+  it("von zwei gleichzeitigen Starts läuft einer", async () => {
+    const { plugin, files } = await load();
+    for (const p of INDEXED) files.set(p, `# ${p}\nEin Inhalt, lang genug für genau einen Chunk in der Notiz.`);
+    const p = plugin as unknown as { reindexVault(): Promise<boolean> };
+    expect(await Promise.all([p.reindexVault(), p.reindexVault()])).toEqual([true, false]);
+    expect(meldungen()).toContain("A full reindex is already running.");
+    expect(plugin.api.status().reindexing).toBe(false);
+    expect(await p.reindexVault()).toBe(true);
+  });
+
+  it("der Befehl zum Abbrechen sagt ohne Lauf, dass keiner läuft, und schweigt während eines Starts", async () => {
+    const { plugin } = await load();
+    const vorher = meldungen().length;
+    befehl(plugin, "cancel-reindex").callback();
+    expect(meldungen().slice(vorher)).toEqual(["No vault indexing is running right now."]);
+    const lauf = (plugin as unknown as { reindexVault(): Promise<boolean> }).reindexVault();
+    befehl(plugin, "cancel-reindex").callback();
+    expect(await lauf).toBe(false);
+    expect(meldungen().slice(vorher)).toEqual(["No vault indexing is running right now.", "Full reindex cancelled before it started."]);
   });
 });

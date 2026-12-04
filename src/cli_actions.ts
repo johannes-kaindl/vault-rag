@@ -113,7 +113,7 @@ function related(host: CliHost): CliAction {
 function search(host: CliHost): CliAction {
   return {
     name: "search",
-    description: "Semantic search over the index. Sends the query to the embedding endpoint and waits for its answer.",
+    description: "Semantic search over the index. Sends the query to the embedding endpoint and waits for its answer; that request has no deadline of its own.",
     writes: false,
     params: [{ name: "query", value: "<text>", required: true, description: "What to search for." }, ...LIST_PARAMS],
     run: async (call) => {

@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **A second full reindex is refused while one is running** (the command and the settings button say so) instead of running alongside it and sharing its progress and cancel request.
+- **Cancel is no longer lost right at the start of a full reindex**: it also takes effect while the embedding endpoint is still being checked and while the run is getting under way.
+
 ### Added
 
 - **Commands for the Obsidian CLI** (Obsidian 1.12.2 or newer): `vault-retrieval:status`, `vault-retrieval:related` (related notes from the local index), `vault-retrieval:search` (semantic search through your embedding endpoint), `vault-retrieval:pause` and `vault-retrieval:resume`. Each takes `format=json`; `pause` and `resume` take `dry-run`. No answer carries an endpoint address, a token or note text. The command contract is still being formed (`contract: 0`).

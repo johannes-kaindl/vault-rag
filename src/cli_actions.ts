@@ -233,7 +233,8 @@ function reindex(host: CliHost): CliAction {
       + "while the embedding model is unchanged, intermediate states are written to disk during the run. Refused while embedding is paused, "
       + "while a full reindex runs and while missing notes are being added. If the endpoint stops answering during the run, the notes that failed keep their previous entry "
       + "and are queued for a later try; where that entry cannot be kept (changed embedding model, index not readable) nothing is written and the previous index stays. "
-      + "Status then shows last_reindex incomplete, or failed if no note could be embedded.",
+      + "Status then shows last_reindex incomplete, or failed if no note could be embedded. A run started here never asks and never writes over notes it could not replace; "
+      + "to write such a rebuild anyway, run \"Reindex vault\" in Obsidian, which then asks.",
     writes: true,
     dryRun: true,
     confirm: "overwrite",

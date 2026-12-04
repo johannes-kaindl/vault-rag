@@ -40,7 +40,7 @@ import { loadSecretValue, persistSecretValue } from "./vendor/kit/secret-value";
 import { secretIdFor } from "./vendor/kit/secrets";
 import { obsidianSecretStore, secretStorageAvailable } from "./vendor/kit-obsidian/secrets";
 import { withTimeout } from "./vendor/kit/timeout";
-import { LiveIndexer } from "./vendor/kit/live-indexer";
+import { LiveIndexer, type ReindexReport } from "./vendor/kit/live-indexer";
 import { createRunSlot, type Run } from "./vendor/kit/run-slot";
 import { REINDEX_NOT_STARTED, type ReindexEnd, type ReindexPlan, type ReindexStart, type ReindexState } from "./reindex_run";
 import { PendingQueue } from "./pending_queue";
@@ -114,6 +114,21 @@ export interface EmbeddingProgress {
  *  niedrig genug, dass das Panel dem Markieren unmittelbar folgt. */
 const SELECTION_DEBOUNCE_MS = 150;
 
+/** Das Angebot nach einem gehaltenen Voll-Reindex aus Obsidian: den Lauf trotzdem schreiben. Außer ihm hält niemand den Indexer des Laufs; mit dem Angebot ist er frei. */
+interface HeldOffer {
+  id: number;
+  li: LiveIndexer;
+  dir: string;
+  /** `index.bin` am Ende des Laufs (`containerMark`). */
+  mark: string | null;
+  atRisk: string[] | null;
+  failed: string[];
+  kept: number;
+  /** Seit dem Lauf umbenannte Notizen: beim Schreiben wird ihr neuer Pfad vorgemerkt. */
+  renamed: Set<string>;
+  shown: boolean;
+}
+
 export default class VaultRagPlugin extends Plugin {
   settings!: VaultRagSettings;
   private index: VectorIndex | null = null;
@@ -181,6 +196,10 @@ export default class VaultRagPlugin extends Plugin {
   /** Der startende oder laufende Voll-Reindex. Sein Signal trägt einen Abbruchwunsch auch dort, wo der Indexer ihn nicht kennt: vor dem Start und während seines Anlaufs. */
   private reindexRun: Run | null = null;
   private lastReindex: ReindexEnd = "never";
+  /** Das offene Angebot zu einem gehaltenen Lauf, höchstens eines; verfällt bei neuem Lauf, Entladen und Wechsel des Index-Ordners. */
+  private heldOffer: HeldOffer | null = null;
+  private heldOfferCount = 0;
+  private heldWindowOpen = false;
   /** Der Platz für höchstens einen Nachzug fehlender Notizen (`healVault`, Auto-Heal). Nachzug und Voll-Reindex weisen einander ab: beide rechnen auf demselben Indexer. */
   private readonly healSlot = createRunSlot();
   /** Der manuelle Nachzug, damit ein Abbruch ihn auch erreicht, bevor er rechnet (der Indexer kennt einen Abbruch erst ab `healMissing`). */
@@ -1154,6 +1173,7 @@ export default class VaultRagPlugin extends Plugin {
     const oldDir = normalizeFolder(this.settings.indexDir);
     const target = normalizeFolder(newDir);
     if (target === "" || target === oldDir) return;
+    this.expireHeldOffer();
     this.isSwitchingIndexDir = true;
     try {
       await migrateIndex(this.app.vault.adapter, oldDir, target);
@@ -1968,6 +1988,7 @@ export default class VaultRagPlugin extends Plugin {
     // Vor jedem Early-Return: die Inbox muss dem Vault folgen, auch waehrend eines Index-Ordner-Wechsels.
     if (this.integratorStore.remove(path)) void this.saveIntegratorStore();
     if (this.isSwitchingIndexDir) return;
+    this.heldOffer?.li.remove(path);
     if (!(await this.mayWriteIndexWithoutEmbedder())) return;
     // Kein Embedder nötig: `remove` und `persist` rechnen keinen Vektor. Die frühere Bedingung `embedderReady()` stammte aus dem ersten Wiring (a4c1f92, „offline: defer to
     // next HyperForge reindex“, als ein externer Reindex den Index baute); ohne Erreichbarkeit blieb die Zeile für immer stehen (Pallas-Index 2026-11-12: 3.113 tote Zeilen).
@@ -1999,6 +2020,7 @@ export default class VaultRagPlugin extends Plugin {
     // Vor jedem Early-Return: die Inbox muss dem Vault folgen, auch waehrend eines Index-Ordner-Wechsels.
     if (this.integratorStore.rename(oldPath, newPath)) void this.saveIntegratorStore();
     if (this.isSwitchingIndexDir) return;
+    if (this.heldOffer) { this.heldOffer.li.rename(oldPath, newPath); this.heldOffer.renamed.add(newPath); }
     if (!(await this.mayWriteIndexWithoutEmbedder())) { await this.pendingQueue.add(newPath); this.syncProgress(); return; }
     // Kein Embedder nötig: die Zeile zieht samt Vektor und Stempel um, ein Umbenennen ändert den Inhalt nicht. Früher legte der Zweig ohne Embedder nur den neuen Pfad in die
     // Warteschlange, und die Zeile unter dem alten Pfad blieb tot stehen (siehe handleDelete).
@@ -2146,6 +2168,7 @@ export default class VaultRagPlugin extends Plugin {
    */
   onunload(): void {
     this.stopIndexRuns();
+    this.expireHeldOffer();
   }
 
   /** Bricht den startenden oder laufenden Voll-Reindex ab (`reindex-cancel` am CLI). `false`: es lief keiner, nichts wurde angefasst, auch nicht der Nachzug. */
@@ -2198,7 +2221,7 @@ export default class VaultRagPlugin extends Plugin {
 
   /** Startet einen Voll-Reindex und kehrt zurück, sobald er läuft, ohne auf sein Ende zu warten. Während ein Lauf unterwegs ist, wird ein zweiter abgewiesen: der
    *  Platz wird vor dem ersten `await` belegt. Zur Abweisung zeigt es keine Meldung, die baut der Aufrufer. `finished` wirft nie. */
-  async startReindex(): Promise<ReindexStart> {
+  async startReindex(offerWhenHeld = false): Promise<ReindexStart> {
     if (this.healSlot.running()) return { started: false, reason: "healing" };
     const run = this.reindexSlot.begin();
     if (!run) return { started: false, reason: "running" };
@@ -2210,7 +2233,8 @@ export default class VaultRagPlugin extends Plugin {
       if (run.signal.aborted) return { started: false, reason: "cancelled" };
       if (!ready) return { started: false, reason: "unreachable" };
       const plan = this.reindexPlan();
-      finished = this.runReindex(plan, run)
+      this.expireHeldOffer();
+      finished = this.runReindex(plan, run, offerWhenHeld)
         .catch((e: unknown) => { this.lastReindex = "failed"; console.warn("vault-rag: reindexVault failed", e); })
         .finally(release);
       return { started: true, plan, finished };
@@ -2222,17 +2246,18 @@ export default class VaultRagPlugin extends Plugin {
   /** Der Voll-Reindex für Befehl und Knopf: meldet eine Abweisung und kehrt erst am Ende des Laufs zurück. `true`: ein Lauf wurde gestartet. */
   async reindexVault(): Promise<boolean> {
     if (this.pause.isPaused()) new Notice(t("main.embedderPaused"));   // der Lauf wartet an der Gruppengrenze, bis es weitergeht
-    const start = await this.startReindex();
+    const start = await this.startReindex(true);
     if (!start.started) {
       new Notice(t(REINDEX_NOT_STARTED[start.reason]));
       return false;
     }
     await start.finished;
+    this.showHeldOffer();
     return true;
   }
 
   /** Der Lauf selbst. Bis zum ersten `await` steht der Fortschritt: wer nach `startReindex` fragt oder abbricht, trifft ihn. */
-  private async runReindex(plan: ReindexPlan, run: Run): Promise<void> {
+  private async runReindex(plan: ReindexPlan, run: Run, offerWhenHeld = false): Promise<void> {
     const allPaths = plan.paths;
     const total = allPaths.length;
     const notice = new Notice(t("main.indexingProgress", 0, total), 0);
@@ -2247,6 +2272,7 @@ export default class VaultRagPlugin extends Plugin {
     // `applyEmbeddingResolution` ersetzt dabei `this.liveIndexer` durch einen aus dem alten Index gesäten. Die Vektoren des Laufs stecken in `li`;
     // `buildIndex`/`persist` auf `this.liveIndexer` schrieben den Stand von vor dem Lauf (llm-setup, 2026-11-03: 2 h 14 min Rechenzeit, `count: 0`).
     const li = this.liveIndexer;
+    const dir = this.settings.indexDir;
     this.reindexingIndexer = li;
     const vorher = { stamps: li.stampsSnapshot(), ready: li.isReady() };   // für den gehaltenen Lauf: dann steht im Indexer nur der frische Teil
     try {
@@ -2281,6 +2307,10 @@ export default class VaultRagPlugin extends Plugin {
       const platte = report.cancelled ? await li.checkModelAgainstDisk("heal") : null;
       if (report.held || (platte !== null && !platte.allowed)) {
         if (report.held) {
+          if (offerWhenHeld && !report.cancelled && report.added > 0) {   // ohne eine eingebettete Notiz schriebe ein Ja nur Verlust
+            const mark = await this.containerMark(dir);
+            if (!run.signal.aborted && dir === this.settings.indexDir) this.holdForOffer(li, dir, mark, report);
+          }
           this.reseedFromSearchIndex(vorher);
           await this.queueFailedNotes(report.failed);
         }
@@ -2292,13 +2322,7 @@ export default class VaultRagPlugin extends Plugin {
       }
       this.index = li.buildIndex();
       // Ein Voll-Reindex stempelt jede Zeile; eine behaltene trägt ihren alten Stempel oder keinen (ein Abbruch mischt, dann bleibt die Zahl wie sie war).
-      if (!report.cancelled) {
-        if (report.kept.length === 0) this.stampGap.settle();
-        else {
-          const stamps = li.stampsSnapshot();
-          this.stampGap.load(this.index.paths, stamps.size === 0 ? undefined : this.index.paths.map((p) => stamps.get(p) ?? ([0, 0] as [number, number])));
-        }
-      }
+      if (!report.cancelled) this.adoptRunStamps(li, this.index, report.kept.length);
       await li.persist("reindex");
       this.indexHealthy = true;
       this.refresh();
@@ -2333,6 +2357,96 @@ export default class VaultRagPlugin extends Plugin {
       releaseStatus?.();
       window.setTimeout(() => notice.hide(), 4000);
     }
+  }
+
+  /** Nach einem Lauf, der den Bestand ersetzt: ohne behaltene Zeilen ist jede gestempelt, sonst zählen die Stempel des Laufs. */
+  private adoptRunStamps(li: LiveIndexer, index: VectorIndex, kept: number): void {
+    if (kept === 0) { this.stampGap.settle(); return; }
+    const stamps = li.stampsSnapshot();
+    this.stampGap.load(index.paths, stamps.size === 0 ? undefined : index.paths.map((p) => stamps.get(p) ?? ([0, 0] as [number, number])));
+  }
+
+  /** Stand von `index.bin` als Vergleichswert (Änderungszeit und Größe); `null`: keiner zu bekommen. */
+  private async containerMark(dir: string): Promise<string | null> {
+    try {
+      const stat = await this.app.vault.adapter.stat(`${dir}/${CONTAINER_FILE}`);
+      return stat ? `${stat.mtime}:${stat.size}` : null;
+    } catch { return null; }
+  }
+
+  /** Legt den gehaltenen Lauf für das Fenster beiseite. Der Indexer des Laufs gehört danach dem Angebot allein: die Live-Ereignisse brauchen einen anderen, den der Aufrufer aus dem Suchindex sät. Ohne `await`, damit zwischen beidem kein Ereignis den Lauf-Indexer trifft. */
+  private holdForOffer(li: LiveIndexer, dir: string, mark: string | null, report: ReindexReport): void {
+    if (this.liveIndexer === li) this.liveIndexer = new LiveIndexer(this.app.vault.adapter, dir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256 });
+    this.reindexingIndexer = null;
+    this.heldOffer = { id: ++this.heldOfferCount, li, dir, mark, atRisk: report.atRisk, failed: [...report.failed], kept: report.kept.length, renamed: new Set(), shown: false };
+  }
+
+  private expireHeldOffer(): void {
+    this.heldOffer = null;
+  }
+
+  /** Das Fenster zum Angebot, ohne darauf zu warten. Solange eines offen ist, öffnet sich keines daneben (`confirmAction` lässt sich nicht von außen schließen): ein neueres Angebot kommt danach, das ältere Fenster schreibt nichts mehr. Der Rückruf trägt nur die Nummer, nicht den Indexer. */
+  private showHeldOffer(): void {
+    const offer = this.heldOffer;
+    if (!offer || offer.shown || this.heldWindowOpen) return;
+    offer.shown = true;
+    this.heldWindowOpen = true;
+    void this.askHeldOffer(offer.id, offer.atRisk);
+  }
+
+  private async askHeldOffer(id: number, atRisk: readonly string[] | null): Promise<void> {
+    const lines = atRisk === null
+      ? [t("confirm.heldRebuild.unreadable")]
+      : [t("confirm.heldRebuild.message", atRisk.length), ...atRisk.slice(0, 5), ...(atRisk.length > 5 ? [t("confirm.heldRebuild.more", atRisk.length - 5)] : [])];
+    let ok = false;
+    try {
+      ok = await confirmAction(this.app, { title: t("confirm.heldRebuild.title"), message: lines, confirmLabel: t("confirm.heldRebuild.confirm"), cancelLabel: t("confirm.heldRebuild.cancel"), warning: true });
+    } finally {
+      this.heldWindowOpen = false;
+    }
+    await this.answerHeldOffer(id, ok);
+    this.showHeldOffer();
+  }
+
+  private async answerHeldOffer(id: number, ok: boolean): Promise<void> {
+    const offer = this.heldOffer;
+    if (offer?.id !== id) { if (ok) new Notice(t("main.heldExpired"), 10000); return; }
+    if (!ok) { this.expireHeldOffer(); return; }
+    await this.runIndexOp(() => this.writeHeldRebuild(offer));
+  }
+
+  /** Was außer der Unvollständigkeit gegen das Schreiben aus dem Fenster spricht (`acceptIncomplete` höbe im Kit auch die Sperre über einem unlesbaren Container auf): die Datei ist nicht mehr die, über die gefragt wurde, oder ihre Lesbarkeit passt nicht zur Frage. `null`: nichts. */
+  private async heldWriteRefusal(offer: HeldOffer): Promise<string | null> {
+    if (offer.mark === null || await this.containerMark(offer.dir) !== offer.mark) return t("main.heldIndexChanged");
+    const unreadable = (await offer.li.checkModelAgainstDisk("heal")).kind === "unreadable";
+    if (unreadable === (offer.atRisk === null)) return null;
+    return t(unreadable ? "main.heldIndexUnreadable" : "main.heldIndexChanged");
+  }
+
+  /** Das Ja zum Angebot, unter `runIndexOp`. `this.liveIndexer` wird an Ort und Stelle neu gesät: wartende Ereignisse halten genau diese Instanz. */
+  private async writeHeldRebuild(offer: HeldOffer): Promise<void> {
+    const refusal = await this.heldWriteRefusal(offer);
+    if (this.heldOffer !== offer) { new Notice(t("main.heldExpired"), 10000); return; }   // während der Prüfung verfallen
+    this.expireHeldOffer();
+    if (refusal !== null) { new Notice(refusal, 10000); return; }
+    try {
+      await offer.li.persist("reindex", undefined, { acceptIncomplete: true });
+    } catch (e) {
+      console.warn("vault-rag: gehaltener Neuaufbau nicht geschrieben", e);
+      new Notice(this.persistBlockedMessage(e, t("main.indexingFailed")), 10000);
+      return;
+    }
+    const index = offer.li.buildIndex();
+    this.index = index;
+    this.liveIndexer.init(index, offer.li.stampsSnapshot());
+    this.indexHealthy = true;
+    this.drainBlock = null;
+    this.adoptRunStamps(offer.li, index, offer.kept);
+    await this.queueFailedNotes([...offer.failed, ...offer.renamed]);
+    this.syncProgress();
+    this.refresh();
+    new Notice(t("main.heldWritten", index.count), 10000);
+    void this.snapshotIndex();   // fire-and-forget: läuft selbst über runIndexOp
   }
 
   /** Gescheiterte Notizen für den Nachzug vormerken. Der Lauf kann einen Pfad nennen, den er nicht als Auftrag hatte (neuer Name einer während eines Modellwechsels umbenannten

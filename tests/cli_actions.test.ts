@@ -653,6 +653,14 @@ describe("CLI: reindex", () => {
     expect(byName("reindex-cancel")).toMatchObject({ writes: true, state_only: true });
   });
 
+  it("der Start vom CLI verlangt kein Angebot für einen gehaltenen Lauf", async () => {
+    const { plugin, p } = await mitLuecke();
+    const start = vi.spyOn(p, "startReindex");
+    await json(plugin, "reindex", { overwrite: "true" });
+    expect(start.mock.calls).toEqual([[]]);
+    await bisRuhe(plugin);
+  });
+
   it("ohne overwrite: refused mit der Vorschau, nichts geschrieben, nichts gestartet, nichts gesendet", async () => {
     const { plugin, writes } = await mitLuecke();
     net.mockClear();

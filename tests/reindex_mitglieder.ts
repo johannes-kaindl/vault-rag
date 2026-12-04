@@ -17,5 +17,17 @@ export function neuaufbauMitglieder(): Record<string, unknown> {
     blockedMessage: proto.blockedMessage,
     queueFailedNotes: proto.queueFailedNotes,
     reseedFromSearchIndex: proto.reseedFromSearchIndex,
+    heldOffer: null,
+    heldOfferCount: 0,
+    heldWindowOpen: false,
+    adoptRunStamps: proto.adoptRunStamps,
+    containerMark: proto.containerMark,
+    holdForOffer: proto.holdForOffer,
+    expireHeldOffer: proto.expireHeldOffer,
+    showHeldOffer: proto.showHeldOffer,
+    askHeldOffer: proto.askHeldOffer,
+    answerHeldOffer: proto.answerHeldOffer,
+    heldWriteRefusal: proto.heldWriteRefusal,
+    writeHeldRebuild: proto.writeHeldRebuild,
   };
 }

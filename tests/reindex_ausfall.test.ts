@@ -1,158 +1,16 @@
-import { describe, it, expect, vi } from "vitest";
-import { Notice } from "obsidian";
-import VaultRagPlugin from "../src/main";
-import { PendingQueue } from "../src/pending_queue";
+import { describe, it, expect } from "vitest";
 import { StampGap } from "../src/stamp_gap";
-import { LiveIndexer, type ReindexReport } from "../src/vendor/kit/live-indexer";
-import { parseIndex, type VectorIndex } from "../src/vendor/kit/vector-index";
-import { decodeContainer, CONTAINER_FILE } from "../src/vendor/kit/index-container";
+import { LiveIndexer } from "../src/vendor/kit/live-indexer";
+import type { VectorIndex } from "../src/vendor/kit/vector-index";
+import { DIM, A, B, pfadeBis, vektoren, aufbauen, container, unveraendert, faellt, abDerZweitenAnfrage, HELD } from "./reindex_aufbau";
 import type { Embedder } from "../src/vendor/kit/embeddings-client";
-import { neuaufbauMitglieder } from "./reindex_mitglieder";
+import type { Optionen } from "./reindex_aufbau";
 
 /**
  * Ausfall des Embedding-Endpunkts während des Voll-Reindex (code-kit 0.104.0, `report.held`) und die Wege, auf denen ein Abbruch nichts schreiben darf.
  * `main.ts` ist die Kante: gerufen werden die ECHTEN Methoden aus dem Prototyp auf einem Objekt, das nur ihre Mitglieder trägt, mit echtem `LiveIndexer`,
  * echter `PendingQueue` und einem Speicher-Adapter als Platte.
  */
-
-const DIM = 256;
-const A = "modell-a";
-const B = "modell-b";
-const DATEI = `_vaultrag/${CONTAINER_FILE}`;
-const ALT_STEMPEL: [number, number] = [7, 7];
-
-const pfadeBis = (n: number) => Array.from({ length: n }, (_, i) => `n${String(i).padStart(3, "0")}.md`);
-const inhalt = (p: string) => `# ${p}\nEin Inhalt, lang genug für genau einen Chunk in der Notiz.`;
-
-/** Alte Vektoren zeigen auf Achse 0, neue auf Achse 1: so ist in einer Zeile zu sehen, aus welchem Lauf sie stammt. */
-const vektoren = (achse: number) => (texts: string[]) => texts.map(() => { const v = new Float32Array(DIM); v[achse] = 1; return v; });
-
-function adapter() {
-  const written = new Map<string, ArrayBuffer | string>();
-  return {
-    read: async (p: string) => { if (!written.has(p)) throw new Error("not found: " + p); return written.get(p) as string; },
-    readBinary: async (p: string) => { if (!written.has(p)) throw new Error("not found: " + p); return written.get(p) as ArrayBuffer; },
-    write: async (p: string, d: string) => { written.set(p, d); },
-    writeBinary: async (p: string, d: ArrayBuffer) => { written.set(p, d); },
-    mkdir: async () => undefined,
-    exists: async (p: string) => written.has(p),
-    remove: async (p: string) => { written.delete(p); },
-    written,
-  };
-}
-type Platte = ReturnType<typeof adapter>;
-
-const leer = (model: string) => parseIndex({ schema_version: 1, embedding_model: model, index_dim: DIM, scale: 127, count: 0, granularity: "note", quant: "int8" }, [], new ArrayBuffer(0));
-
-/** Ein vollständiger Stand eines Modells: auf `platte` geschrieben, als Suchindex und Stempel zurückgegeben. */
-async function bestand(platte: Platte, model: string, pfade: string[]) {
-  const li = new LiveIndexer(platte as never, "_vaultrag", { ping: async () => true, embed: async (t: string[]) => vektoren(0)(t) } as unknown as Embedder, model, { dim: DIM });
-  li.init(leer(model));
-  await li.reindexAll(pfade, async (p) => inhalt(p), undefined, () => ALT_STEMPEL);
-  await li.persist("reindex");
-  return { index: li.buildIndex(), stamps: li.stampsSnapshot() };
-}
-
-interface Optionen {
-  pfade: string[];
-  /** Modell des Containers auf der Platte; `"kaputt"`: unlesbare Datei. */
-  platte: string;
-  /** Modell, mit dem der Lauf rechnet. */
-  modell: string;
-  /** Modell des Suchindex im Speicher (Vorgabe: das der Platte); `null`: nie geladen. */
-  speicher?: string | null;
-  embed?: (texts: string[], aufruf: number) => Float32Array[] | Promise<Float32Array[]>;
-}
-
-async function aufbauen(o: Optionen) {
-  const a = adapter();
-  let index: VectorIndex | null = null;
-  let stamps = new Map<string, [number, number]>();
-  if (o.platte === "kaputt") a.written.set(DATEI, new TextEncoder().encode("kein Container").buffer);
-  else await bestand(a, o.platte, o.pfade);
-  const speicher = o.speicher === undefined ? (o.platte === "kaputt" ? null : o.platte) : o.speicher;
-  if (speicher !== null) ({ index, stamps } = await bestand(adapter(), speicher, o.pfade));
-
-  let aufruf = 0;
-  const embed = vi.fn(async (texts: string[]) => (o.embed ?? ((t) => vektoren(1)(t)))(texts, ++aufruf));
-  const li = new LiveIndexer(a as never, "_vaultrag", { ping: async () => true, embed } as unknown as Embedder, o.modell, { dim: DIM });
-  if (index) li.init(index, stamps); else li.markUnready();
-
-  const weg = new Set<string>();
-  const neu = new Set<string>();
-  const berichte: ReindexReport[] = [];
-  const echt = li.reindexAll.bind(li);
-  li.reindexAll = async (...args) => { const r = await echt(...args); berichte.push(r); return r; };
-
-  const proto = VaultRagPlugin.prototype as unknown as Record<string, unknown>;
-  const da = (p: string) => !weg.has(p) && (o.pfade.includes(p) || neu.has(p));
-  const fake: Record<string, unknown> = {};
-  Object.assign(fake, {
-    liveIndexer: li,
-    countedEmbedder: () => ({ ping: async () => true, embed }),
-    runningIndexers: new Set<LiveIndexer>(),
-    whileRunning: proto.whileRunning,
-    ...neuaufbauMitglieder(),
-    reindexVault: proto.reindexVault,
-    cancelRunningReindex: proto.cancelRunningReindex,
-    drainPending: proto.drainPending,
-    noteDrainBlock: proto.noteDrainBlock,
-    persistBlockedMessage: proto.persistBlockedMessage,
-    runIndexOp: proto.runIndexOp,
-    indexOpsRunning: 0,
-    indexOpChain: Promise.resolve(),
-    drainBlock: null,
-    drainFailedReported: new Set<string>(),
-    drainEmbedFailures: 0,
-    lastPersistBlock: null,
-    index,
-    indexHealthy: index !== null,
-    pause: { isPaused: () => false },
-    embedderReady: async () => true,
-    vaultMarkdownPaths: () => o.pfade.filter(da),
-    statusBar: { reveal: () => () => undefined },
-    updateStatusBar: () => undefined,
-    embeddingProgress: { isEmbedding: false, reindex: null as unknown, embeddedNotes: 0 },
-    emptyNotePaths: new Set<string>(),
-    underEmbedOp: async (_op: string, fn: () => Promise<unknown>) => fn(),
-    stampOf: () => [1, 1] as [number, number],
-    stampGap: new StampGap(),
-    refresh: vi.fn(),
-    snapshotIndex: vi.fn(async () => undefined),
-    adoptOwnIndexWrite: async () => undefined,
-    syncProgress: () => undefined,
-    pendingQueue: new PendingQueue(a as never, "_vaultrag"),
-    settings: { showStatusBar: true, indexDir: "_vaultrag" },
-    app: { vault: {
-      adapter: { read: async (p: string) => { if (!da(p)) throw new Error("weg: " + p); return inhalt(p); } },
-      getAbstractFileByPath: (p: string) => (da(p) ? { path: p } : null),
-    } },
-  });
-
-  const meldungenAb = (Notice as unknown as { instances: unknown[] }).instances.length;
-  return {
-    fake, li, embed, weg, neu, platte: a, stamps,
-    vorher: a.written.get(DATEI) as ArrayBuffer,
-    suchindex: index,
-    lauf: () => (fake.reindexVault as () => Promise<boolean>).call(fake),
-    abbrechen: () => (fake.cancelRunningReindex as () => boolean).call(fake),
-    drain: () => (fake.drainPending as () => Promise<void>).call(fake),
-    bericht: () => berichte.at(-1)!,
-    meldungen: () => (Notice as unknown as { instances: { message: string }[] }).instances.slice(meldungenAb).map((n) => n.message),
-    wartend: () => (JSON.parse((a.written.get("_vaultrag/pending.json") as string | undefined) ?? "[]") as string[]),
-  };
-}
-
-function container(platte: Platte) {
-  const { manifest, paths, matrix } = decodeContainer(platte.written.get(DATEI) as ArrayBuffer);
-  const zeilen = new Int8Array(matrix);
-  const achse = (p: string) => { const r = paths.indexOf(p); return zeilen[r * DIM] === 127 ? "alt" : zeilen[r * DIM + 1] === 127 ? "neu" : "?"; };
-  return { modell: (manifest as unknown as { embedding_model: string }).embedding_model, paths, achse };
-}
-const unveraendert = (x: { platte: Platte; vorher: ArrayBuffer }) => Buffer.from(x.platte.written.get(DATEI) as ArrayBuffer).equals(Buffer.from(x.vorher));
-const faellt = () => { throw new Error("connect ECONNREFUSED"); };
-const abDerZweitenAnfrage = (t: string[], n: number) => (n === 1 ? vektoren(1)(t) : faellt());
-const HELD = "The rebuild is incomplete, so nothing was written";
 
 describe("Endpunktausfall während des Voll-Reindex, Modell unverändert", () => {
   const pfade = pfadeBis(50);

@@ -1,22 +1,21 @@
 /** Die Aktionen des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, angemeldet über obsidian-kit `registerCliActions`).
  *
  *  Die Handler übersetzen nur: Parameter hinein, `CliOutcome` heraus. Gelesen wird über die Plugin-API v1 (`related`, `search`, `status`),
- *  geschaltet über denselben `EmbeddingPause`-Kern wie Befehl, Statusleiste und Einstellungen. Obsidian-frei: der Zugriff auf das
+ *  geschaltet über denselben `EmbeddingPause`-Kern wie Befehl, Statusleiste und Einstellungen, neu indiziert über dieselbe Lauf-Sperre. Obsidian-frei: der Zugriff auf das
  *  laufende Plugin kommt als {@link CliHost} herein (verdrahtet in `main.ts`).
  *
  *  Die Texte sind Englisch und laufen nicht durch `t()`: sie lesen Skripte und Agenten. Keine Antwort trägt eine Endpunkt-Adresse,
  *  ein Token oder Notizinhalt. */
 
 import type { CliAction, CliCall } from "./vendor/kit-obsidian/cli-actions";
-import { CliActionError, type CliOutcome } from "./vendor/kit/cli-contract";
+import { CliActionError, cliNumberParam, cliStateText, type CliOutcome } from "./vendor/kit/cli-contract";
 import { errorMessage } from "./vendor/kit/error-message";
-import { parseNumeric } from "./vendor/kit/num";
 import { EmbeddingPauseStorageError, type EmbeddingPause } from "./embedding_pause";
 import type { ApiResult, VaultRetrievalApi } from "./plugin_api";
+import type { ReindexPlan, ReindexStart, ReindexState } from "./reindex_run";
 
 const LIMIT_DEFAULT = 10;
 const LIMIT_MAX = 100;
-const STATE_TEXT_MAX = 200;
 
 /** Was die Aktionen vom laufenden Plugin brauchen. Alles als Getter oder Aufruf: Index, Warteschlange und Modell wechseln zur Laufzeit. */
 export interface CliHost {
@@ -31,6 +30,15 @@ export interface CliHost {
   indexDelta(): { embedded: number; total: number; healthy: boolean; emptyCount: number; stampGap: { kind: "none" } | { kind: "some"; unstamped: number } | { kind: "no-stamps" } };
   mcpRunning(): boolean;
   embeddingModel(): string;
+  indexFolder(): string;
+  /** Der Voll-Reindex: dieselben Methoden wie Befehl und Knopf (`reindexPlan`, `startReindex`, Abbruch). */
+  reindex: {
+    plan(): ReindexPlan;
+    start(): Promise<ReindexStart>;
+    /** `false`: es lief keiner. Den Nachzug fehlender Notizen bricht das nicht ab. */
+    cancel(): boolean;
+    state(): ReindexState;
+  };
 }
 
 type Refusal = Extract<ApiResult, { ok: false }>;
@@ -58,19 +66,11 @@ function usage(message: string): CliActionError {
 }
 
 function limitOf(call: CliCall): number {
-  const raw = call.values["limit"];
-  if (raw === undefined) return LIMIT_DEFAULT;
-  const n = parseNumeric(raw);
-  if (n === null || !Number.isInteger(n) || n < 1 || n > LIMIT_MAX) throw usage(`limit takes a whole number from 1 to ${LIMIT_MAX}`);
-  return n;
+  return cliNumberParam(call.values, "limit", { fallback: LIMIT_DEFAULT, min: 1, max: LIMIT_MAX, whole: true });
 }
 
-function minSimilarityOf(call: CliCall): number | undefined {
-  const raw = call.values["min-similarity"];
-  if (raw === undefined) return undefined;
-  const n = parseNumeric(raw);
-  if (n === null || n < -1 || n > 1) throw usage("min-similarity takes a number from -1 to 1");
-  return n;
+function minSimilarityOf(host: CliHost, call: CliCall): number {
+  return cliNumberParam(call.values, "min-similarity", { fallback: host.minSimilarity(), min: -1, max: 1 });
 }
 
 function hitsOutcome(result: ApiResult, about: string, data: Record<string, unknown>): CliOutcome {
@@ -98,13 +98,13 @@ function related(host: CliHost): CliAction {
     params: LIST_PARAMS,
     run: async (call) => {
       const limit = limitOf(call);
-      const minSim = minSimilarityOf(call);
+      const minSim = minSimilarityOf(host, call);
       const named = call.target?.kind === "file" ? call.target.file.path : null;
       const note = named ?? host.activeNotePath();
       if (note === null) throw usage("no note is open: name one with path= or file=");
-      const result = await host.api.related(note, { k: limit, ...(minSim === undefined ? {} : { minSim }) });
+      const result = await host.api.related(note, { k: limit, minSim });
       return hitsOutcome(result, `related to ${note}${named === null ? " (the active note)" : ""}`, {
-        note, active_note: named === null, limit, min_similarity: minSim ?? host.minSimilarity(),
+        note, active_note: named === null, limit, min_similarity: minSim,
       });
     },
   };
@@ -120,16 +120,16 @@ function search(host: CliHost): CliAction {
       const query = (call.values["query"] ?? "").trim();
       if (query === "") throw usage("query is empty");
       const limit = limitOf(call);
-      const minSim = minSimilarityOf(call);
+      const minSim = minSimilarityOf(host, call);
       let result: ApiResult;
       try {
-        result = await host.api.search(query, { k: limit, ...(minSim === undefined ? {} : { minSim }) });
+        result = await host.api.search(query, { k: limit, minSim });
       } catch (e) {
         // Der Fehlertext kann die Adresse des Endpunkts tragen: er bleibt in der Konsole.
         console.error("[vault-retrieval] CLI search failed:", errorMessage(e));
         throw new CliActionError("failed", "the search failed; the developer console has the details");
       }
-      return hitsOutcome(result, `in the index for the query "${query}"`, { query, limit, min_similarity: minSim ?? host.minSimilarity() });
+      return hitsOutcome(result, `in the index for the query "${query}"`, { query, limit, min_similarity: minSim });
     },
   };
 }
@@ -174,18 +174,130 @@ function pauseSwitch(host: CliHost, paused: boolean): CliAction {
   };
 }
 
-function oneLineShort(text: string): string {
-  return Array.from(text.replace(/\s+/g, " ").trim()).slice(0, STATE_TEXT_MAX).join("");
+const notes = (n: number) => `${n} note${n === 1 ? "" : "s"}`;
+const modelName = (model: string) => cliStateText(model) || "the configured embedding model";
+
+function alreadyRunning(): CliActionError {
+  return new CliActionError("refused", "a full reindex is already running",
+    "vault-retrieval:status shows how far it is; vault-retrieval:reindex-cancel stops it.");
+}
+
+function healing(): CliActionError {
+  return new CliActionError("refused", "missing notes are being added to the index right now", "Try again when that is done.");
+}
+
+function pausedRefusal(): CliActionError {
+  return new CliActionError("refused", "embedding is paused on this machine, so a run would only wait", "Run vault-retrieval:resume first.");
+}
+
+/** Was einen Voll-Reindex jetzt verhindert, ohne Netz festzustellen; Probelauf und echter Lauf fragen dasselbe. */
+function checkReindexPossible(host: CliHost): void {
+  const state = host.reindex.state();
+  if (state.running) throw alreadyRunning();
+  if (state.healing) throw healing();
+  if (host.api.status().paused) throw pausedRefusal();
+}
+
+function reindexOutcome(plan: ReindexPlan, verb: "Would start" | "Started"): CliOutcome {
+  const n = plan.paths.length;
+  return {
+    summary: n === 0
+      ? "There is no note to index."
+      : `${verb} a full reindex: ${notes(n)} embedded again with ${modelName(plan.model)}, the index files are overwritten.`,
+    effect: n === 0 ? "unchanged" : "started",
+    data: { notes: n, model: cliStateText(plan.model) },
+  };
+}
+
+function notStarted(reason: Extract<ReindexStart, { started: false }>["reason"]): CliActionError {
+  switch (reason) {
+    case "running":
+      return alreadyRunning();
+    case "healing":
+      return healing();
+    case "unreachable":
+      return new CliActionError("failed", "the embedding endpoint did not answer, or none is set up",
+        "Check the embedding endpoint in the settings of the plugin.", { effect: "unchanged" });
+    case "cancelled":
+      return new CliActionError("refused", "the run was cancelled before it began");
+  }
+}
+
+function reindex(host: CliHost): CliAction {
+  return {
+    name: "reindex",
+    description: "Rebuild the whole index: every note is embedded again and the index files are overwritten. Answers as soon as the run has started; "
+      + "the status command shows reindexing, reindex_done, reindex_total and last_reindex. Search answers from the old index until the run ends; "
+      + "while the embedding model is unchanged, intermediate states are written to disk during the run. Refused while embedding is paused, "
+      + "while a full reindex runs and while missing notes are being added. A note whose embedding fails is missing from the new index and queued for a later try: "
+      + "an endpoint that stops answering during the run leaves the index without those notes.",
+    writes: true,
+    dryRun: true,
+    confirm: "overwrite",
+    writesTo: { description: "The index folder of the plugin settings; a finished run also keeps a backup in the plugin folder.", state: "index_folder" },
+    runs: { state: "reindexing", cancel: "reindex-cancel" },
+    preview: () => {
+      checkReindexPossible(host);
+      return reindexOutcome(host.reindex.plan(), "Would start");
+    },
+    run: async () => {
+      checkReindexPossible(host);
+      const planned = host.reindex.plan();
+      if (planned.paths.length === 0) return reindexOutcome(planned, "Started");
+      let start: ReindexStart;
+      try {
+        start = await host.reindex.start();
+      } catch (e) {
+        console.error("[vault-retrieval] CLI reindex failed:", errorMessage(e));
+        throw new CliActionError("failed", "the reindex could not be started; the developer console has the details");
+      }
+      if (!start.started) throw notStarted(start.reason);
+      return reindexOutcome(start.plan, "Started");
+    },
+  };
+}
+
+function reindexCancel(host: CliHost): CliAction {
+  const answer = (running: boolean, dry: boolean): CliOutcome => {
+    const { done, total } = host.reindex.state();
+    return {
+      summary: !running
+        ? "No full reindex is running."
+        : `${dry ? "Would ask" : "Asked"} the running full reindex to stop (${done} of ${total} notes done); it ends at the next group boundary.`,
+      effect: running ? "changed" : "unchanged",
+      data: running ? { done, total } : {},
+    };
+  };
+  return {
+    name: "reindex-cancel",
+    description: "Stop a running full reindex. It takes effect at the next group boundary: a request already sent is waited for (it has no deadline of its own), "
+      + "and while embedding is paused it takes effect only after resume. Afterwards the index holds the new rows computed so far and the old rows for the rest; "
+      + "if the index on disk was built with another embedding model, nothing is written, the old index stays and the new rows are lost. "
+      + "Adding missing notes is not stopped by this.",
+    writes: true,
+    dryRun: true,
+    stateOnly: true,
+    preview: () => answer(host.reindex.state().running, true),
+    run: () => {
+      const before = answer(host.reindex.state().running, false);
+      return host.reindex.cancel() ? before : answer(false, false);
+    },
+  };
 }
 
 /** Der Zustand für `vault-retrieval:status`: nur kurze Werte, keine Netzprüfung, kein Modellaufruf. */
 function stateOf(host: CliHost): Record<string, unknown> {
   const status = host.api.status();
   const delta = host.indexDelta();
+  const run = host.reindex.state();
   return {
     indexed: status.indexed,
     note_count: status.noteCount,
-    reindexing: status.reindexing,
+    // Nur der Voll-Reindex: anders als `status().reindexing` der Plugin-API, das auch beim Nachzug wahr ist. Ein Aufrufer erkennt daran das Ende seines Laufs.
+    reindexing: run.running,
+    reindex_done: run.done,
+    reindex_total: run.total,
+    last_reindex: run.last,
     paused: status.paused,
     queued_notes: host.queuedNotes(),
     notes_covered: delta.embedded,
@@ -195,14 +307,15 @@ function stateOf(host: CliHost): Record<string, unknown> {
     unstamped_rows: delta.stampGap.kind === "some" ? delta.stampGap.unstamped : 0,
     index_without_stamps: delta.stampGap.kind === "no-stamps",
     mcp_running: host.mcpRunning(),
-    embedding_model: oneLineShort(host.embeddingModel()),
+    embedding_model: cliStateText(host.embeddingModel()),
+    index_folder: cliStateText(host.indexFolder()),
   };
 }
 
 /** Beschreibungen und Zustand für `registerCliActions(plugin, actions, { state })`. */
 export function cliBinding(host: CliHost): { actions: CliAction[]; state: () => Record<string, unknown> } {
   return {
-    actions: [related(host), search(host), pauseSwitch(host, true), pauseSwitch(host, false)],
+    actions: [related(host), search(host), pauseSwitch(host, true), pauseSwitch(host, false), reindex(host), reindexCancel(host)],
     state: () => stateOf(host),
   };
 }

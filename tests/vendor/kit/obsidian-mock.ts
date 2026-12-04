@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.118.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.119.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -476,10 +476,9 @@ export class Plugin {
   /** CLI-Handler nach Befehlsname (`registerCliHandler`, Obsidian ≥ 1.12.2). Ein Test ruft sie mit {@link runCli} auf. Wer eine App ohne
    *  die API nachstellt (unter 1.12.2), setzt die Methode am Exemplar auf `undefined`. */
   cliHandlers: Record<string, { description: string; flags: Record<string, { value?: string; description: string; required?: boolean }> | null; handler: (params: Record<string, string>) => string | Promise<string> }> = {};
-  /** Wie Obsidian laut Typdatei: ein schon angemeldeter Befehlsname wirft („Attempting to register a command that is already registered will
-   *  throw an Error“). Der Wortlaut des echten Fehlers ist nicht gemessen. */
+  /** Wie Obsidian: ein schon angemeldeter Befehlsname wirft, im gemessenen Wortlaut (Obsidian 1.16.0, Linie cli-shell 2026-12-04). */
   registerCliHandler(command: string, description: string, flags: any, handler: any): void {
-    if (Object.prototype.hasOwnProperty.call(this.cliHandlers, command)) throw new Error(`CLI command "${command}" is already registered`);
+    if (Object.prototype.hasOwnProperty.call(this.cliHandlers, command)) throw new Error(`Command "${command}" is already registered as a handler.`);
     this.cliHandlers[command] = { description, flags: flags ?? null, handler };
   }
   __protocolHandlers: Record<string, (params: Record<string, string>) => void> = {};
@@ -991,11 +990,21 @@ export class MockSheet {
 }
 
 /** Ruft einen über `registerCliHandler` angemeldeten Befehl auf, wie es das CLI tut: Parameter als Text, ein Schalter als `"true"`.
- *  Wirft, wenn der Befehl nicht angemeldet ist, und nennt die angemeldeten (ein Tippfehler im Test soll nicht wie eine leere Antwort aussehen). */
+ *  Wirft, wenn der Befehl nicht angemeldet ist, und nennt die angemeldeten (ein Tippfehler im Test soll nicht wie eine leere Antwort aussehen).
+ *  Wie das echte CLI (gemessen an Obsidian 1.16.0): Fehlt ein Parameter, den die Anmeldung als Pflicht gemeldet hat, antwortet das CLI selbst
+ *  mit zwei Zeilen und ruft den Handler nicht (`Error: Missing required parameter: …` und `Usage: …`), auch mit `format=json`. */
 export async function runCli(plugin: any, command: string, params: Record<string, string> = {}): Promise<string> {
-  const handlers: Record<string, { handler: (p: Record<string, string>) => string | Promise<string> }> = plugin?.cliHandlers ?? {};
+  type Flags = Record<string, { value?: string; required?: boolean }> | null;
+  const handlers: Record<string, { flags?: Flags; handler: (p: Record<string, string>) => string | Promise<string> }> = plugin?.cliHandlers ?? {};
   const entry = Object.prototype.hasOwnProperty.call(handlers, command) ? handlers[command] : undefined;
   if (entry === undefined) throw new Error(`runCli: "${command}" ist nicht angemeldet (angemeldet: ${Object.keys(handlers).join(", ") || "nichts"})`);
+  const flags = Object.entries(entry.flags ?? {});
+  const shown = (name: string, value?: string): string => (value === undefined ? name : `${name}=${value}`);
+  const missing = flags.find(([name, f]) => f.required === true && !Object.prototype.hasOwnProperty.call(params, name));
+  if (missing !== undefined) {
+    const usage = flags.map(([name, f]) => (f.required === true ? shown(name, f.value) : `[${shown(name, f.value)}]`)).join(" ");
+    return `Error: Missing required parameter: ${shown(missing[0], missing[1].value)}\nUsage: ${command}${usage === "" ? "" : ` ${usage}`}`;
+  }
   return await entry.handler({ ...params });
 }
 

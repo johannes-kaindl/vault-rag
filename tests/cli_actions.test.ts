@@ -137,15 +137,15 @@ const text = (plugin: Loaded, action: string, params: Record<string, string> = {
 const hitPaths = (e: Envelope) => (e.data?.["hits"] as { path: string }[]).map((h) => h.path);
 
 describe("CLI: Anmeldung", () => {
-  it("onload meldet den Statusbefehl und die vier Aktionen an, ohne Mängel", async () => {
+  it("onload meldet den Statusbefehl und die sechs Aktionen an, ohne Mängel", async () => {
     const { plugin } = await load();
-    expect(Object.keys(plugin.cliHandlers)).toEqual(["status", "related", "search", "pause", "resume"].map((a) => `vault-retrieval:${a}`));
+    expect(Object.keys(plugin.cliHandlers)).toEqual(["status", "related", "search", "pause", "resume", "reindex", "reindex-cancel"].map((a) => `vault-retrieval:${a}`));
     expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("CLI:"));
     const fresh = new (VaultRagPlugin as unknown as new (a: unknown, m: unknown) => Loaded)(makeFakeApp(), manifest);
     Object.assign(fresh, { api: plugin.api, settings: { minSim: 0.3 } });
     const registration = (fresh as unknown as { registerCli(): { defects: string[]; commands: string[] } }).registerCli();
     expect(registration.defects).toEqual([]);
-    expect(registration.commands).toHaveLength(5);
+    expect(registration.commands).toHaveLength(7);
   });
 
   it("auf einer App ohne die API lädt das Plugin und meldet nichts an", async () => {
@@ -163,6 +163,7 @@ describe("CLI: status", () => {
     const parsed = JSON.parse(out) as Envelope;
     expect(validateCliStatus(parsed)).toEqual([]);
     expect(parsed.data?.["state"]).toEqual({
+      index_folder: "_vaultrag", reindex_done: 0, reindex_total: 0, last_reindex: "",
       indexed: true, note_count: 3, reindexing: false, paused: false, queued_notes: 1, notes_covered: 3, notes_in_vault: 3, notes_empty: 0,
       index_healthy: true, unstamped_rows: 0, index_without_stamps: false, mcp_running: false, embedding_model: MODEL,
     });
@@ -252,7 +253,7 @@ describe("CLI: search", () => {
   it.each([[{}], [{ query: "" }], [{ query: "   " }]])("ohne Anfrage (%o) ist es usage", async (params) => {
     const { plugin } = await load();
     net.mockClear();
-    expect((await json(plugin, "search", params as Record<string, string>)).error?.code).toBe("usage");
+    expect((await json(plugin, "search", params)).error?.code).toBe("usage");
     expect(net).not.toHaveBeenCalled();
   });
 
@@ -373,7 +374,7 @@ describe("CLI: pause und resume", () => {
 
   it.each([[{ path: "Notes/Alpha.md" }], [{ all: "true" }], [{ yes: "true" }]])("nimmt %o nicht an", async (params) => {
     const { plugin, writes } = await load();
-    expect((await json(plugin, "pause", params as Record<string, string>)).error?.code).toBe("usage");
+    expect((await json(plugin, "pause", params)).error?.code).toBe("usage");
     expect(writes()).toEqual([]);
   });
 });
@@ -472,6 +473,18 @@ describe("Nachzug und Voll-Reindex weisen einander ab", () => {
     expect(await lauf).toBe(true);
   });
 
+  it("der Befehl zum Abbrechen sagt beim Nachzug, dass er sich nicht abbrechen lässt", async () => {
+    const { plugin, p } = await mitLuecke();
+    const tor = embeddingTor();
+    const nachzug = p.healVault();
+    await bisAnfrage(tor.anfragen);
+    const vorher = meldungen().length;
+    (plugin as unknown as { commands: { id: string; callback(): void }[] }).commands.find((c) => c.id === "cancel-reindex")!.callback();
+    expect(meldungen().slice(vorher)).toEqual(["Adding missing notes cannot be cancelled; it ends on its own."]);
+    tor.auf();
+    await nachzug;
+  });
+
   it("ein Nachzug, der scheitert, gibt den Platz wieder frei", async () => {
     const { p } = await mitLuecke();
     (p as unknown as { runHeal(): Promise<void> }).runHeal = async () => { throw new Error("kaputt"); };
@@ -513,5 +526,239 @@ describe("Nachzug und Voll-Reindex weisen einander ab", () => {
     await heilung;
     expect(p.indexHealthy).toBe(true);
     expect(await p.reindexVault()).toBe(true);
+  });
+});
+
+const stateOfStatus = async (plugin: Loaded) => {
+  const parsed = JSON.parse(await runCli(plugin, "vault-retrieval:status", { format: "json" })) as Envelope;
+  expect(validateCliStatus(parsed)).toEqual([]);
+  return parsed.data?.["state"] as Record<string, unknown>;
+};
+const einbettungen = () => net.mock.calls.filter((c) => (c[0] as { url: string }).url.endsWith("/v1/embeddings"));
+const indexSchreibt = (writes: string[]) => writes.filter((w) => w.includes(CONTAINER_FILE));
+
+/** `anzahl` Notizen mit Text: mehr als eine Gruppe (32 Abschnitte), damit ein Abbruch eine Grenze hat. */
+async function mitVielen(anzahl: number) {
+  const rig = await load();
+  const app = (rig.plugin as unknown as { app: ReturnType<typeof makeFakeApp> }).app;
+  const viele = Array.from({ length: anzahl }, (_, i) => Object.assign(new TFile(`Many/n${String(i).padStart(3, "0")}.md`), { stat: { ctime: 1, mtime: 1, size: 1 } }));
+  for (const f of viele) rig.files.set(f.path, `# ${f.path}\nEin Inhalt, lang genug für genau einen Chunk in der Notiz.`);
+  app.vault.getMarkdownFiles.mockReturnValue(viele);
+  return { ...rig, p: rig.plugin as unknown as Laeufe };
+}
+
+const bisRuhe = async (plugin: Loaded) => {
+  for (let i = 0; i < 200; i++) { if ((await stateOfStatus(plugin))["reindexing"] === false) return; await settle(); }
+  throw new Error("der Lauf endet nicht");
+};
+
+describe("CLI: reindex", () => {
+  it("die Beschreibung trägt Rückfrage, Schreibort und Lauf", async () => {
+    const { plugin } = await load();
+    const parsed = JSON.parse(await runCli(plugin, "vault-retrieval:status", { format: "json" })) as Envelope;
+    const actions = parsed.data?.["actions"] as Record<string, unknown>[];
+    const byName = (n: string) => actions.find((a) => a["name"] === `vault-retrieval:${n}`)!;
+    expect(byName("reindex")).toMatchObject({ writes: true, confirm: "overwrite", writes_to: { state: "index_folder" }, runs: { state: "reindexing", cancel: "vault-retrieval:reindex-cancel" } });
+    expect(byName("reindex-cancel")).toMatchObject({ writes: true, state_only: true });
+  });
+
+  it("ohne overwrite: refused mit der Vorschau, nichts geschrieben, nichts gestartet, nichts gesendet", async () => {
+    const { plugin, writes } = await mitLuecke();
+    net.mockClear();
+    const e = await json(plugin, "reindex");
+    expect(e.ok).toBe(false);
+    expect(e.error?.code).toBe("refused");
+    expect(e.data).toEqual({ notes: 4, model: MODEL, planned: { effect: "started", paths: [] } });
+    expect((await stateOfStatus(plugin))["reindexing"]).toBe(false);
+    expect(net.mock.calls).toEqual([]);
+    expect(writes()).toEqual([]);
+  });
+
+  it("Probelauf plant started, ohne zu schreiben oder zu senden", async () => {
+    const { plugin, writes } = await mitLuecke();
+    net.mockClear();
+    const e = await json(plugin, "reindex", { "dry-run": "true" });
+    expect(e).toMatchObject({ ok: true, effect: "none", dry_run: true, planned: { effect: "started", paths: [] }, data: { notes: 4, model: MODEL } });
+    expect(net.mock.calls).toEqual([]);
+    expect(writes()).toEqual([]);
+    expect((await stateOfStatus(plugin))["reindexing"]).toBe(false);
+  });
+
+  it("mit overwrite: antwortet started, während der Lauf rechnet; zweiter Start refused; danach steht done im Zustand", async () => {
+    const { plugin, writes } = await mitLuecke();
+    const tor = embeddingTor();
+    const e = await json(plugin, "reindex", { overwrite: "true" });
+    expect(e).toMatchObject({ ok: true, effect: "started", paths: [], data: { notes: 4, model: MODEL } });
+    await bisAnfrage(tor.anfragen);
+    expect(await stateOfStatus(plugin)).toMatchObject({ reindexing: true, reindex_done: 0, reindex_total: 4, last_reindex: "" });
+    for (const params of [{ overwrite: "true" }, {}, { "dry-run": "true" }] as Record<string, string>[]) {
+      const zweiter = await json(plugin, "reindex", params);
+      expect(zweiter.error?.code, JSON.stringify(params)).toBe("refused");
+      expect(zweiter.error?.message).toBe("a full reindex is already running");
+    }
+    expect(tor.anfragen).toHaveLength(1);
+    expect(indexSchreibt(writes())).toEqual([]);
+    tor.auf();
+    await bisRuhe(plugin);
+    expect(await stateOfStatus(plugin)).toMatchObject({ reindexing: false, reindex_done: 0, reindex_total: 0, last_reindex: "done" });
+    expect(indexSchreibt(writes()).length).toBeGreaterThan(0);
+    expect((await json(plugin, "reindex", { overwrite: "true" })).effect).toBe("started");
+    await bisRuhe(plugin);
+  });
+
+  it("pausiert: refused mit Hinweis auf resume, auch im Probelauf, nichts gesendet", async () => {
+    const { plugin, writes } = await mitLuecke();
+    await json(plugin, "pause");
+    net.mockClear();
+    const vorher = writes().length;
+    for (const params of [{ overwrite: "true" }, { "dry-run": "true" }] as Record<string, string>[]) {
+      const e = await json(plugin, "reindex", params);
+      expect(e.error?.code).toBe("refused");
+      expect(e.error?.hint).toContain("vault-retrieval:resume");
+    }
+    expect(net.mock.calls).toEqual([]);
+    expect(writes()).toHaveLength(vorher);
+    expect((await stateOfStatus(plugin))["reindexing"]).toBe(false);
+  });
+
+  it("während fehlende Notizen nachgezogen werden: refused, auch im Probelauf und ohne overwrite; reindexing bleibt falsch", async () => {
+    const { plugin, p } = await mitLuecke();
+    const tor = embeddingTor();
+    const nachzug = p.healVault();
+    await bisAnfrage(tor.anfragen);
+    expect(plugin.api.status().reindexing).toBe(true);
+    expect(await stateOfStatus(plugin)).toMatchObject({ reindexing: false, reindex_total: 0 });
+    for (const params of [{ overwrite: "true" }, {}, { "dry-run": "true" }] as Record<string, string>[]) {
+      expect((await json(plugin, "reindex", params)).error, JSON.stringify(params)).toMatchObject({ code: "refused", message: "missing notes are being added to the index right now" });
+    }
+    tor.auf();
+    await nachzug;
+  });
+
+  it("reindex-cancel lässt den Nachzug laufen: er zieht alle fehlenden Notizen nach", async () => {
+    const { plugin, p } = await mitVielen(100);
+    const tor = embeddingTor();
+    const nachzug = p.healVault();
+    await bisAnfrage(tor.anfragen);
+    expect((await json(plugin, "reindex-cancel")).effect).toBe("unchanged");
+    tor.auf();
+    await nachzug;
+    expect(plugin.api.status().noteCount).toBe(INDEXED.length + 100);
+  });
+
+  it("Endpunkt antwortet nicht: failed ohne Adresse, nichts geschrieben", async () => {
+    const { plugin, writes } = await mitLuecke();
+    endpointUp = false;
+    const out = await runCli(plugin, "vault-retrieval:reindex", { overwrite: "true", format: "json" });
+    const e = JSON.parse(out) as Envelope;
+    expect(e).toMatchObject({ ok: false, effect: "unchanged", error: { code: "failed" } });
+    expect(out).not.toMatch(/localhost|127\.0\.0\.1|http/);
+    expect(indexSchreibt(writes())).toEqual([]);
+    expect((await stateOfStatus(plugin))["reindexing"]).toBe(false);
+  });
+
+  it("Abbruch, bevor der Lauf begann: refused", async () => {
+    const { plugin } = await mitLuecke();
+    let auf!: () => void;
+    const zu = new Promise<void>((r) => { auf = r; });
+    (plugin as unknown as { embedderReady(): Promise<boolean> }).embedderReady = async () => { await zu; return true; };
+    const lauf = json(plugin, "reindex", { overwrite: "true" });
+    await settle();
+    expect((await json(plugin, "reindex-cancel")).effect).toBe("changed");
+    auf();
+    expect((await lauf).error).toMatchObject({ code: "refused", message: "the run was cancelled before it began" });
+  });
+
+  it("ein geworfener Fehler beim Start geht nicht mit seinem Wortlaut hinaus", async () => {
+    const { plugin } = await mitLuecke();
+    (plugin as unknown as { embedderReady(): Promise<boolean> }).embedderReady = async () => { throw new Error("connect http://10.0.0.5:1234 refused"); };
+    const out = await runCli(plugin, "vault-retrieval:reindex", { overwrite: "true", format: "json" });
+    expect((JSON.parse(out) as Envelope).error?.code).toBe("failed");
+    expect(out).not.toContain("10.0.0.5");
+  });
+
+  it("ohne Notizen: unchanged, kein Lauf", async () => {
+    const { plugin, writes } = await load();
+    (plugin as unknown as { app: ReturnType<typeof makeFakeApp> }).app.vault.getMarkdownFiles.mockReturnValue([]);
+    net.mockClear();
+    for (const params of [{ overwrite: "true" }, {}] as Record<string, string>[]) expect(await json(plugin, "reindex", params)).toMatchObject({ ok: true, effect: "unchanged" });
+    expect((await json(plugin, "reindex", { "dry-run": "true" })).planned?.effect).toBe("unchanged");
+    expect(net.mock.calls).toEqual([]);
+    expect(writes()).toEqual([]);
+  });
+
+  it("einzelne Notizen ließen sich nicht einbetten: incomplete; keine einzige oder der Index ließ sich nicht schreiben: failed", async () => {
+    const { plugin, files } = await mitLuecke();
+    files.delete(UNINDEXED);
+    await json(plugin, "reindex", { overwrite: "true" });
+    await bisRuhe(plugin);
+    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("incomplete");
+    vorEinbettung = async (body) => { if (body.includes("Ein Inhalt")) throw new Error("down"); };
+    await json(plugin, "reindex", { overwrite: "true" });
+    await bisRuhe(plugin);
+    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("failed");
+    vorEinbettung = null;
+    await json(plugin, "reindex", { overwrite: "true" });
+    await bisRuhe(plugin);
+    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("incomplete");
+    (plugin as unknown as { app: ReturnType<typeof makeFakeApp> }).app.vault.adapter.writeBinary = (async () => { throw new Error("disk full"); }) as never;
+    await json(plugin, "reindex", { overwrite: "true" });
+    await bisRuhe(plugin);
+    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("failed");
+  });
+
+  it("nimmt weder delete noch einen Geltungsbereich", async () => {
+    const { plugin } = await load();
+    for (const params of [{ delete: "true" }, { folder: "Notes" }, { vault: "x" }] as Record<string, string>[]) expect((await json(plugin, "reindex", params)).error?.code).toBe("usage");
+  });
+});
+
+describe("CLI: reindex-cancel", () => {
+  it("ohne Lauf: unchanged, auch im Probelauf, nichts geschrieben", async () => {
+    const { plugin, writes } = await load();
+    expect(await json(plugin, "reindex-cancel")).toMatchObject({ ok: true, effect: "unchanged", paths: [], state_only: true });
+    expect((await json(plugin, "reindex-cancel", { "dry-run": "true" })).planned?.effect).toBe("unchanged");
+    expect(writes()).toEqual([]);
+  });
+
+  it("im Lauf: der Probelauf bricht nicht ab; der echte Aufruf meldet changed, und der Lauf endet als cancelled", async () => {
+    const { plugin } = await mitVielen(100);
+    const tor = embeddingTor();
+    await json(plugin, "reindex", { overwrite: "true" });
+    await bisAnfrage(tor.anfragen);
+    const probe = await json(plugin, "reindex-cancel", { "dry-run": "true" });
+    expect(probe).toMatchObject({ effect: "none", planned: { effect: "changed", paths: [] }, data: { done: 0, total: 100 } });
+    tor.auf();
+    await bisRuhe(plugin);
+    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("done");
+
+    const tor2 = embeddingTor();
+    await json(plugin, "reindex", { overwrite: "true" });
+    await bisAnfrage(tor2.anfragen);
+    expect(await json(plugin, "reindex-cancel")).toMatchObject({ ok: true, effect: "changed", paths: [], state_only: true, data: { done: 0, total: 100 } });
+    tor2.auf();
+    await bisRuhe(plugin);
+    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("cancelled");
+    expect(tor2.anfragen).toHaveLength(1);
+  });
+});
+
+describe("CLI: Parameter nach dem Kit-Helfer", () => {
+  it("fehlendes query, Brüche bei limit und vault= hinter dem Befehl sind usage im Umschlag", async () => {
+    const { plugin } = await load();
+    expect((await json(plugin, "search", {})).error?.code).toBe("usage");
+    for (const limit of ["1.5", "", "true", "0x2"]) expect((await json(plugin, "related", { path: "Notes/Alpha.md", limit })).error?.code, limit).toBe("usage");
+    expect((await json(plugin, "related", { path: "Notes/Alpha.md", vault: "x" })).error?.code).toBe("usage");
+  });
+
+  it("ein langer Modellname und Index-Ordner stehen gekürzt und einzeilig im Zustand", async () => {
+    const { plugin } = await load();
+    Object.assign(plugin, { embeddingModelInUse: `m\n${"x".repeat(400)}` });
+    (plugin as unknown as { settings: { indexDir: string } }).settings.indexDir = "d".repeat(400);
+    const state = await stateOfStatus(plugin);
+    for (const key of ["embedding_model", "index_folder"]) {
+      expect(Array.from(state[key] as string)).toHaveLength(200);
+      expect(state[key]).not.toContain("\n");
+    }
   });
 });

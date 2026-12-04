@@ -189,7 +189,7 @@ hub_view.ts       VaultRetrievalView (ItemView, VIEW_TYPE_HUB="vault-retrieval-h
                   heißt entsprechend `okit-hub-*`, nicht mehr `vault-rag-hub-*` — `styles.css`
                   trägt die Consumer-Hälfte (`HUB_CSS`), `scripts/shots.ts` greift auf dieselben
                   Klassen zu.
-cli_actions.ts    Die Befehle am Obsidian-CLI (`vault-retrieval:status|related|search|pause|resume`). Obsidian-frei:
+cli_actions.ts    Die Befehle am Obsidian-CLI (`vault-retrieval:status|related|search|pause|resume|reindex|reindex-cancel`). Obsidian-frei:
                   Beschreibungen und dünne Übersetzer, angemeldet in `main.ts` (`registerCli`) über das Kit.
 reindex_run.ts    Die Werte rund um den Start eines Voll-Reindex (`ReindexPlan`, `ReindexStart`, Meldung je Abweisungsgrund);
                   Sperre, Lauf und Abbruch selbst liegen in `main.ts`.

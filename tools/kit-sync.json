@@ -83,7 +83,7 @@
         "loopback",
         {
           "name": "is-record",
-          "ref": "0.100.0"
+          "ref": "0.101.0"
         },
         "regexp-escape",
         "fnv1a",
@@ -93,7 +93,7 @@
         "rounds",
         {
           "name": "cli-contract",
-          "ref": "0.100.0"
+          "ref": "0.101.0"
         }
       ]
     },
@@ -216,7 +216,7 @@
         "plugin-language",
         {
           "name": "cli-actions",
-          "ref": "0.118.0"
+          "ref": "0.119.0"
         }
       ],
       "rewrite": [
@@ -242,7 +242,7 @@
         "kit-css",
         {
           "name": "obsidian-mock",
-          "ref": "0.118.0"
+          "ref": "0.119.0"
         },
         "linear-probe"
       ]

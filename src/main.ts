@@ -42,7 +42,7 @@ import { obsidianSecretStore, secretStorageAvailable } from "./vendor/kit-obsidi
 import { withTimeout } from "./vendor/kit/timeout";
 import { LiveIndexer } from "./vendor/kit/live-indexer";
 import { createRunSlot, type Run } from "./vendor/kit/run-slot";
-import { REINDEX_NOT_STARTED, type ReindexPlan, type ReindexStart } from "./reindex_run";
+import { REINDEX_NOT_STARTED, type ReindexEnd, type ReindexPlan, type ReindexStart, type ReindexState } from "./reindex_run";
 import { PendingQueue } from "./pending_queue";
 import { SearchPanel, VIEW_TYPE_SEARCH, SearchResult } from "./search_view";
 import { ChatClient } from "./chat_client";
@@ -180,6 +180,7 @@ export default class VaultRagPlugin extends Plugin {
   private readonly reindexSlot = createRunSlot();
   /** Der startende oder laufende Voll-Reindex. Sein Signal trägt einen Abbruchwunsch auch dort, wo der Indexer ihn nicht kennt: vor dem Start und während seines Anlaufs. */
   private reindexRun: Run | null = null;
+  private lastReindex: ReindexEnd = "";
   /** Der Platz für höchstens einen Nachzug fehlender Notizen (`healVault`, Auto-Heal). Nachzug und Voll-Reindex weisen einander ab: beide rechnen auf demselben Indexer. */
   private readonly healSlot = createRunSlot();
   /** Embedding-Fehler im Drain seit dem Laden (gezählt je Versuch) und die Notizen, die schon gemeldet wurden. */
@@ -601,7 +602,7 @@ export default class VaultRagPlugin extends Plugin {
     this.addCommand({
       id: "cancel-reindex",
       name: t("command.cancelReindex"),
-      callback: () => { if (!this.cancelRunningReindex()) new Notice(t("main.noReindexRunning")); },
+      callback: () => { if (!this.cancelRunningReindex()) new Notice(t(this.healSlot.running() ? "main.healNotCancellable" : "main.noReindexRunning")); },
     });
 
     this.addCommand({
@@ -2143,14 +2144,22 @@ export default class VaultRagPlugin extends Plugin {
     this.stopIndexRuns();
   }
 
-  /** Bricht den startenden oder sichtbaren Lauf ab (Voll- oder Delta-Reindex). `false`: es lief keiner, nichts wurde angefasst. */
+  /** Bricht den startenden oder laufenden Voll-Reindex ab. `false`: es lief keiner, nichts wurde angefasst. Den Nachzug fehlender Notizen kann der Kit-Indexer
+   *  nicht abbrechen (`healMissing` prüft keine Abbruchmarke). */
   private cancelRunningReindex(): boolean {
-    if (this.reindexRun === null && this.embeddingProgress.reindex === null) return false;
+    if (this.reindexRun === null) return false;
     this.stopIndexRuns();
     return true;
   }
 
-  /** Bittet jeden Lauf (Voll-Reindex, Delta-Reindex, auch die Auto-Heal-Kaskade ohne Fortschrittszeile), an der nächsten Gruppengrenze aufzuhören. */
+  /** `reindexRun` steht vom Start bis zum Ende des Laufs: solange `running` wahr ist, weist `startReindex` ab. */
+  private reindexState(): ReindexState {
+    const running = this.reindexRun !== null;
+    const progress = running ? this.embeddingProgress.reindex : null;
+    return { running, healing: this.healSlot.running(), done: progress?.done ?? 0, total: progress?.total ?? 0, last: this.lastReindex };
+  }
+
+  /** Bittet den Voll-Reindex, an der nächsten Gruppengrenze aufzuhören. `cancelReindex` an den übrigen Indexern wirkt nur, wo ein `reindexAll` läuft. */
   private stopIndexRuns(): void {
     this.reindexRun?.abort();
     for (const li of this.runningIndexers) li.cancelReindex();
@@ -2183,6 +2192,7 @@ export default class VaultRagPlugin extends Plugin {
     const run = this.reindexSlot.begin();
     if (!run) return { started: false, reason: "running" };
     this.reindexRun = run;
+    const release = (): void => { this.reindexRun = null; run.finish(); };
     let finished: Promise<void> | null = null;
     try {
       const ready = await this.embedderReady();
@@ -2190,11 +2200,11 @@ export default class VaultRagPlugin extends Plugin {
       if (!ready) return { started: false, reason: "unreachable" };
       const plan = this.reindexPlan();
       finished = this.runReindex(plan, run)
-        .catch((e: unknown) => { console.warn("vault-rag: reindexVault failed", e); })
-        .finally(() => { run.finish(); });
+        .catch((e: unknown) => { this.lastReindex = "failed"; console.warn("vault-rag: reindexVault failed", e); })
+        .finally(release);
       return { started: true, plan, finished };
     } finally {
-      if (finished === null) { this.reindexRun = null; run.finish(); }
+      if (finished === null) release();
     }
   }
 
@@ -2258,6 +2268,7 @@ export default class VaultRagPlugin extends Plugin {
       // Bestand von Modell A im Speicher. `persist("reindex")` prüft kein Modell und stempelte diesen Bestand unter den Namen von Modell B (Index im falschen
       // Vektorraum, Zahl, Dimension und CRC unauffällig). Darum: nach Abbruch nur bei passendem Platten-Modell ein zweites Mal absichern, sonst nichts anfassen.
       if (report.cancelled && !(await li.checkModelAgainstDisk("heal")).allowed) {
+        this.lastReindex = "cancelled";
         notice.setMessage(t("main.indexingCancelledUnchanged", report.added, total));
         return;
       }
@@ -2279,17 +2290,18 @@ export default class VaultRagPlugin extends Plugin {
       }
       const retry = report.failed.filter((p) => !p.startsWith(".") && this.app.vault.getAbstractFileByPath(p) !== null);
       if (retry.length > 0) await this.pendingQueue.addMany(retry);
+      this.lastReindex = report.cancelled ? "cancelled" : report.failed.length === 0 ? "done" : report.added === 0 ? "failed" : "incomplete";
       notice.setMessage(report.cancelled
         ? t("main.indexingCancelled", report.added, total)
         : report.failed.length > 0
           ? t("main.indexingCompleteWithFailures", report.added, report.failed.length)
           : t("main.indexingComplete", report.added));
     } catch (e) {
+      this.lastReindex = "failed";
       console.warn("vault-rag: reindexVault failed", e);
       notice.setMessage(this.persistBlockedMessage(e, t("main.indexingFailed")));
     } finally {
       if (this.reindexingIndexer === li) this.reindexingIndexer = null;
-      if (this.reindexRun === run) this.reindexRun = null;
       this.embeddingProgress.reindex = null;
       this.embeddingProgress.isEmbedding = false;
       await this.adoptOwnIndexWrite();   // Zwischenstände und Endstand von `index.bin` sind eigene Schreibvorgänge
@@ -2466,6 +2478,13 @@ export default class VaultRagPlugin extends Plugin {
       indexDelta: () => this.indexDelta(),
       mcpRunning: () => this.mcpServerRunning(),
       embeddingModel: () => this.embeddingModelInUse,
+      indexFolder: () => this.settings.indexDir,
+      reindex: {
+        plan: () => this.reindexPlan(),
+        start: () => this.startReindex(),
+        cancel: () => this.cancelRunningReindex(),
+        state: () => this.reindexState(),
+      },
     });
     return registerCliActions(this, cli.actions, { state: cli.state });
   }

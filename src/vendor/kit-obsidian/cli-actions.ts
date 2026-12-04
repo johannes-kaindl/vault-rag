@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.118.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.119.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -29,9 +29,26 @@
  *    (true or false, a number, one line of text), and it has to show the place of every action that names one (`writesTo`). A status that
  *    breaks this answers `failed` and says why.
  *
- *  PROVISIONAL until the measurement at the real CLI is in (obsidian-shell stage 2, design section 11) and kept in one place each: which keys the
- *  CLI adds itself ({@link CLI_HOST_KEYS}), in which type a switch arrives (`textParams` takes `"true"` and `true`), and whether `required` is
- *  best declared to the CLI or only checked here (`flagsFor`). Not decided here at all: a time limit and long runs (start and poll).
+ *  - **A run that outlasts a call is started, not awaited.** An action described with `runs` answers `started` at once; the status command
+ *    shows under the named state key whether the run is under way, and lists the command that cancels it. `run` starts the work and returns;
+ *    a second start while one is under way is the plugin's `refused`.
+ *
+ *  - **What trails behind a run counts as the run.** A plugin that reacts to its own writes (an automatic that renames, relinks or reindexes
+ *    seconds later) keeps that reaction inside the scope the call named: "writes nothing outside the scope" holds for what follows the answer
+ *    as well. This module cannot see it; the plugin's own test does (found at filename-sanitizer: after a `folder=` run its automatic renamed
+ *    the folder itself). What Obsidian does as a consequence (it rewrites links after a rename) is said in the action's description.
+ *
+ *  Measured at the real CLI (Obsidian 1.16.0, a second instance, line cli-shell on 2026-12-04) and built in accordingly:
+ *  - Parameters arrive as text, a switch without a value as `"true"`; the CLI adds no key of its own ({@link CLI_HOST_KEYS} stays empty).
+ *  - An unknown parameter reaches the handler, and so does `vault=` behind the command, where it selects nothing: both are `usage` here.
+ *  - A parameter declared to the CLI as required is refused by the CLI itself when it is missing, in two lines outside the contract and
+ *    also under `format=json`. So nothing is declared as required (`flagsFor`): the description says "(required)", this module checks, and
+ *    the answer is the envelope.
+ *  - The CLI waits for an asynchronous handler (measured up to 60 s, nothing beyond) and runs two calls side by side.
+ *  - What a handler throws arrives as one line `Error: <text>`, and a returned text that starts so is not told apart from it. No handler of
+ *    this module throws, and a success in text form never starts with `Error:` (the contract's `cliText`). The exit code of the CLI for an
+ *    error is not measured: nothing here relies on it.
+ *  - A second registration of a name throws in the plugin; `registerCliActions` catches it and reports it as a defect.
  *
  *  New in the kit (2026-12-04, line cli-vertrag). No plugin carried a CLI binding before; the shape comes from the approved design and is formed
  *  at filename-sanitizer, epub-exporter and vault-retrieval. Tested against the mock only so far (`tests/cli-actions.test.ts`); the proof at the
@@ -44,8 +61,7 @@ import {
   type CliActionSpec, type CliFormat, type CliOutcome, type CliParamsCheck, type CliScope,
 } from "../kit/cli-contract";
 
-/** Keys the CLI itself puts into a handler's parameters and this module must not judge. PROVISIONAL: empty until the measurement says which
- *  keys arrive. */
+/** Keys the CLI itself puts into a handler's parameters and this module must not judge. Measured at Obsidian 1.16.0: it adds none. */
 export const CLI_HOST_KEYS: readonly string[] = [];
 
 /** What the caller pointed an action at, resolved against the vault. */
@@ -175,8 +191,8 @@ export function cliTargetLabel(target: CliTarget): string {
   return target.folder.isRoot() ? "the whole vault" : `folder ${target.folder.path}`;
 }
 
-/** What the CLI handed over, as text. PROVISIONAL: the typings promise strings (a switch is `"true"`); a `true` or a number is taken as its
- *  text, so the check below judges it instead of dropping it. */
+/** What the CLI handed over, as text. Measured: every value is a string, a switch is `"true"`. A `true` or a number (a later CLI, a test) is
+ *  taken as its text, so the check below judges it instead of dropping it. */
 function textParams(params: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (typeof params !== "object" || params === null) return out;
@@ -187,11 +203,13 @@ function textParams(params: unknown): Record<string, string> {
   return out;
 }
 
-/** The flags as the CLI's help shows them. PROVISIONAL: `required` is declared as described; if the CLI then refuses a call itself, before the
- *  handler and outside the contract's form, the measurement decides whether it stays declared. */
+/** The flags as the CLI's help shows them. Nothing is declared as required: the CLI would then refuse a call without the parameter itself,
+ *  before the handler, in two lines that are no envelope (measured). The help says "(required)", the check is `checkCliParams`. */
 function flagsFor(spec: CliActionSpec): CliFlagMap {
   const flags: CliFlagMap = {};
-  for (const p of cliParamsFor(spec)) flags[p.name] = { description: p.description, required: p.required, ...(p.value === undefined ? {} : { value: p.value }) };
+  for (const p of cliParamsFor(spec)) {
+    flags[p.name] = { description: p.required ? `${p.description} (required)` : p.description, ...(p.value === undefined ? {} : { value: p.value }) };
+  }
   return flags;
 }
 
@@ -199,11 +217,12 @@ function describeDefects(id: unknown, actions: readonly CliAction[], hasState: b
   try {
     const defects = validateCliActions(typeof id === "string" ? id : "", actions);
     for (const action of actions) {
-      const fns = action as unknown as { name?: unknown; writes?: unknown; run?: unknown; preview?: unknown; writesTo?: unknown };
+      const fns = action as unknown as { name?: unknown; writes?: unknown; run?: unknown; preview?: unknown; writesTo?: unknown; runs?: unknown };
       const label = `action "${String(fns.name)}"`;
       if (typeof fns.run !== "function") defects.push(`${label} has no run function`);
       if (fns.writes === true && typeof fns.preview !== "function") defects.push(`${label} writes but has no preview function for its dry run`);
       if (fns.writesTo !== undefined && !hasState) defects.push(`${label} names where it writes, but the plugin shows no state in its status`);
+      if (fns.runs !== undefined && !hasState) defects.push(`${label} starts a run, but the plugin shows no state in its status`);
     }
     return defects;
   } catch (e) {

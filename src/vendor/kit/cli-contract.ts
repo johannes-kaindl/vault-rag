@@ -1,4 +1,4 @@
-// vendored from code-kit@0.100.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.101.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in
@@ -14,17 +14,32 @@
 //
 // The rules a reader should know before the code:
 //  - `ok: true` means the action ran. It does not mean anything changed; `effect` says what happened in the vault, honestly.
-//  - `paths` lists the files that were created, changed or deleted, and only those (empty for `none` and `unchanged`).
+//  - `paths` lists the vault files the action itself created, changed or deleted before it answered: all of them and only
+//    those (empty for `none`, `unchanged` and `started`). A log the plugin keeps as a vault file is one of them. What follows
+//    from the action without being its own write is not: when Obsidian rewrites the links to a renamed file in other notes
+//    (the user's setting), the description of the action says that this happens, and the answer says how many notes link to
+//    what was renamed (`data.linked_from`); when an action only releases work the plugin does in the background on its own
+//    data (indexing goes on after a pause is lifted), the description says so and the answer names what is waiting.
 //  - A dry run writes nothing, so its `effect` is `none`; what the real run would do stands in `planned`.
-//  - An action that only writes the plugin's own state (a setting, a log) touches no vault file: it needs no scope, keeps its
-//    dry run, and answers with `state_only: true` and no paths.
+//  - An action that only writes the plugin's own state (a setting, a value kept per device, a log outside the vault) touches
+//    no vault file: it needs no scope, keeps its dry run, and answers with `state_only: true` and no paths. A log that is a
+//    vault file is a vault write: its path stands in `paths`, and the action names the place (`writesTo`).
 //  - **Where the app promises a review before it writes, the CLI does not write** (`review: true` in the description): the
 //    action is offered as its preview, and a real run answers `needs-review`. Where the promise holds case by case, the
 //    action writes exactly the cases the app writes without asking and names the others in `needs_review`; if every case
-//    would ask, the answer is the error `needs-review`.
+//    would ask, the answer is the error `needs-review`. A dry run of such an action is an ordinary answer either way:
+//    `planned` says what the run would write, `needs_review` what it would leave to the app (if that is every case,
+//    `planned.effect` is `unchanged`).
 //  - **Where the app asks a plain safety question, the call has to name the destructive part** (`confirm: "delete"` or
 //    `"overwrite"` in the description, the switch of that name on the call). Without the switch the answer is `refused`
-//    with the preview. There is no general `yes`, and the dry run stays.
+//    with the preview. There is no general `yes`, and the dry run stays. An action that deletes in the vault (the trash
+//    included) carries `confirm: "delete"` even where the app does not ask: at the CLI nobody sees what goes. An answer with
+//    `effect: "deleted"` from a vault action that carries neither it nor `review` leaves as `failed`. `confirm` belongs to
+//    the action, not to a value of a parameter: a destructive variant (move instead of copy) is an action of its own.
+//  - **An action that outlasts a call is offered as a run** (`runs` in the description): the call starts it and answers at
+//    once with `effect: "started"` and no paths, the status command shows under the named key whether a run is under way
+//    (true or false; next to it, as short values, how far it is and how the last one ended), and an action of its own
+//    cancels it. A second start while one runs is `refused`. The dry run says what the run would do and plans `started`.
 //  - An action that writes somewhere its scope does not name (an export folder from the settings) says so in its
 //    description (`writesTo`), the status command shows the current place, and the answer carries the paths.
 //  - An answer is held to the action's description: an action described as reading that reports an effect, or a writing one
@@ -38,11 +53,25 @@
 //    only whether one is set. A net behind the rule, not the rule: an answer whose `data` holds text under a field named like
 //    a secret leaves as `failed` ({@link cliSecretPaths}).
 //  - No action takes a secret as a parameter: a command line is logged and shown, and there is no other safe way in. Setting
-//    a token stays in the app; deleting one is an ordinary action.
+//    a token stays in the app; deleting one is an ordinary action. An action that only moves a secret inside the machine
+//    (from the key ring into a request of its own) is not out for that: the rule is about what an answer and a command line
+//    carry.
 //  - Plain text a plugin exists to protect counts as a secret: no parameter carries it. And a function tied to a promise about
 //    a person's own act (nothing is downloaded before you click, a recording you announced) stays in the app.
 //  - A field whose value is `null` counts as absent (a port to a language without `undefined` cannot tell the two apart).
 //  - Unknown fields are tolerated: a later contract may add optional ones.
+//
+// What the measurement at the real CLI fixed (obsidian-shell, 2026-12-04, Obsidian 1.16.0, in a second instance):
+//  - Every parameter arrives as text, a switch as the text `true`. The reserved names all reach the handler.
+//  - An unknown parameter reaches the handler too, so the check here refuses it (`usage`) and never drops it. `vault=` after
+//    the command is such a parameter and selects nothing; the hint says that it belongs in front of the command. No action
+//    may take a parameter of that name.
+//  - Nothing is declared to the CLI as required. For a parameter declared so, the CLI answers a missing one itself, in two
+//    lines of text and outside this contract, even under `format=json`. The check here answers `usage` in the form that was
+//    asked for; the description of the parameter and the status command say that it is required.
+//  - The CLI waits for an asynchronous handler (measured up to 60 s, nothing beyond). A handler returns text, always.
+//  - The CLI reports an error a handler threw as one line that starts with `Error: `, and a returned text that starts so is
+//    not told apart from it. So the text form of a success never starts with it ({@link cliText}).
 //
 // Conventions the code cannot hold a plugin to (set while forming, from the action inventory of 36 plugins):
 //  - `refused` is the answer when the action is not available right now: a run is already under way, the window is hidden and
@@ -57,6 +86,9 @@
 //    `to=`, a source `from=`, an entry of the plugin's own state `id=`.
 //  - The status command reads and nothing else: no network check, no model call. Its `state` holds short values only; a count
 //    of user data is a number, and text from a model or from notes does not belong there.
+//  - A list of the plugin's own entries (drafts, jobs, chats; not vault notes, whose paths are the answer) names identifier
+//    and date by default; titles and text come only when the caller asks for them with a switch of the action. `limit=` caps
+//    a list and has a default.
 //  - Text from a model leaves an action the way the app would store it (the same cleaning), never raw. A draft the app shows
 //    for a review before it keeps it stays in the app: the CLI action is the preview.
 import { isRecord } from "./is-record";
@@ -85,13 +117,20 @@ export const CLI_PARAM = {
   overwrite: "overwrite",
 } as const;
 
+/** `vault=<name>` belongs to the CLI: in front of the command it selects the vault. After the command it reaches the handler
+ *  as an ordinary parameter and selects nothing (measured 2026-12-04), so no action takes a parameter of this name and a call
+ *  that carries it is told where it belongs. */
+export const CLI_VAULT_PARAM = "vault";
+
 /** The ways an action can be pointed at something, in the order they are listed in help and usage. */
 export const CLI_SCOPE_KINDS = ["path", "file", "folder", "all"] as const;
 export type CliScopeKind = (typeof CLI_SCOPE_KINDS)[number];
 
 /** What happened in the vault. `none`: the action only reads. `unchanged`: a writing action found nothing to do.
- *  `unknown`: the action cannot tell. If more than one of `created`, `changed`, `deleted` applies, the answer is `changed`. */
-export const CLI_EFFECTS = ["none", "created", "changed", "deleted", "unchanged", "unknown"] as const;
+ *  `unknown`: the action cannot tell. `started`: a run was started that goes on after this answer; what it changes is not in
+ *  this answer, the status command shows the run ({@link CliActionSpec.runs}). If more than one of `created`, `changed`,
+ *  `deleted` applies, the answer is `changed`. */
+export const CLI_EFFECTS = ["none", "created", "changed", "deleted", "unchanged", "unknown", "started"] as const;
 export type CliEffect = (typeof CLI_EFFECTS)[number];
 
 /** `usage`: a parameter is missing, unknown or invalid. `not-found`: the target does not exist. `refused`: the action is not
@@ -119,7 +158,7 @@ export interface CliError {
 
 /** What the real run of a dry run would do. */
 export interface CliPlanned {
-  effect: "created" | "changed" | "deleted" | "unchanged";
+  effect: "created" | "changed" | "deleted" | "unchanged" | "started";
   paths: string[];
 }
 
@@ -168,6 +207,12 @@ export interface CliAnswerOptions {
   /** What the action's description says ({@link CliActionSpec.writes}). When given, the outcome is held to it: an action
    *  described as reading answers `none`, one described as writing never does (nothing to do is `unchanged`). */
   writes?: boolean;
+  /** The action carries `confirm: "delete"` or is offered as a preview only (`review`). When given as `false`, an outcome
+   *  that deletes in the vault is outside the contract: a delete at the CLI names itself. */
+  guardsDelete?: boolean;
+  /** The action is described as starting a run ({@link CliActionSpec.runs}). When given, the outcome is held to it: only such
+   *  an action answers `started`, and it answers nothing else but `unchanged` (there was nothing to do). */
+  runs?: boolean;
 }
 
 export type CliEnvelope = CliOkEnvelope | CliErrorEnvelope;
@@ -190,7 +235,7 @@ export interface CliActionSpec {
   writes: boolean;
   /** The action can show what it would do without writing. Required for a writing action. */
   dryRun?: boolean;
-  /** The action writes the plugin's own state only (a setting, a log): no vault file is touched, so no scope is demanded.
+  /** The action writes the plugin's own state only (a setting, a log outside the vault): no vault file is touched, so no scope is demanded.
    *  It still writes, so it still needs a dry run. */
   stateOnly?: boolean;
   /** The app promises a review before it does what this action does (a diff, a list to tick). Then the CLI never writes: the
@@ -203,6 +248,10 @@ export interface CliActionSpec {
    *  ("the export folder of the settings"). `state` is the key under which the status command shows the current place. An
    *  action that writes to the vault takes a scope or names this. */
   writesTo?: { description: string; state: string };
+  /** The action starts a run that outlasts the call (a rebuild that takes minutes). It answers at once with `effect: "started"`;
+   *  `state` is the key under which the status command shows whether a run is under way (true or false), `cancel` the name of
+   *  the action that stops it. What the run writes is named by the scope or by {@link writesTo}. */
+  runs?: { state: string; cancel?: string };
   /** Which of the reserved scope parameters the action takes. An action that writes to the vault demands exactly one of them
    *  on every call (when it offers any); any other action may be called without and then says in its answer what it referred to. */
   scope?: readonly CliScopeKind[];
@@ -248,7 +297,9 @@ const NAME_RE = new RegExp(`^${NAME}$`);
 const COMMAND_RE = new RegExp(`^${ID}:${NAME}$`);
 
 const WRITTEN: readonly string[] = ["created", "changed", "deleted"];
-const PLANNED: readonly string[] = ["created", "changed", "deleted", "unchanged"];
+const PLANNED: readonly string[] = ["created", "changed", "deleted", "unchanged", "started"];
+/** Effects that name no file: nothing was written before the answer. */
+const PATHLESS: readonly string[] = ["none", "unchanged", "started"];
 const EFFECTS: readonly string[] = CLI_EFFECTS;
 const CODES: readonly string[] = CLI_ERROR_CODES;
 const SCOPES: readonly string[] = CLI_SCOPE_KINDS;
@@ -331,7 +382,7 @@ function effectDefects(v: Record<string, unknown>, required: boolean, d: string[
       if (count > 0) d.push("paths names files although state_only is true");
     } else {
       if (WRITTEN.includes(known) && count === 0) d.push(`paths is empty although effect is "${known}"`);
-      if ((known === "none" || known === "unchanged") && count > 0) d.push(`paths names files although effect is "${known}"`);
+      if (PATHLESS.includes(known) && count > 0) d.push(`paths names files although effect is "${known}"`);
     }
   }
   if (v.dry_run === true && known !== null && known !== "none") {
@@ -366,8 +417,8 @@ function plannedDefects(v: Record<string, unknown>, d: string[]): void {
     if (v.state_only === true) {
       if (count > 0) d.push("planned.paths names files although state_only is true");
     } else {
-      if (known !== "unchanged" && count === 0) d.push(`planned.paths is empty although planned.effect is "${known}"`);
-      if (known === "unchanged" && count > 0) d.push('planned.paths names files although planned.effect is "unchanged"');
+      if (!PATHLESS.includes(known) && count === 0) d.push(`planned.paths is empty although planned.effect is "${known}"`);
+      if (PATHLESS.includes(known) && count > 0) d.push(`planned.paths names files although planned.effect is "${known}"`);
     }
   }
 }
@@ -449,7 +500,8 @@ function statusParamDefects(label: string, params: unknown[], writes: unknown, n
  * (plugin id and version, contract number, the list of actions with their parameters, an optional small `state`). The list
  * names every command of the plugin, the status command included, so a test bench can compare it with the CLI's help.
  * A writing action must list the dry-run switch, the switch its `confirm` names, and at least one scope parameter unless it
- * says `state_only: true` or names where it writes (`writes_to`, whose `state` key `data.state` has to show). `data.state`
+ * says `state_only: true` or names where it writes (`writes_to`, whose `state` key `data.state` has to show). An action that
+ * starts a run names the key under which `data.state` says true or false, and a cancel command the list holds. `data.state`
  * holds short values only. Same sentences as `validate_status` in `src/py/cli_contract.py`.
  */
 export function validateCliStatus(value: unknown): string[] {
@@ -475,6 +527,7 @@ export function validateCliStatus(value: unknown): string[] {
   if (!Array.isArray(actions)) d.push("data.actions is not a list");
   else {
     const names: string[] = [];
+    const cancels: [label: string, cancel: string][] = [];
     actions.forEach((a: unknown, i) => {
       if (!isRecord(a)) {
         d.push(`data.actions[${i}] is not an object`);
@@ -512,9 +565,19 @@ export function validateCliStatus(value: unknown): string[] {
           if (!isRecord(data.state) || absent(own(data.state, place.state))) d.push(`${label}: writes_to names the state "${place.state}", which data.state does not show`);
         }
       }
+      const runs = a.runs;
+      if (!absent(runs)) {
+        if (!isRecord(runs) || !filled(runs.state) || (!absent(runs.cancel) && !filled(runs.cancel))) d.push(`${label}: runs is not an object with state and an optional cancel`);
+        else if (a.writes !== true) d.push(`${label}: runs is set although writes is not true`);
+        else {
+          if (!isRecord(data.state) || typeof own(data.state, runs.state) !== "boolean") d.push(`${label}: runs names the state "${runs.state}", which data.state does not show as true or false`);
+          if (filled(runs.cancel)) cancels.push([label, runs.cancel]);
+        }
+      }
       if (!Array.isArray(a.params)) d.push(`${label}: params is not a list`);
       else statusParamDefects(label, a.params, a.writes, a.state_only === true || placed, confirm, d);
     });
+    for (const [label, cancel] of cancels) if (!names.includes(cancel)) d.push(`${label}: runs names the cancel command "${cancel}", which data.actions does not list`);
     if (!names.includes(command)) d.push(`data.actions does not list "${command}"`);
   }
   if (!absent(data.state) && !isRecord(data.state)) d.push("data.state is not an object");
@@ -563,7 +626,8 @@ export function cliStatusSpec(): CliActionSpec {
  * What contradicts the contract in a plugin's action descriptions, one sentence per defect; an empty list means the
  * actions may be registered. Refused: a name outside lowercase letters, digits and hyphens, the name `status`, a missing
  * description, a writing action without a dry run, an action that writes to the vault without a scope and without naming
- * where it writes, a dry run, `stateOnly`, `review`, `confirm` or `writesTo` on an action that does not write, `review` and
+ * where it writes, a dry run, `stateOnly`, `review`, `confirm`, `writesTo` or `runs` on an action that does not write, a run
+ * without its state key or with a cancel action that is not described, `review` and
  * `confirm` together, a `confirm` outside the list, and an own parameter that is unnamed, undescribed, listed twice, takes a
  * reserved name or would take a secret as its value ({@link cliSecretName}).
  */
@@ -571,6 +635,7 @@ export function validateCliActions(pluginId: string, specs: readonly CliActionSp
   const d: string[] = [];
   if (typeof pluginId !== "string" || !ID_RE.test(pluginId)) d.push("the plugin id is not usable as a command prefix");
   const seen: string[] = [];
+  const cancels: [label: string, own: string, cancel: string][] = [];
   for (const s of specs) {
     const label = `action "${String(s.name)}"`;
     if (typeof s.name !== "string" || !NAME_RE.test(s.name)) d.push(`${label}: the name is not lowercase letters, digits and hyphens`);
@@ -599,6 +664,13 @@ export function validateCliActions(pluginId: string, specs: readonly CliActionSp
       else if (s.writes !== true) d.push(`${label} asks for "${s.confirm}" but does not write`);
       else if (s.review === true) d.push(`${label}: review and confirm are both set; a promised review needs no switch, it never runs`);
     }
+    const runs: unknown = s.runs;
+    if (runs !== undefined) {
+      if (s.writes !== true) d.push(`${label} starts a run but does not write`);
+      if (!isRecord(runs) || typeof runs.state !== "string" || !STATE_KEY_RE.test(runs.state) || (runs.cancel !== undefined && (typeof runs.cancel !== "string" || !NAME_RE.test(runs.cancel)))) {
+        d.push(`${label}: runs needs the state key that shows the run and, if the run can be cancelled, the name of the action that does it`);
+      } else if (typeof runs.cancel === "string") cancels.push([label, String(s.name), runs.cancel]);
+    }
     if (s.writes !== true && s.dryRun === true) d.push(`${label} has a dry run but does not write`);
     if (s.writes !== true && s.stateOnly === true) d.push(`${label} is marked as writing plugin state but does not write`);
     const names: string[] = [];
@@ -606,12 +678,16 @@ export function validateCliActions(pluginId: string, specs: readonly CliActionSp
       const pl = `${label}: parameter "${String(p.name)}"`;
       if (typeof p.name !== "string" || !NAME_RE.test(p.name)) d.push(`${pl}: the name is not lowercase letters, digits and hyphens`);
       else if (RESERVED.includes(p.name)) d.push(`${pl} is reserved by the contract`);
+      else if (p.name === CLI_VAULT_PARAM) d.push(`${pl} belongs to the CLI, which selects the vault with it in front of the command`);
       if (names.includes(p.name)) d.push(`${pl} is listed twice`);
       names.push(p.name);
       if (typeof p.description !== "string" || p.description.trim() === "") d.push(`${pl} has no description`);
       if (p.value !== undefined && !filled(p.value)) d.push(`${pl}: value is not a non-empty string`);
       if (p.value !== undefined && typeof p.name === "string" && cliSecretName(p.name)) d.push(`${pl} would take a secret on the command line`);
     }
+  }
+  for (const [label, self, cancel] of cancels) {
+    if (cancel === self || !specs.some((x) => x.name === cancel)) d.push(`${label}: runs names the cancel action "${cancel}", which is not another described action`);
   }
   return d;
 }
@@ -652,14 +728,17 @@ export function checkCliParams(
 ): CliParamsCheck {
   const asked = given[CLI_PARAM.format];
   const format: CliFormat = asked === "json" ? "json" : "text";
-  const fail = (message: string): CliParamsCheck => ({ ok: false, format, error: { code: "usage", message, hint: cliUsage(command, spec) } });
+  const fail = (message: string, lead = ""): CliParamsCheck => ({ ok: false, format, error: { code: "usage", message, hint: `${lead}${cliUsage(command, spec)}` } });
   if (asked !== undefined && asked !== "json" && asked !== "text") return fail(`${CLI_PARAM.format} "${asked}" is not json or text`);
 
   const declared = cliParamsFor(spec);
   const known = declared.map((p) => p.name);
   const ignore = opts.ignore ?? [];
   const unknown = Object.keys(given).filter((k) => !known.includes(k) && !ignore.includes(k)).sort();
-  if (unknown.length > 0) return fail(`unknown parameter${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`);
+  if (unknown.length > 0) {
+    const misplaced = unknown.includes(CLI_VAULT_PARAM) ? `${CLI_VAULT_PARAM}=<name> selects the vault only in front of the command; after it, it is an unknown parameter. ` : "";
+    return fail(`unknown parameter${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`, misplaced);
+  }
 
   const scopeNames: string[] = CLI_SCOPE_KINDS.map((k) => CLI_PARAM[k]);
   const values: Record<string, string> = {};
@@ -747,9 +826,36 @@ export function cliErrorOf(e: unknown): CliError {
   return { code: "failed", message: (typeof e === "string" && oneLine(e)) || fallback };
 }
 
+/**
+ * A number an action takes as a parameter (`limit=`), from the checked values of a call: the fallback when the parameter was not
+ * given, otherwise the given text as a number. Anything but a plain decimal number in the range (a word, an empty value, a
+ * fraction where `whole` is asked, the `true` of a parameter given without a value) throws the `usage` error of the contract.
+ */
+export function cliNumberParam(
+  values: Readonly<Record<string, string>>,
+  name: string,
+  o: { fallback: number; min?: number; max?: number; whole?: boolean },
+): number {
+  const raw = own(values, name);
+  if (raw === undefined) return o.fallback;
+  const text = typeof raw === "string" ? raw : "";
+  const n = /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : Number.NaN;
+  if (Number.isFinite(n) && (o.whole !== true || Number.isInteger(n)) && (o.min === undefined || n >= o.min) && (o.max === undefined || n <= o.max)) return n;
+  const kind = o.whole === true ? "a whole number" : "a number";
+  const range = o.min !== undefined && o.max !== undefined ? ` from ${o.min} to ${o.max}` : o.min !== undefined ? ` from ${o.min} up` : o.max !== undefined ? ` up to ${o.max}` : "";
+  throw new CliActionError("usage", `parameter "${name}" has to be ${kind}${range}, got "${oneLine(text).slice(0, 40)}"`);
+}
+
+/** A text of someone else's making (a model name, a folder from the settings) as a value the status command may show: one line,
+ *  at most 200 characters, the rest cut and marked with `…`. The plugin's own short values need none of this. */
+export function cliStateText(text: string): string {
+  const chars = Array.from(text.replace(/\s*[\r\n]+\s*/g, " ").trim());
+  return chars.length <= STATE_TEXT_MAX ? chars.join("") : `${chars.slice(0, STATE_TEXT_MAX - 1).join("")}…`;
+}
+
 /** The options that hold an answer to the description of its action ({@link cliOkEnvelope}, {@link cliAnswer}). */
 export function cliAnswerOptionsFor(spec: CliActionSpec, dryRun: boolean): CliAnswerOptions {
-  return { dryRun, writes: spec.writes, stateOnly: spec.writes && spec.stateOnly === true };
+  return { dryRun, writes: spec.writes, stateOnly: spec.writes && spec.stateOnly === true, guardsDelete: spec.review === true || confirmOf(spec) === "delete", runs: spec.writes && spec.runs !== undefined };
 }
 
 /**
@@ -826,9 +932,10 @@ export function cliErrorEnvelope(command: string, error: CliError, extra: CliErr
  * The envelope of an action that ran. With `dryRun` the outcome is what the real run would do: the envelope then says
  * `effect: "none"`, `dry_run: true` and carries the outcome under `planned`. **An outcome the contract does not allow never
  * leaves as a success** (a change without paths, paths on a reading answer or next to `stateOnly`, a dry run that plans
- * nothing a run could do, text under a field named like a secret, and with `opts.writes` an effect that contradicts the
- * action's description): the answer becomes `failed` and names the defect, with `effect: "unknown"` unless it was a dry run
- * or an action described as reading that claimed no effect.
+ * nothing a run could do, text under a field named like a secret, with `opts.writes` an effect that contradicts the
+ * action's description, with `opts.guardsDelete: false` a delete in the vault, and with `opts.runs` a `started` from an
+ * action that names no run or anything but `started` and `unchanged` from one that does): the answer becomes `failed` and names
+ * the defect, with `effect: "unknown"` unless it was a dry run or an action described as reading that claimed no effect.
  */
 export function cliOkEnvelope(command: string, outcome: CliOutcome, opts: CliAnswerOptions = {}): CliEnvelope {
   const dryRun = opts.dryRun === true;
@@ -846,6 +953,11 @@ export function cliOkEnvelope(command: string, outcome: CliOutcome, opts: CliAns
   if (opts.writes === false && dryRun) defects.push("the action is described as reading and has no dry run");
   else if (opts.writes === false && outcome.effect !== "none") defects.push(`the action is described as reading but answered with effect "${outcome.effect}"`);
   else if (opts.writes === true && !dryRun && outcome.effect === "none") defects.push('the action is described as writing but answered with effect "none"; nothing to do is "unchanged"');
+  if (opts.guardsDelete === false && opts.stateOnly !== true && outcome.effect === "deleted") defects.push(`the action deletes in the vault but its description does not ask for "${CLI_PARAM.delete}"`);
+  if (opts.runs === false && outcome.effect === "started") defects.push('the action answered "started" but its description names no run');
+  if (opts.runs === true && outcome.effect !== "started" && outcome.effect !== "unchanged" && outcome.effect !== "none") {
+    defects.push(`the action is described as starting a run but answered with effect "${outcome.effect}"; it answers "started", or "unchanged" when there is nothing to do`);
+  }
   for (const p of cliSecretPaths(tail.data)) defects.push(`data.${p} looks like a secret; an answer never carries one, it says only whether one is set`);
   if (defects.length === 0) return env;
   const error: CliError = { code: "failed", message: `the action answered outside the contract: ${defects.join("; ")}` };
@@ -860,9 +972,13 @@ export function cliErrorText(error: CliError): string {
 }
 
 /** The text form of an outcome: the summary as the first line (marked for a dry run), then the details, then one line per
- *  case the action left for a review in the app. No colour codes. */
+ *  case the action left for a review in the app. No colour codes. The first line never starts with `Error:` (it gets `OK: `
+ *  in front: the CLI reports a thrown error that way and a caller could not tell the two apart) and is never empty. */
 export function cliText(outcome: CliOutcome, dryRun = false): string {
-  const lines = [`${dryRun ? "(dry run, nothing written) " : ""}${oneLine(outcome.summary)}`];
+  const summary = oneLine(outcome.summary);
+  // The CLI reports a thrown error as a line that starts with `Error: `; a success that began so would be read as one.
+  const first = `${dryRun ? "(dry run, nothing written) " : ""}${summary === "" ? "(no summary)" : summary}`;
+  const lines = [/^error:/i.test(first) ? `OK: ${first}` : first];
   for (const line of outcome.details ?? []) if (oneLine(line) !== "") lines.push(oneLine(line));
   for (const item of outcome.needsReview ?? []) lines.push(`needs a review in the app: ${oneLine(item)}`);
   return lines.join("\n");
@@ -895,6 +1011,8 @@ export interface CliStatusAction {
   confirm?: CliConfirmKind;
   /** Where the action writes besides what its scope names, and the key in `state` that shows the place. */
   writes_to?: { description: string; state: string };
+  /** The action starts a run: the key in `state` that says whether one is under way, and the full command that cancels it. */
+  runs?: { state: string; cancel?: string };
   params: (CliParamSpec & { required: boolean })[];
 }
 
@@ -921,13 +1039,15 @@ export function cliStatusOutcome(
     ...(s.writes && s.review === true ? { review: true as const } : {}),
     ...(confirmOf(s) === undefined ? {} : { confirm: confirmOf(s) }),
     ...(s.writes && s.writesTo !== undefined ? { writes_to: { description: s.writesTo.description, state: s.writesTo.state } } : {}),
+    ...(s.writes && s.runs !== undefined ? { runs: { state: s.runs.state, ...(s.runs.cancel === undefined ? {} : { cancel: cliCommandName(pluginId, s.runs.cancel) }) } } : {}),
     params: cliParamsFor(s),
   }));
   const data: CliStatusData = { plugin: { id: pluginId, version }, contract: CLI_CONTRACT, actions, ...(state === undefined ? {} : { state }) };
   const mark = (a: CliStatusAction): string => {
     if (!a.writes) return "";
     const guard = a.review === true ? "; preview only, the app reviews first" : a.confirm === undefined ? "" : `; needs ${a.confirm}`;
-    return ` (${a.state_only === true ? "writes plugin state" : "writes"}${guard})`;
+    const run = a.runs === undefined ? "" : `; starts a run, state ${a.runs.state}${a.runs.cancel === undefined ? "" : `, cancel with ${a.runs.cancel}`}`;
+    return ` (${a.state_only === true ? "writes plugin state" : "writes"}${run}${guard})`;
   };
   const details = actions.map((a) => `${a.name}${mark(a)}: ${a.description}`);
   for (const [k, v] of Object.entries(state ?? {})) details.push(`state ${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);

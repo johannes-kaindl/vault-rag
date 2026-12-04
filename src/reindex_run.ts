@@ -14,6 +14,18 @@ export type ReindexStart =
   | { started: true; plan: ReindexPlan; finished: Promise<void> }
   | { started: false; reason: ReindexNotStarted };
 
+/** Wie der letzte Voll-Reindex seit dem Laden endete; `""`, solange keiner lief. `incomplete`: durchgelaufen, aber einzelne Notizen ließen sich nicht einbetten; `failed`: abgebrochen durch einen Fehler, oder keine Notiz ließ sich einbetten. */
+export type ReindexEnd = "" | "done" | "incomplete" | "cancelled" | "failed";
+
+/** Der Zustand für Aufrufer, die den Lauf nicht selbst halten. `running`: ein Voll-Reindex startet oder läuft; `healing`: der Nachzug fehlender Notizen läuft. */
+export interface ReindexState {
+  running: boolean;
+  healing: boolean;
+  done: number;
+  total: number;
+  last: ReindexEnd;
+}
+
 /** Die Meldung der Oberfläche je Grund. */
 export const REINDEX_NOT_STARTED = {
   running: "main.reindexAlreadyRunning",

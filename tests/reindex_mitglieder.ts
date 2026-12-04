@@ -7,6 +7,7 @@ export function neuaufbauMitglieder(): Record<string, unknown> {
   return {
     reindexSlot: createRunSlot(),
     reindexRun: null,
+    lastReindex: "",
     healSlot: createRunSlot(),
     embeddingModelInUse: "testmodell",
     reindexPlan: proto.reindexPlan,

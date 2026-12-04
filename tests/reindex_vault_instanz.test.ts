@@ -234,6 +234,18 @@ describe("Abbruch unter fremdem Modell: die Platte bleibt, wie sie war", () => {
   });
 });
 
+describe("Ende eines Laufs: cancelled auch dann, wenn nichts geschrieben wird", () => {
+  it("Abbruch unter fremdem Modell merkt cancelled", async () => {
+    const x = kern(["a.md"]);
+    (x.li as unknown as { reindexAll(): Promise<unknown> }).reindexAll = async () => ({ added: 0, skippedEmpty: [], failed: [], cancelled: true });
+    x.li.checkModelAgainstDisk = async () => ({ allowed: false, kind: "model-mismatch" }) as never;
+    x.embedTor.auf();
+    expect(await x.k.reindexVault()).toBe(true);
+    expect(x.fake.lastReindex).toBe("cancelled");
+    expect(x.platte.size).toBe(0);
+  });
+});
+
 /**
  * Der Kern für Start, Abweisung und Abbruch (Linie cli-vertrag, Stufe B): ein zweiter Start während eines Laufs wurde angenommen, beide Läufe teilten sich die
  * Abbruchmarke und den Fortschritt. `startReindex` kehrt zurück, sobald der Lauf unterwegs ist.
@@ -387,13 +399,13 @@ describe("Voll-Reindex: Abbruch sagt, ob er etwas abgebrochen hat", () => {
     expect(zeilenAufPlatte(x.platte)).toBeLessThan(viele.length);
   });
 
-  it("der Nachzug fehlender Notizen (nur der Fortschritt steht) wird ebenfalls abgebrochen", () => {
+  it("nur der Fortschritt eines Nachzugs steht: false, nichts angefasst", () => {
     const x = kern(viele);
     const nachzug = { cancelReindex: vi.fn() };
     (x.fake.runningIndexers as Set<unknown>).add(nachzug);
     (x.fake.embeddingProgress as { reindex: unknown }).reindex = { done: 1, total: 5 };
-    expect(x.k.cancelRunningReindex()).toBe(true);
-    expect(nachzug.cancelReindex).toHaveBeenCalled();
+    expect(x.k.cancelRunningReindex()).toBe(false);
+    expect(nachzug.cancelReindex).not.toHaveBeenCalled();
   });
 });
 

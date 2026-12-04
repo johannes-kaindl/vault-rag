@@ -205,7 +205,7 @@ The plugin registers commands at the Obsidian command line interface (Obsidian 1
 
 | Command | Parameters | What it does, also outside `paths` |
 |---|---|---|
-| `vault-retrieval:status` | | Lists the commands and the state: index, notes, running reindex (`reindexing`, `reindex_done`, `reindex_total`), how the last one ended (`last_reindex`), `paused`, `queued_notes`, index folder, embedding model. |
+| `vault-retrieval:status` | | Lists the commands and the state: index, notes, running reindex (`reindexing`, `reindex_done`, `reindex_total`), how the last one ended (`last_reindex`: `ok`, `incomplete`, `failed`, `cancelled`, or `never` if none has ended since the plugin loaded; during a run it still shows the one before), `paused`, `queued_notes`, index folder, embedding model. |
 | `vault-retrieval:related` | `path=` or `file=` (else the active note), `limit=` (1 to 100, default 10), `min-similarity=` (-1 to 1) | Notes related to a note, read from the local index. No network. |
 | `vault-retrieval:search` | `query=` (required), `limit=`, `min-similarity=` | Semantic search. Sends the query to your embedding endpoint and waits for its answer; that request has no deadline of its own. |
 | `vault-retrieval:pause` | `dry-run` | Holds every embedding request. A setting of this machine, for all vaults on it; no vault file changes. |

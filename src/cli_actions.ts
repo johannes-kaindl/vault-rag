@@ -237,7 +237,7 @@ function reindex(host: CliHost): CliAction {
     dryRun: true,
     confirm: "overwrite",
     writesTo: { description: "The index folder of the plugin settings; a finished run also keeps a backup in the plugin folder.", state: "index_folder" },
-    runs: { state: "reindexing", cancel: "reindex-cancel" },
+    runs: { state: "reindexing", cancel: "reindex-cancel", last: "last_reindex" },
     preview: () => {
       checkReindexPossible(host);
       return reindexOutcome(host.reindex.plan(), "Would start");

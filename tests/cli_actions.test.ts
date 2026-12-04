@@ -3,7 +3,7 @@ import { Notice, requestUrl } from "obsidian";
 import VaultRagPlugin from "../src/main";
 import manifest from "../manifest.json";
 import { TFile, makeFakeApp, runCli } from "./vendor/kit/obsidian-mock";
-import { validateCliEnvelope, validateCliStatus, type CliErrorCode } from "../src/vendor/kit/cli-contract";
+import { CLI_RUN_OUTCOMES, validateCliEnvelope, validateCliStatus, type CliErrorCode } from "../src/vendor/kit/cli-contract";
 import { CONTAINER_FILE, encodeContainer } from "../src/vendor/kit/index-container";
 import { EMBEDDING_PAUSE_KEY } from "../src/embedding_pause";
 import type { ApiResult, VaultRetrievalApi } from "../src/plugin_api";
@@ -163,7 +163,7 @@ describe("CLI: status", () => {
     const parsed = JSON.parse(out) as Envelope;
     expect(validateCliStatus(parsed)).toEqual([]);
     expect(parsed.data?.["state"]).toEqual({
-      index_folder: "_vaultrag", reindex_done: 0, reindex_total: 0, last_reindex: "",
+      index_folder: "_vaultrag", reindex_done: 0, reindex_total: 0, last_reindex: "never",
       indexed: true, note_count: 3, reindexing: false, paused: false, queued_notes: 1, notes_covered: 3, notes_in_vault: 3, notes_empty: 0,
       index_healthy: true, unstamped_rows: 0, index_without_stamps: false, mcp_running: false, embedding_model: MODEL,
     });
@@ -171,6 +171,15 @@ describe("CLI: status", () => {
     expect(writes()).toEqual([]);
     expect(out).not.toMatch(/http|11434|token/i);
     expect(await text(plugin, "status")).toContain("state note_count: 3");
+  });
+
+  // `runs.last` (Vertrag): der Status besteht mit jedem Wort der Liste; ein eigenes Wort ließe ihn als Ganzes scheitern.
+  it.each(CLI_RUN_OUTCOMES)("bleibt ok, wenn der letzte Voll-Reindex mit %s endete", async (wort) => {
+    const { plugin } = await load();
+    (plugin as unknown as { lastReindex: string }).lastReindex = wort;
+    const parsed = await json(plugin, "status");
+    expect(parsed).toMatchObject({ ok: true, data: { state: { last_reindex: wort } } });
+    expect(validateCliStatus(parsed)).toEqual([]);
   });
 
   it("kürzt einen überlangen Modellnamen auf eine Zeile bis 200 Zeichen", async () => {
@@ -582,7 +591,7 @@ describe("CLI: reindex", () => {
     const parsed = JSON.parse(await runCli(plugin, "vault-retrieval:status", { format: "json" })) as Envelope;
     const actions = parsed.data?.["actions"] as Record<string, unknown>[];
     const byName = (n: string) => actions.find((a) => a["name"] === `vault-retrieval:${n}`)!;
-    expect(byName("reindex")).toMatchObject({ writes: true, confirm: "overwrite", writes_to: { state: "index_folder" }, runs: { state: "reindexing", cancel: "vault-retrieval:reindex-cancel" } });
+    expect(byName("reindex")).toMatchObject({ writes: true, confirm: "overwrite", writes_to: { state: "index_folder" }, runs: { state: "reindexing", cancel: "vault-retrieval:reindex-cancel", last: "last_reindex" } });
     expect(byName("reindex-cancel")).toMatchObject({ writes: true, state_only: true });
   });
 
@@ -608,13 +617,13 @@ describe("CLI: reindex", () => {
     expect((await stateOfStatus(plugin))["reindexing"]).toBe(false);
   });
 
-  it("mit overwrite: antwortet started, während der Lauf rechnet; zweiter Start refused; danach steht done im Zustand", async () => {
+  it("mit overwrite: antwortet started, während der Lauf rechnet; zweiter Start refused; danach steht ok im Zustand", async () => {
     const { plugin, writes } = await mitLuecke();
     const tor = embeddingTor();
     const e = await json(plugin, "reindex", { overwrite: "true" });
     expect(e).toMatchObject({ ok: true, effect: "started", paths: [], data: { notes: 4, model: MODEL } });
     await bisAnfrage(tor.anfragen);
-    expect(await stateOfStatus(plugin)).toMatchObject({ reindexing: true, reindex_done: 0, reindex_total: 4, last_reindex: "" });
+    expect(await stateOfStatus(plugin)).toMatchObject({ reindexing: true, reindex_done: 0, reindex_total: 4, last_reindex: "never" });
     for (const params of [{ overwrite: "true" }, {}, { "dry-run": "true" }] as Record<string, string>[]) {
       const zweiter = await json(plugin, "reindex", params);
       expect(zweiter.error?.code, JSON.stringify(params)).toBe("refused");
@@ -624,7 +633,7 @@ describe("CLI: reindex", () => {
     expect(indexSchreibt(writes())).toEqual([]);
     tor.auf();
     await bisRuhe(plugin);
-    expect(await stateOfStatus(plugin)).toMatchObject({ reindexing: false, reindex_done: 0, reindex_total: 0, last_reindex: "done" });
+    expect(await stateOfStatus(plugin)).toMatchObject({ reindexing: false, reindex_done: 0, reindex_total: 0, last_reindex: "ok" });
     expect(indexSchreibt(writes()).length).toBeGreaterThan(0);
     expect((await json(plugin, "reindex", { overwrite: "true" })).effect).toBe("started");
     await bisRuhe(plugin);
@@ -754,7 +763,7 @@ describe("CLI: reindex-cancel", () => {
     expect(probe).toMatchObject({ effect: "none", planned: { effect: "changed", paths: [] }, data: { done: 0, total: 100 } });
     tor.auf();
     await bisRuhe(plugin);
-    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("done");
+    expect((await stateOfStatus(plugin))["last_reindex"]).toBe("ok");
 
     const tor2 = embeddingTor();
     await json(plugin, "reindex", { overwrite: "true" });

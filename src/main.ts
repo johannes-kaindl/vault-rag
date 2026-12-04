@@ -180,7 +180,7 @@ export default class VaultRagPlugin extends Plugin {
   private readonly reindexSlot = createRunSlot();
   /** Der startende oder laufende Voll-Reindex. Sein Signal trägt einen Abbruchwunsch auch dort, wo der Indexer ihn nicht kennt: vor dem Start und während seines Anlaufs. */
   private reindexRun: Run | null = null;
-  private lastReindex: ReindexEnd = "";
+  private lastReindex: ReindexEnd = "never";
   /** Der Platz für höchstens einen Nachzug fehlender Notizen (`healVault`, Auto-Heal). Nachzug und Voll-Reindex weisen einander ab: beide rechnen auf demselben Indexer. */
   private readonly healSlot = createRunSlot();
   /** Embedding-Fehler im Drain seit dem Laden (gezählt je Versuch) und die Notizen, die schon gemeldet wurden. */
@@ -2290,7 +2290,7 @@ export default class VaultRagPlugin extends Plugin {
       }
       const retry = report.failed.filter((p) => !p.startsWith(".") && this.app.vault.getAbstractFileByPath(p) !== null);
       if (retry.length > 0) await this.pendingQueue.addMany(retry);
-      this.lastReindex = report.cancelled ? "cancelled" : report.failed.length === 0 ? "done" : report.added === 0 ? "failed" : "incomplete";
+      this.lastReindex = report.cancelled ? "cancelled" : report.failed.length === 0 ? "ok" : report.added === 0 ? "failed" : "incomplete";
       notice.setMessage(report.cancelled
         ? t("main.indexingCancelled", report.added, total)
         : report.failed.length > 0

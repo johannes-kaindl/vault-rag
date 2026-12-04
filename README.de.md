@@ -203,7 +203,7 @@ Das Plugin meldet Befehle an Obsidians Kommandozeile an (Obsidian 1.12.2 oder ne
 
 | Befehl | Parameter | Was er tut, auch außerhalb von `paths` |
 |---|---|---|
-| `vault-retrieval:status` | | Listet die Befehle und den Zustand: Index, Notizen, laufender Neuaufbau (`reindexing`, `reindex_done`, `reindex_total`), Ausgang des letzten (`last_reindex`), `paused`, `queued_notes`, Index-Ordner, Embedding-Modell. |
+| `vault-retrieval:status` | | Listet die Befehle und den Zustand: Index, Notizen, laufender Neuaufbau (`reindexing`, `reindex_done`, `reindex_total`), Ausgang des letzten (`last_reindex`: `ok`, `incomplete`, `failed`, `cancelled` oder `never`, wenn seit dem Laden des Plugins keiner geendet hat; während eines Laufs steht dort weiter der vorige), `paused`, `queued_notes`, Index-Ordner, Embedding-Modell. |
 | `vault-retrieval:related` | `path=` oder `file=` (sonst die aktive Notiz), `limit=` (1 bis 100, Standard 10), `min-similarity=` (-1 bis 1) | Verwandte Notizen zu einer Notiz, aus dem lokalen Index gelesen. Kein Netz. |
 | `vault-retrieval:search` | `query=` (Pflicht), `limit=`, `min-similarity=` | Semantische Suche. Schickt die Anfrage an deinen Embedding-Endpunkt und wartet auf die Antwort; diese Anfrage hat keine eigene Frist. |
 | `vault-retrieval:pause` | `dry-run` | Hält alle Embedding-Anfragen an. Eine Einstellung dieses Rechners für alle Vaults darauf; keine Vault-Datei ändert sich. |

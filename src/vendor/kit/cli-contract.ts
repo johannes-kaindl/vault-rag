@@ -1,4 +1,4 @@
-// vendored from code-kit@0.102.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.103.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in
@@ -10,22 +10,28 @@
 // New in code-kit (2026-12-04, line cli-vertrag, stage 2 of obsidian-shell). No plugin carried this before: the shape comes from
 // the approved design and was formed at three plugins (filename-sanitizer, epub-exporter, vault-retrieval) and at a fixture for
 // the two guards they do not carry. Frozen as contract 1 on 2026-12-04; the draft said `contract: 0` and is no valid answer.
-// How it grows: a new optional field needs no new number (a checker passes over fields it does not know). The lists of effects
-// and error codes are closed, so that a typo is a finding; they grow only together with the number, as do the reserved
-// parameter names and the guards. A plugin answers with the number of the module it carries. A checker judges every answer
+// How it grows: a new optional field needs no new number (a checker passes over fields it does not know). The lists of effects,
+// error codes and run outcomes are closed, so that a typo is a finding; they grow only together with the number, as do the
+// reserved parameter names and the guards. A plugin answers with the number of the module it carries. A checker judges every answer
 // whose number is not above its own by its own rules, and says of a higher number only that it is too old (a test bench
 // reports that as not measured, never as passed or failed).
 //
 // What a READER of an answer may rely on. Contract 1 freezes the core: `contract`, `ok`, `command`, `effect`, `paths`, `data`
 // and `error` with `code`, `message` and `hint`, and what they mean. A higher number means growth of the closed lists and
 // nothing else. So at any number a reader relies on `ok`, `command`, `paths` and `error.message`; an error code it does not
-// know it treats like `failed`, an effect it does not know as "effect unknown, see `paths`". A break of the core is not part
-// of this count: it would be a new contract with a design of its own.
+// know it treats like `failed`, an effect it does not know as "effect unknown, see `paths`", and a run outcome it does not
+// know (the value under the key `runs.last` names) as "outcome unknown": never as `ok`, and not as `never`. Whether a run is
+// under way is said by the key `runs.state` alone. Where an action's `runs` names no `last`, the contract does not say how
+// its run ended: a run that is no longer under way is not thereby a success. A break of the core is not part of this count:
+// it would be a new contract with a design of its own.
 //
 //   number | what came with it
 //   1      | the frozen form (2026-12-04). Effects: none, created, changed, deleted, unchanged, unknown, started. Error codes:
 //          | usage, not-found, refused, needs-review, failed. Reserved parameters: format, path, file, folder, all, dry-run;
 //          | vault belongs before the command. Guards: review, confirm delete, confirm overwrite. Runs with state and cancel.
+//          | Added 2026-12-04, without a new number: the optional runs.last with the list of run outcomes: ok,
+//          | incomplete, failed, cancelled, never. The list is closed from this addition on although the number stays 1:
+//          | a checker at the state of 0.102.0 does not know it and passes over the field.
 //
 // The rules a reader should know before the code:
 //  - `ok: true` means the action ran. It does not mean anything changed; `effect` says what happened in the vault, honestly.
@@ -64,9 +70,22 @@
 //    parameter: a destructive variant (move instead of copy) is an action of its own.
 //  - **An action that outlasts a call is offered as a run** (`runs` in the description): the call starts it and answers at
 //    once with `effect: "started"` and no paths, the status command shows under the named key whether a run is under way
-//    (true or false; next to it, as short values, how far it is and how the last one ended), and an action of its own
-//    cancels it: a run without one is not offered. A second start while one runs is `refused`. The dry run says what the
-//    run would do and plans `started`.
+//    (true or false; next to it, as short values, how far it is and how the last one ended: `runs.last`, below), and an
+//    action of its own cancels it: a run without one is not offered. A second start while one runs is `refused`. The dry
+//    run says what the run would do and plans `started`.
+//  - **How the last run ended has a fixed set of words** where the description names the key for it (`runs.last`,
+//    optional, a key of its own next to the one of `runs.state`). The status command shows under it one of
+//    {@link CLI_RUN_OUTCOMES}. It speaks of the last run that ENDED: while one is under way it still shows the one before,
+//    and a call that starts no run (a refusal, a dry run, nothing to do) leaves it as it was.
+//    - `ok`: the run reached its end and nothing it set out to do is missing.
+//    - `incomplete`: the run reached its end and kept what it got done, but a part of what it set out to do is missing
+//      (single items that failed, also when they wait for a later try).
+//    - `failed`: an error broke the run off, whatever it had written by then, or it reached its end with nothing done
+//      because everything it tried failed.
+//    - `cancelled`: the run stopped because it was asked to (the cancel action, or the same in the app), whatever it had
+//      done by then; a request that came too late to stop it leaves the outcome the run had.
+//    - `never`: no run has ended that the plugin still knows of (a plugin that keeps the outcome in memory only says
+//      `never` again after a reload).
 //  - An action that writes somewhere its scope does not name (an export folder from the settings) says so in its
 //    description (`writesTo`), the status command shows the current place, and the answer carries the paths.
 //  - An answer is held to the action's description: an action described as reading that reports an effect, or a writing one
@@ -127,7 +146,7 @@
 import { isRecord } from "./is-record";
 
 /** The contract number an envelope of this module carries. `1` is the frozen form of 2026-12-04; `0` was the draft. It rises when
- *  one of the closed lists grows (effects, error codes, reserved parameter names, guards). */
+ *  one of the closed lists grows (effects, error codes, run outcomes, reserved parameter names, guards). */
 export const CLI_CONTRACT = 1;
 
 /** The reserved parameter names, the same in every plugin, modelled on the core CLI. A name is a constant here and nowhere
@@ -172,6 +191,13 @@ export type CliEffect = (typeof CLI_EFFECTS)[number];
  *  available in the current state. `needs-review`: the action demands a check in the app's UI. `failed`: everything else. */
 export const CLI_ERROR_CODES = ["usage", "not-found", "refused", "needs-review", "failed"] as const;
 export type CliErrorCode = (typeof CLI_ERROR_CODES)[number];
+
+/** How the last run ended, as the status command shows it under the key {@link CliActionSpec.runs} names as `last`. `ok`:
+ *  reached its end, nothing missing. `incomplete`: reached its end, a part is missing. `failed`: broke off on an error, or
+ *  everything it tried failed. `cancelled`: stopped because it was asked to. `never`: no run has ended that the plugin
+ *  still knows of. The module head says when each applies. */
+export const CLI_RUN_OUTCOMES = ["ok", "incomplete", "failed", "cancelled", "never"] as const;
+export type CliRunOutcome = (typeof CLI_RUN_OUTCOMES)[number];
 
 /** The action name of the status command every bound plugin has (`<plugin-id>:status`). A plugin cannot describe it itself. */
 export const CLI_STATUS_ACTION = "status";
@@ -288,8 +314,9 @@ export interface CliActionSpec {
   /** The action starts a run that outlasts the call (a rebuild that takes minutes). It answers at once with `effect: "started"`;
    *  `state` is the key under which the status command shows whether a run is under way (true or false), `cancel` the name of
    *  the action that stops it: a run that cannot be stopped is not offered. What the run writes is named by the scope or by
-   *  {@link writesTo}. */
-  runs?: { state: string; cancel: string };
+   *  {@link writesTo}. `last`, optional, is a second key: under it the status command shows how the last run ended, one of
+   *  {@link CLI_RUN_OUTCOMES}. */
+  runs?: { state: string; cancel: string; last?: string };
   /** Which of the reserved scope parameters the action takes. An action that writes to the vault demands exactly one of them
    *  on every call (when it offers any); any other action may be called without and then says in its answer what it referred to. */
   scope?: readonly CliScopeKind[];
@@ -343,6 +370,7 @@ const CODES: readonly string[] = CLI_ERROR_CODES;
 const SCOPES: readonly string[] = CLI_SCOPE_KINDS;
 const RESERVED: readonly string[] = Object.values(CLI_PARAM);
 const CONFIRMS: readonly string[] = CLI_CONFIRM_KINDS;
+const RUN_OUTCOMES: readonly string[] = CLI_RUN_OUTCOMES;
 const STATE_KEY_RE = /^[a-z][a-z0-9_]*$/;
 const STATE_TEXT_MAX = 200;
 const own = (o: Record<string, unknown>, key: string): unknown => (Object.prototype.hasOwnProperty.call(o, key) ? o[key] : undefined);
@@ -550,7 +578,8 @@ function statusParamDefects(label: string, params: unknown[], writes: unknown, n
  * names every command of the plugin, the status command included, so a test bench can compare it with the CLI's help.
  * A writing action must list the dry-run switch, the switch its `confirm` names, and at least one scope parameter unless it
  * says `state_only: true` or names where it writes (`writes_to`, whose `state` key `data.state` has to show). An action that
- * starts a run names the key under which `data.state` says true or false, and a cancel command the list holds. `data.state`
+ * starts a run names the key under which `data.state` says true or false, and a cancel command the list holds; if it names
+ * `runs.last`, `data.state` shows one of {@link CLI_RUN_OUTCOMES} under that key. `data.state`
  * holds short values only. Same sentences as `validate_status` in `src/py/cli_contract.py`.
  */
 export function validateCliStatus(value: unknown): string[] {
@@ -620,6 +649,14 @@ export function validateCliStatus(value: unknown): string[] {
         else if (a.writes !== true) d.push(`${label}: runs is set although writes is not true`);
         else {
           if (!isRecord(data.state) || typeof own(data.state, runs.state) !== "boolean") d.push(`${label}: runs names the state "${runs.state}", which data.state does not show as true or false`);
+          const last = runs.last;
+          if (!absent(last)) {
+            if (!filled(last)) d.push(`${label}: runs.last is not a non-empty string`);
+            else {
+              const outcome = isRecord(data.state) ? own(data.state, last) : undefined;
+              if (typeof outcome !== "string" || !RUN_OUTCOMES.includes(outcome)) d.push(`${label}: runs.last names the state "${last}", which data.state does not show as one of ${RUN_OUTCOMES.join(", ")}`);
+            }
+          }
           if (filled(runs.cancel)) cancels.push([label, runs.cancel]);
         }
       }
@@ -676,7 +713,8 @@ export function cliStatusSpec(): CliActionSpec {
  * actions may be registered. Refused: a name outside lowercase letters, digits and hyphens, the name `status`, a missing
  * description, a writing action without a dry run, an action that writes to the vault without a scope and without naming
  * where it writes, a dry run, `stateOnly`, `review`, `confirm`, `writesTo` or `runs` on an action that does not write, a run
- * without its state key or with a cancel action that is not described, `review` and
+ * without its state key or with a cancel action that is not described, a `runs.last` that is no state key or names the key
+ * of `runs.state`, `review` and
  * `confirm` together, a `confirm` outside the list, and an own parameter that is unnamed, undescribed, listed twice, takes a
  * reserved name or would take a secret as its value ({@link cliSecretName}).
  */
@@ -719,6 +757,10 @@ export function validateCliActions(pluginId: string, specs: readonly CliActionSp
       if (!isRecord(runs) || typeof runs.state !== "string" || !STATE_KEY_RE.test(runs.state) || typeof runs.cancel !== "string" || !NAME_RE.test(runs.cancel)) {
         d.push(`${label}: runs needs the state key that shows the run and the name of the action that cancels it`);
       } else cancels.push([label, String(s.name), runs.cancel]);
+      if (isRecord(runs) && runs.last !== undefined) {
+        if (typeof runs.last !== "string" || !STATE_KEY_RE.test(runs.last)) d.push(`${label}: runs.last is not a state key that can show how the last run ended`);
+        else if (runs.last === runs.state) d.push(`${label}: runs.last names the same state key as runs.state; how the last run ended needs a key of its own`);
+      }
     }
     if (s.writes !== true && s.dryRun === true) d.push(`${label} has a dry run but does not write`);
     if (s.writes !== true && s.stateOnly === true) d.push(`${label} is marked as writing plugin state but does not write`);
@@ -1060,8 +1102,9 @@ export interface CliStatusAction {
   confirm?: CliConfirmKind;
   /** Where the action writes besides what its scope names, and the key in `state` that shows the place. */
   writes_to?: { description: string; state: string };
-  /** The action starts a run: the key in `state` that says whether one is under way, and the full command that cancels it. */
-  runs?: { state: string; cancel: string };
+  /** The action starts a run: the key in `state` that says whether one is under way, the full command that cancels it,
+   *  and, if the plugin names it, the key in `state` that shows how the last run ended. */
+  runs?: { state: string; cancel: string; last?: string };
   params: (CliParamSpec & { required: boolean })[];
 }
 
@@ -1088,14 +1131,15 @@ export function cliStatusOutcome(
     ...(s.writes && s.review === true ? { review: true as const } : {}),
     ...(confirmOf(s) === undefined ? {} : { confirm: confirmOf(s) }),
     ...(s.writes && s.writesTo !== undefined ? { writes_to: { description: s.writesTo.description, state: s.writesTo.state } } : {}),
-    ...(s.writes && s.runs !== undefined ? { runs: { state: s.runs.state, cancel: cliCommandName(pluginId, s.runs.cancel) } } : {}),
+    ...(s.writes && s.runs !== undefined ? { runs: { state: s.runs.state, cancel: cliCommandName(pluginId, s.runs.cancel), ...(s.runs.last === undefined ? {} : { last: s.runs.last }) } } : {}),
     params: cliParamsFor(s),
   }));
   const data: CliStatusData = { plugin: { id: pluginId, version }, contract: CLI_CONTRACT, actions, ...(state === undefined ? {} : { state }) };
   const mark = (a: CliStatusAction): string => {
     if (!a.writes) return "";
     const guard = a.review === true ? "; preview only, the app reviews first" : a.confirm === undefined ? "" : `; needs ${a.confirm}`;
-    const run = a.runs === undefined ? "" : `; starts a run, state ${a.runs.state}, cancel with ${a.runs.cancel}`;
+    const outcome = a.runs?.last === undefined ? "" : `, last outcome ${a.runs.last}`;
+    const run = a.runs === undefined ? "" : `; starts a run, state ${a.runs.state}${outcome}, cancel with ${a.runs.cancel}`;
     return ` (${a.state_only === true ? "writes plugin state" : "writes"}${run}${guard})`;
   };
   const details = actions.map((a) => `${a.name}${mark(a)}: ${a.description}`);

@@ -1,5 +1,7 @@
 /** Die Werte rund um den Start eines Voll-Reindex (`main.ts`: `reindexPlan`, `startReindex`). Obsidian-frei, damit Aufrufer außerhalb der Kante sie lesen können. */
 
+import type { CliRunOutcome } from "./vendor/kit/cli-contract";
+
 /** Was ein Lauf tut: diese Notizen, mit diesem Embedding-Modell. */
 export interface ReindexPlan {
   paths: string[];
@@ -14,8 +16,8 @@ export type ReindexStart =
   | { started: true; plan: ReindexPlan; finished: Promise<void> }
   | { started: false; reason: ReindexNotStarted };
 
-/** Wie der letzte Voll-Reindex seit dem Laden endete; `""`, solange keiner lief. `incomplete`: durchgelaufen, aber einzelne Notizen ließen sich nicht einbetten; `failed`: abgebrochen durch einen Fehler, oder keine Notiz ließ sich einbetten. */
-export type ReindexEnd = "" | "done" | "incomplete" | "cancelled" | "failed";
+/** Wie der letzte Voll-Reindex seit dem Laden endete, in der Werteliste des CLI-Vertrags (`runs.last`); `never`, solange keiner lief. `incomplete`: durchgelaufen, aber einzelne Notizen ließen sich nicht einbetten; `failed`: abgebrochen durch einen Fehler, oder keine Notiz ließ sich einbetten. */
+export type ReindexEnd = CliRunOutcome;
 
 /** Der Zustand für Aufrufer, die den Lauf nicht selbst halten. `running`: ein Voll-Reindex startet oder läuft; `healing`: der Nachzug fehlender Notizen läuft. */
 export interface ReindexState {

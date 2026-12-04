@@ -93,7 +93,7 @@
         "rounds",
         {
           "name": "cli-contract",
-          "ref": "0.102.0"
+          "ref": "0.103.0"
         }
       ]
     },
@@ -216,7 +216,7 @@
         "plugin-language",
         {
           "name": "cli-actions",
-          "ref": "0.120.0"
+          "ref": "0.121.0"
         }
       ],
       "rewrite": [
@@ -242,7 +242,7 @@
         "kit-css",
         {
           "name": "obsidian-mock",
-          "ref": "0.120.0"
+          "ref": "0.121.0"
         },
         "linear-probe"
       ]

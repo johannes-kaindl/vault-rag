@@ -197,6 +197,52 @@ Bewusst **nicht** enthalten sind Notiz-Lesen und rohe Embedding-Vektoren: ein Pl
 
 *Stand: der Vertrag ist versioniert, aber jung. Version 1 gilt als experimentell, bis ein zweiter Konsument ihre Form bestätigt hat.*
 
+## Kommandozeile
+
+Das Plugin meldet Befehle an Obsidians Kommandozeile an (Obsidian 1.12.2 oder neuer, Kommandozeile in Obsidians Einstellungen eingeschaltet). Aufruf als `obsidian <befehl>` oder, wer obsidian-shell benutzt, als `obsidian-shell run -- <befehl>`; den Vault wählt `vault=<name>` vor dem Befehl. Jeder Befehl nimmt `format=json` und antwortet dann mit einem JSON-Umschlag (`ok`, `effect`, `paths`, `data` oder `error.code`: `usage`, `not-found`, `refused`, `failed`). Maßgeblich ist `ok` in der Antwort, nicht der Exit-Code. Die Antworten sind Englisch. Der Befehlsvertrag ist noch in Entwicklung (`contract: 0`).
+
+| Befehl | Parameter | Was er tut, auch außerhalb von `paths` |
+|---|---|---|
+| `vault-retrieval:status` | | Listet die Befehle und den Zustand: Index, Notizen, laufender Neuaufbau (`reindexing`, `reindex_done`, `reindex_total`), Ausgang des letzten (`last_reindex`), `paused`, `queued_notes`, Index-Ordner, Embedding-Modell. |
+| `vault-retrieval:related` | `path=` oder `file=` (sonst die aktive Notiz), `limit=` (1 bis 100, Standard 10), `min-similarity=` (-1 bis 1) | Verwandte Notizen zu einer Notiz, aus dem lokalen Index gelesen. Kein Netz. |
+| `vault-retrieval:search` | `query=` (Pflicht), `limit=`, `min-similarity=` | Semantische Suche. Schickt die Anfrage an deinen Embedding-Endpunkt und wartet auf die Antwort; diese Anfrage hat keine eigene Frist. |
+| `vault-retrieval:pause` | `dry-run` | Hält alle Embedding-Anfragen an. Eine Einstellung dieses Rechners für alle Vaults darauf; keine Vault-Datei ändert sich. |
+| `vault-retrieval:resume` | `dry-run` | Hebt die Pause auf. Aufgelaufene Notizen werden dann eingebettet: Das ruft den Endpunkt und schreibt nach der Antwort den Index. |
+| `vault-retrieval:reindex` | `overwrite` (nötig, um zu starten), `dry-run` | Startet einen vollständigen Neuaufbau und antwortet sofort (`effect: "started"`, keine Pfade). Der Lauf überschreibt danach die Dateien im Index-Ordner, ein fertiger Lauf legt eine Sicherung im Plugin-Ordner ab. |
+| `vault-retrieval:reindex-cancel` | `dry-run` | Bittet den laufenden Neuaufbau anzuhalten; er endet an der nächsten Notizgruppe. Das Nachziehen fehlender Notizen („Index vervollständigen“) lässt sich nicht abbrechen. |
+
+Antwortet der Embedding-Endpunkt während eines Neuaufbaus nicht mehr, fehlen die gescheiterten Notizen im neuen Index und warten auf einen späteren Versuch; `status` zeigt dann `last_reindex: "incomplete"`, oder `"failed"`, wenn keine Notiz eingebettet werden konnte (der Index enthält dann keine Notiz, bis sie eingebettet sind). Antwortet der Endpunkt schon vor dem Start nicht, antwortet `reindex` mit `failed` und ändert nichts.
+
+Beispiele, aufgezeichnet in einem Wegwerf-Vault mit erfundenen Notizen und einem Platzhalter als Embedding-Endpunkt (Listen mit `…` gekürzt):
+
+```console
+$ obsidian vault-retrieval:related path=probe/Rosen.md limit=3 min-similarity=0.2 format=json
+{"contract":0,"ok":true,"command":"vault-retrieval:related","effect":"none","paths":[],"data":{"note":"probe/Rosen.md","active_note":false,"limit":3,"min_similarity":0.2,"hits":[{"path":"probe/Tulpen.md","similarity":0.5999999856314382},{"path":"viele/N22.md","similarity":0.22360679507255554},…]}}
+
+$ obsidian vault-retrieval:related path=probe/Rosen.md limit=2 min-similarity=0.2
+2 notes related to probe/Rosen.md.
+0.600  probe/Tulpen.md
+0.224  viele/N22.md
+
+$ obsidian vault-retrieval:search "query=Rosen Garten Beet" limit=3 min-similarity=0.2 format=json
+{"contract":0,"ok":true,"command":"vault-retrieval:search","effect":"none","paths":[],"data":{"query":"Rosen Garten Beet","limit":3,"min_similarity":0.2,"hits":[{"path":"probe/Rosen.md","similarity":0.7745966460639764},{"path":"probe/Tulpen.md","similarity":0.5163977640426509},…]}}
+
+$ obsidian vault-retrieval:reindex format=json
+{"contract":0,"ok":false,"command":"vault-retrieval:reindex","error":{"code":"refused","message":"\"vault-retrieval:reindex\" runs only with the switch overwrite; it would do this: Would start a full reindex: 43 notes embedded again with stub-embed, the index files are overwritten.","hint":"Add overwrite to run it, or dry-run to get the preview as an ordinary answer."},"data":{"notes":43,"model":"stub-embed","planned":{"effect":"started","paths":[]}}}
+
+$ obsidian vault-retrieval:reindex overwrite format=json
+{"contract":0,"ok":true,"command":"vault-retrieval:reindex","effect":"started","paths":[],"data":{"notes":43,"model":"stub-embed"}}
+
+$ obsidian vault-retrieval:reindex-cancel format=json
+{"contract":0,"ok":true,"command":"vault-retrieval:reindex-cancel","effect":"changed","paths":[],"state_only":true,"data":{"done":0,"total":43}}
+
+$ obsidian vault-retrieval:pause format=json
+{"contract":0,"ok":true,"command":"vault-retrieval:pause","effect":"changed","paths":[],"state_only":true,"data":{"paused":true,"was_paused":false}}
+
+$ obsidian vault-retrieval:search query=Rosen format=json
+{"contract":0,"ok":false,"command":"vault-retrieval:search","error":{"code":"refused","message":"embedding is paused on this machine, so no query is sent","hint":"Run vault-retrieval:resume first."}}
+```
+
 ## Verwandt
 
 Bild-Transkription (Handschrift/Screenshots → Markdown) liegt im Schwester-Plugin **[image-to-markdown](https://github.com/johannes-kaindl/image-to-markdown)**.

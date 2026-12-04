@@ -1,0 +1,375 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { requestUrl } from "obsidian";
+import VaultRagPlugin from "../src/main";
+import manifest from "../manifest.json";
+import { TFile, makeFakeApp, runCli } from "./vendor/kit/obsidian-mock";
+import { validateCliEnvelope, validateCliStatus, type CliErrorCode } from "../src/vendor/kit/cli-contract";
+import { CONTAINER_FILE, encodeContainer } from "../src/vendor/kit/index-container";
+import { EMBEDDING_PAUSE_KEY } from "../src/embedding_pause";
+import type { ApiResult, VaultRetrievalApi } from "../src/plugin_api";
+
+// Die Befehle am Obsidian-CLI, verdrahtet durch das ECHTE `onload` des Plugins gegen den Kit-Mock: Index aus einem Speicher-Adapter, Embedding-Endpunkt als
+// `requestUrl`-Attrappe. `runCli` ruft einen angemeldeten Handler wie das CLI (Parameter als Text, Schalter als "true"). Was nur das echte CLI zeigt, wird hier nicht behauptet.
+
+const DIM = 256;
+const MODEL = "qwen3-embedding:8b";
+const INDEXED = ["Notes/Alpha.md", "Notes/Beta.md", "Notes/Gamma.md"];
+const UNINDEXED = "Notes/Delta.md";
+
+/** Alpha und Beta liegen nah beieinander (Cosinus 0.95), Gamma steht senkrecht auf beiden. */
+function matrix(): Uint8Array {
+  const m = new Int8Array(INDEXED.length * DIM);
+  m[0] = 127;
+  m[DIM] = 120; m[DIM + 1] = 40;
+  m[2 * DIM + 2] = 127;
+  return new Uint8Array(m.buffer);
+}
+
+function container(): ArrayBuffer {
+  const head = { schema_version: 2, embedding_model: MODEL, dim: DIM, index_dim: DIM, scale: 127, count: INDEXED.length, granularity: "note", quant: "int8", built_at: "2026-01-01T00:00:00.000Z" };
+  return encodeContainer(head as never, INDEXED, matrix(), INDEXED.map((): [number, number] => [1, 1]));
+}
+
+type Loaded = VaultRagPlugin & { registered: Array<() => unknown>; cliHandlers: Record<string, unknown>; api: VaultRetrievalApi };
+
+interface Rig {
+  plugin: Loaded;
+  files: Map<string, ArrayBuffer | string>;
+  /** Alles, was den Vault, die Plugin-Daten oder den Pause-Speicher ändern könnte. */
+  writes: () => string[];
+  setActive: (path: string | null) => void;
+}
+
+const loadedPlugins: Loaded[] = [];
+
+async function load(o: { index?: boolean; pending?: string[]; withoutCli?: boolean } = {}): Promise<Rig> {
+  const app = makeFakeApp();
+  const files = new Map<string, ArrayBuffer | string>();
+  if (o.index !== false) files.set(`_vaultrag/${CONTAINER_FILE}`, container());
+  if (o.pending) files.set("_vaultrag/pending.json", JSON.stringify(o.pending));
+  const log: string[] = [];
+  const need = (p: string) => { const v = files.get(p); if (v === undefined) throw new Error(`no file ${p}`); return v; };
+  Object.assign(app.vault.adapter, {
+    read: async (p: string) => need(p),
+    readBinary: async (p: string) => need(p),
+    write: async (p: string, d: string) => { log.push(`write ${p}`); files.set(p, d); },
+    writeBinary: async (p: string, d: ArrayBuffer) => { log.push(`writeBinary ${p}`); files.set(p, d); },
+    mkdir: async (p: string) => { log.push(`mkdir ${p}`); },
+    exists: async (p: string) => files.has(p),
+    stat: async (p: string) => (files.has(p) ? { mtime: 1, size: 1 } : null),
+    remove: async (p: string) => { log.push(`remove ${p}`); files.delete(p); },
+    rename: async (a: string, b: string) => { log.push(`rename ${a} ${b}`); },
+    list: async () => ({ files: [], folders: [] }),
+    rmdir: async (p: string) => { log.push(`rmdir ${p}`); },
+  });
+  const notes: Record<string, TFile> = {};
+  for (const p of [...INDEXED, UNINDEXED, "Notes/picture.png"]) notes[p] = Object.assign(new TFile(p), { stat: { ctime: 1, mtime: 1, size: 1 } });   // Stempel wie im Index: nichts gilt als veraltet
+  app.vault.getAbstractFileByPath.mockImplementation((p: string) => notes[p] ?? null);
+  app.vault.getMarkdownFiles.mockReturnValue(INDEXED.map((p) => notes[p]));
+  app.metadataCache.getFirstLinkpathDest.mockImplementation((n: string) => notes[n] ?? Object.values(notes).find((f) => f.basename === n) ?? null);
+  app.vault.modify.mockImplementation(async () => { log.push("vault.modify"); });
+  app.vault.create.mockImplementation(async () => { log.push("vault.create"); return new TFile("x.md"); });
+  const plugin = new (VaultRagPlugin as unknown as new (a: unknown, m: unknown) => Loaded)(app, manifest);
+  if (o.withoutCli) (plugin as unknown as { registerCliHandler: unknown }).registerCliHandler = undefined;
+  plugin.saveData = async () => { log.push("saveData"); };
+  await plugin.onload();
+  loadedPlugins.push(plugin);
+  await settle();
+  log.length = 0;
+  const set = vi.spyOn(window.localStorage, "setItem");
+  const del = vi.spyOn(window.localStorage, "removeItem");
+  return {
+    plugin, files,
+    writes: () => [...log, ...set.mock.calls.map((c) => `setItem ${String(c[0])}`), ...del.mock.calls.map((c) => `removeItem ${String(c[0])}`)],
+    setActive: (p) => { app.workspace.getActiveFile.mockReturnValue(p === null ? null : notes[p]); },
+  };
+}
+
+/** Die Auflösung der Endpunkte und die Startläufe laufen ohne `await` aus `onload`. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+}
+
+let endpointUp = true;
+const net = vi.mocked(requestUrl);
+
+beforeEach(() => {
+  endpointUp = true;
+  window.localStorage.clear();
+  vi.stubGlobal("activeDocument", document);
+  vi.stubGlobal("activeWindow", window);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  net.mockReset();
+  net.mockImplementation((async (req: { url: string; body?: string }) => {
+    if (!endpointUp) throw new Error(`connect ECONNREFUSED ${req.url}`);
+    if (req.url.endsWith("/v1/models")) return { status: 200, json: { data: [{ id: MODEL }] } };
+    if (req.url.endsWith("/v1/embeddings")) {
+      const input = (JSON.parse(req.body ?? "{}") as { input: string[] }).input;
+      return { status: 200, json: { data: input.map((_t, index) => ({ index, embedding: [1, ...Array<number>(DIM - 1).fill(0)] })) } };
+    }
+    return { status: 404, json: {} };
+  }) as never);
+});
+
+afterEach(() => {
+  for (const p of loadedPlugins.splice(0)) for (const off of p.registered) off();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+interface Envelope {
+  ok: boolean; command: string; effect?: string; paths?: string[]; state_only?: boolean; dry_run?: boolean;
+  planned?: { effect: string; paths: string[] }; data?: Record<string, unknown>; error?: { code: string; message: string; hint?: string };
+}
+
+async function json(plugin: Loaded, action: string, params: Record<string, string> = {}): Promise<Envelope> {
+  const out = await runCli(plugin, `vault-retrieval:${action}`, { ...params, format: "json" });
+  const parsed = JSON.parse(out) as Envelope;
+  expect(validateCliEnvelope(parsed), out).toEqual([]);
+  return parsed;
+}
+const text = (plugin: Loaded, action: string, params: Record<string, string> = {}) => runCli(plugin, `vault-retrieval:${action}`, params);
+const hitPaths = (e: Envelope) => (e.data?.["hits"] as { path: string }[]).map((h) => h.path);
+
+describe("CLI: Anmeldung", () => {
+  it("onload meldet den Statusbefehl und die vier Aktionen an, ohne Mängel", async () => {
+    const { plugin } = await load();
+    expect(Object.keys(plugin.cliHandlers)).toEqual(["status", "related", "search", "pause", "resume"].map((a) => `vault-retrieval:${a}`));
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("CLI:"));
+    const fresh = new (VaultRagPlugin as unknown as new (a: unknown, m: unknown) => Loaded)(makeFakeApp(), manifest);
+    Object.assign(fresh, { api: plugin.api, settings: { minSim: 0.3 } });
+    const registration = (fresh as unknown as { registerCli(): { defects: string[]; commands: string[] } }).registerCli();
+    expect(registration.defects).toEqual([]);
+    expect(registration.commands).toHaveLength(5);
+  });
+
+  it("auf einer App ohne die API lädt das Plugin und meldet nichts an", async () => {
+    const { plugin } = await load({ withoutCli: true });
+    expect(plugin.api.status().indexed).toBe(true);
+    expect(plugin.cliHandlers).toEqual({});
+  });
+});
+
+describe("CLI: status", () => {
+  it("besteht die Prüfung des Vertrags und zeigt nur kurze Werte, ohne Netz und ohne Adresse", async () => {
+    const { plugin, writes } = await load({ pending: [UNINDEXED] });
+    net.mockClear();
+    const out = await runCli(plugin, "vault-retrieval:status", { format: "json" });
+    const parsed = JSON.parse(out) as Envelope;
+    expect(validateCliStatus(parsed)).toEqual([]);
+    expect(parsed.data?.["state"]).toEqual({
+      indexed: true, note_count: 3, reindexing: false, paused: false, queued_notes: 1, notes_covered: 3, notes_in_vault: 3, notes_empty: 0,
+      index_healthy: true, unstamped_rows: 0, index_without_stamps: false, mcp_running: false, embedding_model: MODEL,
+    });
+    expect(net).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+    expect(out).not.toMatch(/http|11434|token/i);
+    expect(await text(plugin, "status")).toContain("state note_count: 3");
+  });
+
+  it("kürzt einen überlangen Modellnamen auf eine Zeile bis 200 Zeichen", async () => {
+    const { plugin } = await load();
+    (plugin as unknown as { embeddingModelInUse: string }).embeddingModelInUse = `a\nb${"x".repeat(300)}`;
+    const parsed = JSON.parse(await runCli(plugin, "vault-retrieval:status", { format: "json" })) as Envelope;
+    expect(validateCliStatus(parsed)).toEqual([]);
+    expect((parsed.data?.["state"] as { embedding_model: string }).embedding_model).toHaveLength(200);
+  });
+});
+
+describe("CLI: related", () => {
+  it("nennt zu path= die verwandten Notizen mit Ähnlichkeit, ohne Netz und ohne zu schreiben", async () => {
+    const { plugin, writes } = await load();
+    net.mockClear();
+    const e = await json(plugin, "related", { path: "Notes/Alpha.md" });
+    expect(e).toMatchObject({ ok: true, effect: "none", paths: [], data: { note: "Notes/Alpha.md", active_note: false, limit: 10, min_similarity: 0.3 } });
+    expect(e.data?.["hits"]).toEqual([{ path: "Notes/Beta.md", similarity: expect.closeTo(0.949, 2) }]);
+    expect(net).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+    expect(await text(plugin, "related", { file: "Alpha" })).toBe("1 note related to Notes/Alpha.md.\n0.949  Notes/Beta.md");
+  });
+
+  it("limit= und min-similarity= wirken", async () => {
+    const { plugin } = await load();
+    const all = await json(plugin, "related", { path: "Notes/Alpha.md", "min-similarity": "-1" });
+    expect(hitPaths(all)).toEqual(["Notes/Beta.md", "Notes/Gamma.md"]);
+    const one = await json(plugin, "related", { path: "Notes/Alpha.md", "min-similarity": "-1", limit: "1" });
+    expect(hitPaths(one)).toEqual(["Notes/Beta.md"]);
+    const none = await json(plugin, "related", { path: "Notes/Alpha.md", "min-similarity": "0.99" });
+    expect(hitPaths(none)).toEqual([]);
+  });
+
+  it("ohne Angabe gilt die aktive Notiz, und die Antwort sagt das; eine genannte Notiz geht vor", async () => {
+    const { plugin, setActive } = await load();
+    setActive("Notes/Beta.md");
+    const active = await json(plugin, "related");
+    expect(active.data).toMatchObject({ note: "Notes/Beta.md", active_note: true });
+    expect(await text(plugin, "related")).toContain("related to Notes/Beta.md (the active note)");
+    expect((await json(plugin, "related", { path: "Notes/Alpha.md" })).data).toMatchObject({ note: "Notes/Alpha.md", active_note: false });
+  });
+
+  it.each([null, "Notes/picture.png"])("ohne Angabe und ohne offene Notiz (aktiv: %s) ist es usage", async (active) => {
+    const { plugin, setActive } = await load();
+    setActive(active);
+    expect((await json(plugin, "related")).error?.code).toBe("usage");
+  });
+
+  it.each([
+    [{ limit: "0" }], [{ limit: "101" }], [{ limit: "2.5" }], [{ limit: "many" }], [{ limit: "" }],
+    [{ "min-similarity": "2" }], [{ "min-similarity": "-1.5" }], [{ "min-similarity": "close" }], [{ depth: "3" }], [{ folder: "Notes" }],
+  ])("weist %o als usage ab", async (params) => {
+    const { plugin } = await load();
+    expect((await json(plugin, "related", { path: "Notes/Alpha.md", ...params })).error?.code).toBe("usage");
+  });
+
+  it("limit=100 ist noch erlaubt", async () => {
+    const { plugin } = await load();
+    expect((await json(plugin, "related", { path: "Notes/Alpha.md", limit: "100" })).ok).toBe(true);
+  });
+
+  it("eine Datei, die es nicht gibt, ist not-found", async () => {
+    const { plugin } = await load();
+    expect((await json(plugin, "related", { path: "Notes/Nowhere.md" })).error?.code).toBe("not-found");
+  });
+});
+
+describe("CLI: search", () => {
+  it("schickt die Anfrage an den Endpunkt und nennt Treffer ohne Textauszug", async () => {
+    const { plugin, writes } = await load();
+    net.mockClear();
+    const e = await json(plugin, "search", { query: "garden plan", limit: "2" });
+    expect(e).toMatchObject({ ok: true, effect: "none", paths: [], data: { query: "garden plan", limit: 2 } });
+    expect(e.data?.["hits"]).toEqual([{ path: "Notes/Alpha.md", similarity: expect.closeTo(1, 2) }, { path: "Notes/Beta.md", similarity: expect.closeTo(0.949, 2) }]);
+    expect(net.mock.calls.some((c) => (c[0] as { url: string }).url.endsWith("/v1/embeddings"))).toBe(true);
+    expect(writes()).toEqual([]);
+    expect(await text(plugin, "search", { query: "garden plan", limit: "1" })).toBe('1 note in the index for the query "garden plan".\n1.000  Notes/Alpha.md');
+  });
+
+  it.each([[{}], [{ query: "" }], [{ query: "   " }]])("ohne Anfrage (%o) ist es usage", async (params) => {
+    const { plugin } = await load();
+    net.mockClear();
+    expect((await json(plugin, "search", params as Record<string, string>)).error?.code).toBe("usage");
+    expect(net).not.toHaveBeenCalled();
+  });
+
+  it("ein geworfener Fehler geht ohne seinen Wortlaut hinaus", async () => {
+    const { plugin } = await load();
+    plugin.api.search = async () => { throw new Error("connect ECONNREFUSED http://127.0.0.1:11434 Bearer abc"); };
+    const out = await runCli(plugin, "vault-retrieval:search", { query: "x", format: "json" });
+    expect((JSON.parse(out) as Envelope).error?.code).toBe("failed");
+    expect(out).not.toMatch(/11434|abc/);
+  });
+});
+
+describe("CLI: jeder reason der Plugin-API hat seinen Code", () => {
+  type Reason = Extract<ApiResult, { ok: false }>["reason"];
+  /** `Record<Reason, …>`: ein neuer reason bricht `typecheck:test`, bis er hier mit seinem Fall steht. */
+  const cases: Record<Reason, { code: CliErrorCode; hint: RegExp; run: () => Promise<{ envelope: Envelope; raw: string }> }> = {
+    "no-index": { code: "refused", hint: /Reindex vault/, run: () => answer({ index: false }, "search", { query: "x" }) },
+    paused: { code: "refused", hint: /vault-retrieval:resume/, run: () => answer({}, "search", { query: "x" }, () => { window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1"); net.mockClear(); }) },
+    offline: { code: "failed", hint: /settings/, run: () => answer({}, "search", { query: "x" }, () => { endpointUp = false; }) },
+    "not-indexed": { code: "refused", hint: /Complete index/, run: () => answer({}, "related", { path: UNINDEXED }) },
+  };
+
+  async function answer(o: Parameters<typeof load>[0], action: string, params: Record<string, string>, arrange?: () => void) {
+    const { plugin } = await load(o);
+    arrange?.();
+    const raw = await runCli(plugin, `vault-retrieval:${action}`, { ...params, format: "json" });
+    return { envelope: JSON.parse(raw) as Envelope, raw };
+  }
+
+  it.each(Object.entries(cases))("%s", async (_reason, c) => {
+    const { envelope, raw } = await c.run();
+    expect(validateCliEnvelope(envelope)).toEqual([]);
+    expect(envelope.error?.code).toBe(c.code);
+    expect(envelope.error?.hint).toMatch(c.hint);
+    expect(envelope.effect).toBeUndefined();
+    expect(raw).not.toMatch(/http|11434/);
+  });
+
+  it("pausiert geht keine Anfrage hinaus", async () => {
+    await cases.paused.run();
+    expect(net).not.toHaveBeenCalled();
+  });
+
+  it("related ohne Index ist ebenfalls refused", async () => {
+    const { envelope } = await answer({ index: false }, "related", { path: "Notes/Alpha.md" });
+    expect(envelope.error?.code).toBe("refused");
+  });
+
+  it("related bleibt während der Pause verfügbar", async () => {
+    const { envelope } = await answer({}, "related", { path: "Notes/Alpha.md" }, () => { window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1"); });
+    expect(envelope.ok).toBe(true);
+  });
+});
+
+describe("CLI: pause und resume", () => {
+  it("der Probelauf der Pause schreibt nichts und sagt, was der Lauf täte", async () => {
+    const { plugin, writes } = await load();
+    const e = await json(plugin, "pause", { "dry-run": "true" });
+    expect(e).toMatchObject({ ok: true, effect: "none", dry_run: true, state_only: true, planned: { effect: "changed", paths: [] } });
+    expect(writes()).toEqual([]);
+    expect(plugin.embeddingPaused()).toBe(false);
+    expect(await text(plugin, "pause", { "dry-run": "true" })).toBe("(dry run, nothing written) Would pause embedding on this machine (all vaults).");
+  });
+
+  it("pause schreibt genau die Pause-Marke und keine Datei", async () => {
+    const { plugin, writes } = await load();
+    const e = await json(plugin, "pause");
+    expect(e).toMatchObject({ ok: true, effect: "changed", paths: [], state_only: true, data: { paused: true, was_paused: false } });
+    expect(writes()).toEqual([`setItem ${EMBEDDING_PAUSE_KEY}`]);
+    expect(plugin.embeddingPaused()).toBe(true);
+    expect(plugin.api.status().paused).toBe(true);
+  });
+
+  it("schon pausiert ist unchanged und schreibt nicht", async () => {
+    window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1");
+    const { plugin, writes } = await load();
+    expect(await json(plugin, "pause")).toMatchObject({ ok: true, effect: "unchanged", data: { paused: true, was_paused: true } });
+    expect((await json(plugin, "pause", { "dry-run": "true" })).planned?.effect).toBe("unchanged");
+    expect(writes()).toEqual([]);
+  });
+
+  it("der Probelauf des Fortsetzens schreibt nichts, bettet nichts ein und zählt die Warteschlange", async () => {
+    window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1");
+    const { plugin, writes } = await load({ pending: [UNINDEXED] });
+    net.mockClear();
+    const e = await json(plugin, "resume", { "dry-run": "true" });
+    await settle();
+    expect(e).toMatchObject({ planned: { effect: "changed", paths: [] }, data: { paused: false, was_paused: true, queued_notes: 1 } });
+    expect(await text(plugin, "resume", { "dry-run": "true" })).toContain("1 queued note would then be embedded.");
+    expect(writes()).toEqual([]);
+    expect(net).not.toHaveBeenCalled();
+    expect(plugin.embeddingPaused()).toBe(true);
+  });
+
+  it("resume hebt die Pause auf und nennt die wartenden Notizen", async () => {
+    window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1");
+    const { plugin } = await load({ pending: [UNINDEXED] });
+    expect(await text(plugin, "resume")).toBe("Resumed embedding on this machine (all vaults). 1 queued note will now be embedded.");
+    expect(plugin.embeddingPaused()).toBe(false);
+  });
+
+  it("resume ohne Warteschlange ändert nur die Marke; ohne Pause ist es unchanged", async () => {
+    window.localStorage.setItem(EMBEDDING_PAUSE_KEY, "1");
+    const { plugin, writes } = await load();
+    expect(await json(plugin, "resume")).toMatchObject({ effect: "changed", paths: [], state_only: true });
+    await settle();
+    expect(writes()).toEqual([`removeItem ${EMBEDDING_PAUSE_KEY}`]);
+    expect(await json(plugin, "resume")).toMatchObject({ effect: "unchanged", data: { paused: false, was_paused: false } });
+  });
+
+  it("ein gesperrter Speicher ist failed und hat nichts geändert", async () => {
+    const { plugin } = await load();
+    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new Error("QuotaExceededError"); });
+    const e = await json(plugin, "pause");
+    expect(e).toMatchObject({ ok: false, effect: "unchanged", paths: [], error: { code: "failed" } });
+    expect(plugin.embeddingPaused()).toBe(false);
+  });
+
+  it.each([[{ path: "Notes/Alpha.md" }], [{ all: "true" }], [{ yes: "true" }]])("nimmt %o nicht an", async (params) => {
+    const { plugin, writes } = await load();
+    expect((await json(plugin, "pause", params as Record<string, string>)).error?.code).toBe("usage");
+    expect(writes()).toEqual([]);
+  });
+});

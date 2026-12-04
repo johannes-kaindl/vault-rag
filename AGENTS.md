@@ -62,7 +62,7 @@ Die Gotchas zu einem Bereich stehen in `.claude/rules/` und laden, sobald eine D
 - Bevor du Index-Format, `persist`, Modell-Bindung oder Prüfsumme (`src/index*.ts`, vendorte Index-Module) änderst: `.claude/rules/index-integritaet.md`.
 - Bevor du Auto-Heal, leere Notizen, den Index-Ordner oder den Reindex (`src/main.ts`, `src/index_migrate.ts`) änderst: `.claude/rules/index-heilung.md`.
 - Bevor du Chat-Verbindung, Endpunkt-Schlüssel oder Modellvorrang (`src/chat_*.ts`, `src/endpoint_config.ts`, `src/settings.ts`) änderst: `.claude/rules/chat-endpunkte.md`.
-- Bevor du `src/plugin_api.ts`, `src/tool_provider.ts`, die Pause oder `src/mcp/` änderst: `.claude/rules/plugin-api.md`.
+- Bevor du `src/plugin_api.ts`, `src/tool_provider.ts`, `src/cli_actions.ts`, die Pause oder `src/mcp/` änderst: `.claude/rules/plugin-api.md`.
 - Bevor du `src/reformat_*.ts` änderst: `.claude/rules/reformat.md`.
 - Bevor du Smart Apply, Vorlagen, `styles.css` oder eine View änderst: `.claude/rules/smart-apply-ui.md`.
 - Bevor du `src/integrator*.ts` oder `src/link_writer.ts` änderst: `.claude/rules/integrator.md`.

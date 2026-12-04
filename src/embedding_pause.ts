@@ -22,6 +22,9 @@ export class EmbeddingPausedError extends Error {
   constructor() { super("Embedding is paused"); this.name = "EmbeddingPausedError"; }
 }
 
+/** Der Plan eines Schaltens: der Zielstand und ob er vom jetzigen abweicht. */
+export interface PausePlan { paused: boolean; changes: boolean }
+
 export class EmbeddingPause {
   private readonly listeners = new Set<(paused: boolean) => void>();
   private last: boolean;
@@ -33,6 +36,11 @@ export class EmbeddingPause {
   }
 
   isPaused(): boolean { return this.read(); }
+
+  /** Was `setPaused(value)` ändern würde, ohne zu schreiben. Der Probelauf am CLI gibt den Plan aus, der echte Lauf führt genau ihn aus. */
+  plan(value: boolean): PausePlan {
+    return { paused: value, changes: this.read() !== value };
+  }
 
   /** Setzt oder löscht die Pause und meldet Änderungen an die Abonnenten. */
   setPaused(value: boolean): void {

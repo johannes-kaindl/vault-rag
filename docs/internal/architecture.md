@@ -189,6 +189,8 @@ hub_view.ts       VaultRetrievalView (ItemView, VIEW_TYPE_HUB="vault-retrieval-h
                   heißt entsprechend `okit-hub-*`, nicht mehr `vault-rag-hub-*` — `styles.css`
                   trägt die Consumer-Hälfte (`HUB_CSS`), `scripts/shots.ts` greift auf dieselben
                   Klassen zu.
+cli_actions.ts    Die Befehle am Obsidian-CLI (`vault-retrieval:status|related|search|pause|resume`). Obsidian-frei:
+                  Beschreibungen und dünne Übersetzer, angemeldet in `main.ts` (`registerCli`) über das Kit.
 plugin_api.ts     Öffentlicher Vertrag für ANDERE Obsidian-Plugins, hängt als `plugin.api` am
                   Plugin-Objekt (`app.plugins.plugins["vault-retrieval"]?.api`). Dünner Adapter
                   über die RetrievalFacade, exakt nach dem Muster von `mcp/tools.ts` — bewusst

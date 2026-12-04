@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Commands for the Obsidian CLI** (Obsidian 1.12.2 or newer): `vault-retrieval:status`, `vault-retrieval:related` (related notes from the local index), `vault-retrieval:search` (semantic search through your embedding endpoint), `vault-retrieval:pause` and `vault-retrieval:resume`. Each takes `format=json`; `pause` and `resume` take `dry-run`. No answer carries an endpoint address, a token or note text. The command contract is still being formed (`contract: 0`).
+
 ## [0.55.0] — 2026-12-02
 
 ### Changed

@@ -93,6 +93,8 @@ import { summarizeList } from "./vendor/kit/list-summary";
 import { computeIndexDelta, classifyChunkless, splitHealTargets } from "./vendor/kit/index-delta";
 import { RetrievalFacade } from "./retrieval_facade";
 import { createVaultRetrievalApi, type VaultRetrievalApi, type ApiApplyResult } from "./plugin_api";
+import { cliBinding } from "./cli_actions";
+import { registerCliActions, type CliRegistration } from "./vendor/kit-obsidian/cli-actions";
 import { IntegratorStore, INTEGRATOR_FILE } from "./integrator_store";
 import { proposeLinks, inScope, hashText, type ProposeResult } from "./integrator";
 import { appendSectionLink, appendFrontmatterLink, type WriteResult } from "./link_writer";
@@ -626,6 +628,7 @@ export default class VaultRagPlugin extends Plugin {
     this.updateStatusBar();
     if (this.pause.isPaused()) this.onPauseChange(true);   // die Pause überlebt den Neustart: Anzeige sofort wieder da
     this.refreshIndexFolderHiding();
+    this.registerCli();
 
     // Aktiven Endpoint aus den Fallback-Listen auflösen (erster erreichbarer gewinnt).
     void this.resolveAndReconnectEmbedder();
@@ -2386,6 +2389,22 @@ export default class VaultRagPlugin extends Plugin {
       const v = leaf.view;
       if (v instanceof VaultRetrievalView) v.refreshRanking();
     }
+  }
+
+  /** Die Befehle am Obsidian-CLI (`vault-retrieval:status`, `:related`, `:search`, `:pause`, `:resume`; Beschreibungen in `cli_actions.ts`). Auf einer App ohne die API
+   *  meldet die Kit-Hilfe nichts an. */
+  private registerCli(): CliRegistration {
+    const cli = cliBinding({
+      api: this.api,
+      pause: this.pause,
+      activeNotePath: () => { const f = this.app.workspace.getActiveFile(); return f && f.extension === "md" ? f.path : null; },
+      minSimilarity: () => this.settings.minSim,
+      queuedNotes: () => this.pendingQueue.size,
+      indexDelta: () => this.indexDelta(),
+      mcpRunning: () => this.mcpServerRunning(),
+      embeddingModel: () => this.embeddingModelInUse,
+    });
+    return registerCliActions(this, cli.actions, { state: cli.state });
   }
 
   embeddingPaused(): boolean { return this.pause.isPaused(); }

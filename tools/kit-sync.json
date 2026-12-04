@@ -81,13 +81,20 @@
         "num",
         "link-resolver",
         "loopback",
-        "is-record",
+        {
+          "name": "is-record",
+          "ref": "0.100.0"
+        },
         "regexp-escape",
         "fnv1a",
         "bytes-equal",
         "filename-policy",
         "panel-session",
-        "rounds"
+        "rounds",
+        {
+          "name": "cli-contract",
+          "ref": "0.100.0"
+        }
       ]
     },
     {
@@ -206,7 +213,11 @@
         "open-note",
         "resolve-link",
         "pick-note",
-        "plugin-language"
+        "plugin-language",
+        {
+          "name": "cli-actions",
+          "ref": "0.118.0"
+        }
       ],
       "rewrite": [
         [
@@ -229,7 +240,10 @@
       "from": "src/testing",
       "modules": [
         "kit-css",
-        "obsidian-mock",
+        {
+          "name": "obsidian-mock",
+          "ref": "0.118.0"
+        },
         "linear-probe"
       ]
     },

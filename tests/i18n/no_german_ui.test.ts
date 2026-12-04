@@ -17,6 +17,9 @@ const ALLOWED = new Set([
   // vendor/-Module sind verbatim-Snapshots aus obsidian-kit (nie von Hand editiert,
   // siehe AGENTS.md) — hier migrieren wäre der falsche Ort für einen Fix.
   "vendor/kit/i18n.ts",
+  // Beschreibungen und Antworten der CLI-Befehle: die Schnittstelle für Skripte und Agenten ist per Vertrag (code-kit `cli-contract`) Englisch und läuft nicht durch
+  // `t()`. Die Datei ist obsidian-frei und zeichnet keine Oberfläche; `name:`/`description:` dort sind Parameter- und Befehlsnamen.
+  "cli_actions.ts",
 ]);
 
 function tsFiles(dir: string): string[] {

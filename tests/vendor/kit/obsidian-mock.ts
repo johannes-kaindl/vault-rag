@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.116.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.118.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -473,6 +473,15 @@ export class Plugin {
   addChild<T>(child: T): T { return child; }
   load(): void {}
   unload(): void {}
+  /** CLI-Handler nach Befehlsname (`registerCliHandler`, Obsidian ≥ 1.12.2). Ein Test ruft sie mit {@link runCli} auf. Wer eine App ohne
+   *  die API nachstellt (unter 1.12.2), setzt die Methode am Exemplar auf `undefined`. */
+  cliHandlers: Record<string, { description: string; flags: Record<string, { value?: string; description: string; required?: boolean }> | null; handler: (params: Record<string, string>) => string | Promise<string> }> = {};
+  /** Wie Obsidian laut Typdatei: ein schon angemeldeter Befehlsname wirft („Attempting to register a command that is already registered will
+   *  throw an Error“). Der Wortlaut des echten Fehlers ist nicht gemessen. */
+  registerCliHandler(command: string, description: string, flags: any, handler: any): void {
+    if (Object.prototype.hasOwnProperty.call(this.cliHandlers, command)) throw new Error(`CLI command "${command}" is already registered`);
+    this.cliHandlers[command] = { description, flags: flags ?? null, handler };
+  }
   __protocolHandlers: Record<string, (params: Record<string, string>) => void> = {};
   registerObsidianProtocolHandler(action: string, handler: (params: Record<string, string>) => any): void {
     this.__protocolHandlers[action] = handler;
@@ -981,6 +990,15 @@ export class MockSheet {
   replaceSync(css: string): void { this.css = css; }
 }
 
+/** Ruft einen über `registerCliHandler` angemeldeten Befehl auf, wie es das CLI tut: Parameter als Text, ein Schalter als `"true"`.
+ *  Wirft, wenn der Befehl nicht angemeldet ist, und nennt die angemeldeten (ein Tippfehler im Test soll nicht wie eine leere Antwort aussehen). */
+export async function runCli(plugin: any, command: string, params: Record<string, string> = {}): Promise<string> {
+  const handlers: Record<string, { handler: (p: Record<string, string>) => string | Promise<string> }> = plugin?.cliHandlers ?? {};
+  const entry = Object.prototype.hasOwnProperty.call(handlers, command) ? handlers[command] : undefined;
+  if (entry === undefined) throw new Error(`runCli: "${command}" ist nicht angemeldet (angemeldet: ${Object.keys(handlers).join(", ") || "nichts"})`);
+  return await entry.handler({ ...params });
+}
+
 export function makeFakeApp(): any {
   // Der Workspace haelt eine Selbstreferenz, damit `iterateAllLeaves` ueber die vom Test
   // registrierten Leaves laufen kann (`workspace.__leaves`).
@@ -1014,6 +1032,8 @@ export function makeFakeApp(): any {
       },
       getName: fn().mockReturnValue("mock-vault"),
       getAbstractFileByPath: fn().mockReturnValue(null),
+      /** Die Wurzel des Vaults, je App ein Exemplar (`isRoot()` ist wahr). */
+      getRoot: fn().mockReturnValue(new TFolder("/")),
       getFiles: fn().mockReturnValue([]),
       getMarkdownFiles: fn().mockReturnValue([]),
       getAllFolders: fn().mockReturnValue([]),

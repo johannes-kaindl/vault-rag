@@ -175,7 +175,7 @@
 .vault-rag-sa-mode-btn.is-active { color: var(--text-on-accent); background: var(--interactive-accent); border-color: var(--interactive-accent); font-weight: 600; }
 .vault-rag-sa-mode-btn.is-disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
 /* Anwenden/Stop: dieselbe Sperr-Grammatik wie die Modus-Knoepfe. Ohne diese Regel traegt der
- * Knopf nur die Klasse — und Obsidians Theme rendert `.is-disabled` auf <button> nicht
+ * Knopf nur die Klasse — und Obsidians Theme rendert '.is-disabled' auf <button> nicht
  * (gemessen 2026-09-11, Gegenprobe-Task): gesperrt sah exakt aus wie aktiv. Form + Cursor,
  * nicht nur Farbe (Rot-Gruen-Schwaeche). */
 .vault-rag-sa-run.is-disabled, .vault-rag-sa-stop.is-disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
@@ -428,10 +428,10 @@ button.okit-hub-more.is-hidden { display: none; }
 .okit-collapsible-body.is-collapsed { display: none; }
 
 /* Ein Rollbereich statt drei: vorher trugen Modal, Original-Feld UND Ergebnis-Feld je
-   ein eigenes `overflow: auto` — zwei Teilfenster in einem Hauptfenster. Das Modal ist
+   ein eigenes 'overflow: auto' — zwei Teilfenster in einem Hauptfenster. Das Modal ist
    jetzt die einzige Ebene (Quicktask d, Johannes 2026-09-15); der Streaming-Bereich
-   des Ergebnisses (`buildStreamArea` mit `scrollEl: contentEl`) schaltet seinen eigenen
-   Scroll ueber `.okit-stream--host-scroll` ab, s. `.vault-rag-reformat-stream` unten. */
+   des Ergebnisses ('buildStreamArea' mit 'scrollEl: contentEl') schaltet seinen eigenen
+   Scroll ueber '.okit-stream--host-scroll' ab, s. '.vault-rag-reformat-stream' unten. */
 .vault-rag-reformat-modal { max-height: 80vh; overflow-y: auto; }
 .vault-rag-reformat-original,
 .vault-rag-reformat-result {
@@ -511,7 +511,7 @@ button.okit-hub-more.is-hidden { display: none; }
 .vault-rag-int-row-actions button { font-size: var(--font-ui-smaller); padding: 0 var(--size-4-1); height: auto; }
 .vault-rag-int-card-actions { display: flex; gap: var(--size-4-1); margin-top: var(--size-4-1); }
 
-/* ── Abschnitt „Anfrage“ (Kit `request-section`, REQUEST_SECTION_CSS @0.43.0, verbatim) ──
+/* ── Abschnitt „Anfrage“ (Kit 'request-section', REQUEST_SECTION_CSS @0.43.0, verbatim) ──
    Das Kit injiziert bewusst kein CSS selbst; der Consumer uebernimmt es. */
 .okit-request-warning { color: var(--text-warning); margin: var(--size-4-2) 0; }
 .okit-request-note { color: var(--text-muted); font-size: var(--font-ui-small); }

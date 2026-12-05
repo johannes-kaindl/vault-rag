@@ -152,7 +152,7 @@ function readConstant(file: string, name: string): number | null {
   return m ? Number(m[1]) : null;
 }
 const CLIENT_LAB_FILE = join(cwd(), "src/vendor/kit-obsidian/lab-client.ts");
-const REAL_LAB_FILE = join(cwd(), "../llm-lab/src/plugin_api.ts");
+const REAL_LAB_FILE = join(cwd(), "../llm-lab/src/vendor/kit-app/llm-lab/core/api.ts"); // llm-lab liegt seit seinem Umzug ins Kit nur vendort vor
 
 const LAB_PRUEFPUNKTE = [
   "Der Lab-Client spricht dieselbe apiVersion wie das echte llm-lab",
@@ -1679,7 +1679,7 @@ async function main(): Promise<void> {
       const realLabVersion = readConstant(REAL_LAB_FILE, "LLM_LAB_API_VERSION");
       if (realLabVersion === null) {
         unmeasured("Der Lab-Client spricht dieselbe apiVersion wie das echte llm-lab",
-          "llm-lab-Quelltext nicht gefunden (../llm-lab/src/plugin_api.ts) — nichts gemessen");
+          "llm-lab-Quelltext nicht gefunden (REAL_LAB_FILE) — nichts gemessen");
       } else {
         record("Der Lab-Client spricht dieselbe apiVersion wie das echte llm-lab",
           realLabVersion === clientLabVersion, `Client ${clientLabVersion} · llm-lab ${realLabVersion}`);
@@ -4100,7 +4100,7 @@ async function main(): Promise<void> {
               const vorFremd = calls;
               await p.maybeReload();
               return { eigen, lauf: laufZaehler, fremd: calls - vorFremd, pending, sahLauf, polls, kopiert: bytes.byteLength > 0 };
-            } finally { delete p.loadIndex; }`);
+            } finally { p.loadIndex = orig; }`);
           record(N27.reloadEigen, m.eigen === 0, `loadIndex-Aufrufe nach dem Drain-Persist: ${m.eigen} (Soll 0)`);
           if (!m.sahLauf) unmeasured(N27.reloadLauf, `maybeReload sah den Lauf nie als aktiv (${m.polls} Aufrufe): die Messung fiel nicht in das Fenster`);
           else record(N27.reloadLauf, m.lauf === 0, `loadIndex-Aufrufe während und nach dem laufenden Drain: ${m.lauf} bei ${m.polls} Aufrufen von maybeReload (Soll 0)`);
@@ -4193,7 +4193,7 @@ async function main(): Promise<void> {
                 await p.drainPending();
                 await p.maybeReload();
                 return { gap: p.indexDelta().stampGap, reloads: calls };
-              } finally { delete p.loadIndex; }`);
+              } finally { p.loadIndex = orig; }`);
             record(N27.stempelLive, live.gap.kind === "some" && live.gap.unstamped === N - 1 && live.reloads === 0,
               `stampGap nach dem Drain von ${dec.paths[0]}: ${JSON.stringify(live.gap)} · loadIndex-Aufrufe ${live.reloads} (Soll 0)`);
 

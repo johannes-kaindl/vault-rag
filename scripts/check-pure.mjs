@@ -18,24 +18,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// Die Kante. Jeder Eintrag ist eine bewusste Entscheidung, keine gewachsene Ausnahme —
-// die Begruendung je Datei steht in AGENTS.md § Architecture principles.
+// Die Kante: nach dem Umzug in die Kit-App (Welle 42) ist die eigene Verdrahtung `src/main.ts` die einzige Datei mit `obsidian`-Import ausserhalb des Vendorings.
 const EDGE = new Set([
-  "src/main.ts",                      // Plugin-Entry: Lifecycle, Events, Commands
-  "src/settings.ts",                  // SettingTab
-  "src/hub_view.ts",                  // der eine ItemView
-  "src/http.ts",                      // kapselt requestUrl als einzigen Netz-Helfer
-  "src/reformat_picker.ts",
-  "src/reformat_preview_modal.ts",
-  "src/reformat_panel.ts",
-  "src/chat_view.ts",                 // setIcon, App (Typ); das Kit-Chatfenster ist die Kante
-  "src/smart_apply_view.ts",          // setIcon + Notice (Fehler-Feedback)
-  "src/integrator_panel.ts",          // nur setIcon
+  "src/main.ts",                      // Plugin-Entry: montiert die vendorte App
 ]);
-// Die bewusst obsidian-gekoppelte Vendor-Schicht. Die Grenze verlaeuft bei "pure", nicht bei
-// "vendored": ein neues gekoppeltes Kit-Modul gehoert in diesen Ordner, nicht in eine
-// weitere Ausnahme hier.
-const EXCLUDED_DIRS = ["src/vendor/kit-obsidian"];
+// Die bewusst obsidian-gekoppelten Vendor-Schichten. Die Grenze verlaeuft bei "pure", nicht bei
+// "vendored": der pure Teil der App (`kit-app/vault-retrieval/core`) wird mitgeprueft.
+const EXCLUDED_DIRS = ["src/vendor/kit-obsidian", "src/vendor/kit-app/vault-retrieval/obsidian"];
+const EXCLUDED_FILES = new Set(["src/vendor/kit-app/vault-retrieval/index.ts"]);   // Einstieg der App: nennt `Plugin` als Typ
 const FORBIDDEN = /(?:from|import)\s*\(?\s*["']obsidian(\/[^"']*)?["']/;
 
 function walk(dir) {
@@ -62,7 +52,7 @@ if (stale.length > 0) {
   process.exit(1);
 }
 
-const offenders = files.filter((f) => !EDGE.has(f)).filter((f) => FORBIDDEN.test(readFileSync(f, "utf8")));
+const offenders = files.filter((f) => !EDGE.has(f) && !EXCLUDED_FILES.has(f)).filter((f) => FORBIDDEN.test(readFileSync(f, "utf8")));
 
 if (offenders.length > 0) {
   console.error("check:pure FEHLER: obsidian-Import ausserhalb der Kante:");

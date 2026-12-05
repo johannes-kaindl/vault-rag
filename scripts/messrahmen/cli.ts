@@ -1,7 +1,7 @@
 /** Gemeinsames der Befehlszeilen-Skripte des Messrahmens: Argumente, Einstellungen des Plugins, Ausgabe-Dateien. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
-import { DEFAULT_SETTINGS } from "../../src/settings_core";
+import { DEFAULT_SETTINGS } from "../../src/vendor/kit-app/vault-retrieval/core/settings_core";
 import type { Einstellungen } from "./messlauf-lib";
 
 export function arg(name: string, vorgabe?: string): string | undefined {

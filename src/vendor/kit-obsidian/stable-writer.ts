@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.116.0, src/obsidian/stable-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/obsidian/stable-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { neutralizeModelMarkdown } from "../kit/safe-markdown";
 import { splitStable } from "../kit/stream-blocks";
 import type { ClockPort } from "./clock";
@@ -118,6 +118,9 @@ export interface StableMarkdownWriter {
   destroy(): void;
 }
 
+/** Ein Block des Schreibers: sein Element, sein Text und ob er schon als reiner Text dasteht. */
+interface Block { el: HTMLElement; shown: string; text: boolean }
+
 export function createStableWriter(opts: StableWriterOptions): StableMarkdownWriter {
   const { area } = opts;
   const blockCls = opts.blockCls ?? "okit-stream-block";
@@ -126,12 +129,24 @@ export function createStableWriter(opts: StableWriterOptions): StableMarkdownWri
   let stableLen = 0;
   let pending: Array<Promise<void>> = [];
   /** Die Blöcke, die dieser Schreiber abgelegt hat — nur diese nimmt `resetContent` zurück. */
-  let blocks: HTMLElement[] = [];
+  let blocks: Block[] = [];
+  /** Zeigt den Block als reinen Text: für ein gescheitertes Rendern und für einen Baum, an dem der Wächter geworfen hat. Ohne Änderung, wenn er das schon tut (sonst löste die Änderung den nächsten Durchgang aus). */
+  const toText = (b: Block): void => {
+    if (b.text && b.el.children.length === 0) return;
+    b.text = true;
+    b.el.setText(b.shown);
+  };
+  const onDiscard = (root: Element): boolean => {
+    if (root === area.tailEl) return true;   // trägt nur Text, und der Schreiber hält ihn
+    const block = blocks.find((b) => b.el.contains(root));
+    if (block) toText(block);
+    return block !== undefined;
+  };
   const guardOpts = opts.domGuard === undefined || opts.domGuard === true ? {} : opts.domGuard === false ? null : opts.domGuard;
-  const guard: DomGuard | null = guardOpts ? attachDomGuard(area.bodyEl, guardOpts) : null;
+  const guard: DomGuard | null = guardOpts ? attachDomGuard(area.bodyEl, { ...guardOpts, onDiscard: (root) => onDiscard(root) || guardOpts.onDiscard?.(root) === true }) : null;
   const deadline = opts.renderDeadlineMs ?? DOM_GUARD_DEADLINE_MS;
-  // Ein Fehler im vorgezogenen Durchgang darf `push` nicht werfen: der Durchgang NACH dem Rendern läuft ohnehin und fällt
-  // bei einem Fehler auf `setText` (fail-closed).
+  // Ein Fehler im vorgezogenen Durchgang darf `push` nicht werfen. Wirksam bleibt dabei nichts: der Wächter verwirft die Wurzel, an der er wirft
+  // (`onDiscard`: der Block zeigt dann seinen Text); hier ankommen kann nur noch ein Fehler des Behälters selbst oder von `onRemoved`.
   const flushGuard = (): void => { try { guard?.flush(); } catch { /* siehe oben */ } };
 
   async function settledAll(): Promise<void> {
@@ -146,13 +161,15 @@ export function createStableWriter(opts: StableWriterOptions): StableMarkdownWri
   /** Legt einen Block für `fresh` an und rendert ihn über die ganze Kette: Umformung (fail-soft), Neutralisierung, Frist und Durchgang des Observers. */
   function emit(fresh: string): void {
     const blockEl = area.bodyEl.createDiv({ cls: blockCls });
-    blocks.push(blockEl);
+    const block: Block = { el: blockEl, shown: fresh, text: false };
+    blocks.push(block);
     // Eine werfende Umformung kostet die Umformung, nicht den Strom: gezeigt wird dann der Abschnitt unverändert (neutralisiert wird er danach trotzdem).
     let shown = fresh;
     try { if (opts.transform) shown = opts.transform(fresh); } catch { /* siehe oben */ }
+    block.shown = shown;
     const rendering = opts.render(blockEl, opts.raw ? shown : neutralizeModelMarkdown(shown));
     // Der Durchgang steht in DERSELBEN Kette vor dem `catch`: eine Ausnahme darin fällt auf `setText`.
-    const p = (guard ? settleWithin(rendering, deadline, opts.clock).then(() => guard.run()) : rendering).catch(() => { blockEl.setText(shown); });
+    const p = (guard ? settleWithin(rendering, deadline, opts.clock).then(() => guard.run()) : rendering).catch(() => { toText(block); });
     pending.push(p);
     // Auch gleich nach dem Anstoßen des Renderns: was dessen synchroner Teil einfügt, wird vor allem Weiteren geprüft.
     flushGuard();
@@ -216,7 +233,7 @@ export function createStableWriter(opts: StableWriterOptions): StableMarkdownWri
       stableLen = 0;
       // Nicht `area.resetContent()`: das leert den Body der FLÄCHE, und ein Schreiber mit umgelenktem `bodyEl`
       // (`{ ...area, bodyEl: eintrag }`) schreibt woanders hin. Der Tail wird geleert, nicht entfernt (Consumer halten ihn).
-      for (const b of blocks) b.remove();
+      for (const b of blocks) b.el.remove();
       blocks = [];
       area.setTail("");
     },

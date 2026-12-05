@@ -1,0 +1,7 @@
+{
+  "source": "obsidian-kit",
+  "version": "0.127.1",
+  "sha": "87bbdc7",
+  "vendored": "vault-retrieval/*.ts",
+  "license": "AGPL-3.0-or-later"
+}

@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.116.0"
+      "ref": "87bbdc7d"
     },
     "code-kit": {
-      "ref": "0.104.0"
+      "ref": "0.106.1"
     }
   },
   "targets": [
@@ -208,10 +208,7 @@
         "resolve-link",
         "pick-note",
         "plugin-language",
-        {
-          "name": "cli-actions",
-          "ref": "0.121.0"
-        }
+        "cli-actions"
       ],
       "rewrite": [
         [
@@ -234,10 +231,7 @@
       "from": "src/testing",
       "modules": [
         "kit-css",
-        {
-          "name": "obsidian-mock",
-          "ref": "0.121.0"
-        },
+        "obsidian-mock",
         "linear-probe"
       ]
     },
@@ -248,6 +242,126 @@
       "modules": [
         "node-builtin-require.mjs"
       ]
+    },
+    {
+      "dir": "src/vendor/kit-app/vault-retrieval",
+      "source": "obsidian-kit",
+      "fromDir": "src/apps/vault-retrieval",
+      "rewrite": [
+        [
+          "../../vendor/code-kit/pure/",
+          "../../kit/"
+        ],
+        [
+          "../../vendor/code-kit/web/",
+          "../../kit/"
+        ],
+        [
+          "../../pure/",
+          "../../kit/"
+        ],
+        [
+          "../../obsidian/",
+          "../../kit-obsidian/"
+        ]
+      ],
+      "vendorJson": "src/vendor/kit-app"
+    },
+    {
+      "dir": "src/vendor/kit-app/vault-retrieval/core",
+      "source": "obsidian-kit",
+      "fromDir": "src/apps/vault-retrieval/core",
+      "rewrite": [
+        [
+          "../../../vendor/code-kit/pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../vendor/code-kit/web/",
+          "../../../kit/"
+        ],
+        [
+          "../../../pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../obsidian/",
+          "../../../kit-obsidian/"
+        ]
+      ],
+      "vendorJson": false
+    },
+    {
+      "dir": "src/vendor/kit-app/vault-retrieval/core/mcp",
+      "source": "obsidian-kit",
+      "fromDir": "src/apps/vault-retrieval/core/mcp",
+      "rewrite": [
+        [
+          "../../../../vendor/code-kit/pure/",
+          "../../../../kit/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../kit/"
+        ],
+        [
+          "../../../../pure/",
+          "../../../../kit/"
+        ],
+        [
+          "../../../../obsidian/",
+          "../../../../kit-obsidian/"
+        ]
+      ],
+      "vendorJson": false
+    },
+    {
+      "dir": "src/vendor/kit-app/vault-retrieval/obsidian",
+      "source": "obsidian-kit",
+      "fromDir": "src/apps/vault-retrieval/obsidian",
+      "rewrite": [
+        [
+          "../../../vendor/code-kit/pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../vendor/code-kit/web/",
+          "../../../kit/"
+        ],
+        [
+          "../../../pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../obsidian/",
+          "../../../kit-obsidian/"
+        ]
+      ],
+      "vendorJson": false
+    },
+    {
+      "dir": "src/vendor/kit-app/vault-retrieval/obsidian/mcp",
+      "source": "obsidian-kit",
+      "fromDir": "src/apps/vault-retrieval/obsidian/mcp",
+      "rewrite": [
+        [
+          "../../../../vendor/code-kit/pure/",
+          "../../../../kit/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../kit/"
+        ],
+        [
+          "../../../../pure/",
+          "../../../../kit/"
+        ],
+        [
+          "../../../../obsidian/",
+          "../../../../kit-obsidian/"
+        ]
+      ],
+      "vendorJson": false
     }
   ]
 }

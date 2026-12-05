@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.116.0, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Konsumentenseite von llm-labs Plugin-API (`app.plugins.plugins["llm-lab"].api`, Vertrag v4).
  *
  *  Herkunft (Welle 8, 2026-09-25): vier byte-gleiche Kopien (bis auf Kommentare) —
@@ -6,7 +6,7 @@
  *  `vault-rag/src/lab_client.ts`, `lingotuner/src/obsidian/lab.ts`; eine Kopier-Kette mit dem
  *  Ursprung vault-rag, dort wiederum nach dem Defensiv-Lese-Bauplan von
  *  `koda-agent/src/obsidian/retrieval.ts`. Der Vertrag selbst gehört llm-lab
- *  (`llm-lab/src/plugin_api.ts`, `LLM_LAB_API_VERSION`); die Typen hier sind seine Spiegelung.
+ *  (seit Welle 41 in `src/apps/llm-lab/core/api.ts`): die Formen und `LAB_API_VERSION` stehen nur hier, die App importiert sie. Eine brechende Aenderung hebt die Zahl hier.
  *
  *  **Was neu ist:** die Kopien lieferten bei jedem Hindernis still `null` — ein Lab mit
  *  apiVersion 5 sah aus wie kein Lab. `findLabApi` nennt den Grund (`version-mismatch` samt
@@ -30,7 +30,7 @@ import { isRecord } from "../kit/is-record";
 export const LAB_PLUGIN_ID = "llm-lab";
 export const LAB_API_VERSION = 4;
 
-/** Spiegel von `LabLogInput` aus llm-lab v4. */
+/** Vertragsform `LabLogInput` v4 (die App von llm-lab importiert sie von hier). */
 export interface LabLogInput {
   plugin: string;
   feature: string;

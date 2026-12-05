@@ -96,7 +96,7 @@ import { createBilanz, parseArgs, runDriver, type Bilanz } from "../../tools/obs
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
 import { capture } from "../../tools/obsidian-cdp/shot.js";
 import { lehneLaunchAb } from "../../tools/obsidian-cdp/zweitinstanz.js";
-import { EN, DE } from "../src/i18n/strings";
+import { VAULT_RETRIEVAL_STRINGS_EN as EN, VAULT_RETRIEVAL_STRINGS_DE as DE } from "../src/vendor/kit-app/vault-retrieval/strings";
 import { LLM_CONNECTION_STRINGS_EN, LLM_CONNECTION_STRINGS_DE } from "../src/vendor/kit-obsidian/llm-connection-strings";
 import { CHAT_WINDOW_STRINGS_EN, CHAT_WINDOW_STRINGS_DE } from "../src/vendor/kit-obsidian/chat-window-strings";
 import { errorMessage } from "../src/vendor/kit/error-message";

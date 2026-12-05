@@ -12,8 +12,8 @@
  * Varianten-Arme: ein Arm ist ein Präfix vor dem Anfragetext (Basis: leer). Er wirkt nur auf Suche und Chat; „verwandte Notizen“ betten
  * nichts ein und laufen einmal.
  */
-import { ContextPanel } from "../../src/context_panel";
-import { RetrievalFacade } from "../../src/retrieval_facade";
+import { ContextPanel } from "../../src/vendor/kit-app/vault-retrieval/core/context_panel";
+import { RetrievalFacade } from "../../src/vendor/kit-app/vault-retrieval/core/retrieval_facade";
 import type { Embedder } from "../../src/vendor/kit/embeddings-client";
 import { Retriever, type VectorIndex } from "../../src/vendor/kit/vector-index";
 import { pruefe, zeilen, type Fall, type Frage, type Teil, type Urteil, type Zeile } from "./kern";

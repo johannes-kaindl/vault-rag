@@ -17,6 +17,7 @@
   "type": "module",
   "scripts": {
     "build": "node esbuild.config.mjs production",
+    "styles": "node scripts/styles.mjs",
     "dev": "node esbuild.config.mjs",
     "deploy": "npm run build && cp main.js manifest.json styles.css \"${OBSIDIAN_PLUGIN_DIR:?set OBSIDIAN_PLUGIN_DIR}\"/",
     "test": "node scripts/check-no-abs-paths.mjs && node scripts/check-no-nul-bytes.mjs && vitest run",

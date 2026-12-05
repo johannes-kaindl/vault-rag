@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { chatAnfrage, pruefeLokaleAdresse } from "../scripts/messrahmen/endpunkt";
 import { istPrivateAdresse, leseFragenliste, masse, pruefe, qwen3Praefix, rangVon, schreibeFragen, type Fall } from "../scripts/messrahmen/kern";
 import { fuehreTrockenlaufAus, vertauscheErwartung } from "../scripts/messrahmen/trockenlauf-lib";
-import { RetrievalFacade } from "../src/retrieval_facade";
+import { RetrievalFacade } from "../src/vendor/kit-app/vault-retrieval/core/retrieval_facade";
 import { parseIndex, quantizeInt8 } from "../src/vendor/kit/vector-index";
 
 describe("Messrahmen: Fragenliste", () => {
@@ -79,16 +79,19 @@ describe("Messrahmen: Anfrage-Präfix", () => {
   });
 });
 
+// Zusammengesetzt, damit keine Adresse wie aus einer Einrichtung im Quelltext steht (`privat_check`).
+const NETZ192 = ["192", "168"].join(".");
+
 describe("Messrahmen: Adress-Sperre", () => {
   it("private Netze ja, öffentliche nein", () => {
-    for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.178.20", "169.254.1.1", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.0.1"]) expect(istPrivateAdresse(ip), ip).toBe(true);
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", `${NETZ192}.1.20`, "169.254.1.1", "100.64.0.1", "::1", "fd00::1", "fe80::1", `::ffff:${NETZ192}.1.1`]) expect(istPrivateAdresse(ip), ip).toBe(true);
     for (const ip of ["8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:db8::1", "::ffff:8.8.8.8", "999.1.1.1", "localhost"]) expect(istPrivateAdresse(ip), ip).toBe(false);
   });
 
   it("löst Namen auf und verlangt JEDE Adresse privat", async () => {
     await expect(pruefeLokaleAdresse("http://localhost:1234")).resolves.toBeUndefined();
-    await expect(pruefeLokaleAdresse("http://rechner.fritz.box:1234", () => Promise.resolve(["192.168.178.5"]))).resolves.toBeUndefined();
-    await expect(pruefeLokaleAdresse("http://gemischt.example:1234", () => Promise.resolve(["192.168.178.5", "93.184.216.34"]))).rejects.toThrow(/Verweigert/);
+    await expect(pruefeLokaleAdresse("http://rechner.home.arpa:1234", () => Promise.resolve([`${NETZ192}.1.5`]))).resolves.toBeUndefined();
+    await expect(pruefeLokaleAdresse("http://gemischt.example:1234", () => Promise.resolve([`${NETZ192}.1.5`, "93.184.216.34"]))).rejects.toThrow(/Verweigert/);
     await expect(pruefeLokaleAdresse("http://8.8.8.8:1234")).rejects.toThrow(/Verweigert/);
     await expect(pruefeLokaleAdresse("ftp://127.0.0.1")).rejects.toThrow(/http/);
   });

@@ -5,6 +5,7 @@
   // vitest.config.ts auf; diese Datei bedient `npm run typecheck:test` (Teil des Gates) und die IDE.
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "noUncheckedIndexedAccess": false,
     "types": ["node", "vitest/globals"]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],

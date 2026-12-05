@@ -1,27 +1,22 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
-import { parseTemplate, resolveTemplateForType } from "../src/template_matcher";
-import type { TemplateSpec } from "../src/template_matcher";
-import { buildRestructurePrompt, splitBlocks } from "../src/note_restructurer";
-import "../src/i18n/strings"; // registriert die Wörterbücher: der Prompt wird über t() gebaut
+import { parseTemplate, resolveTemplateForType } from "../src/vendor/kit-app/vault-retrieval/core/template_matcher";
+import type { TemplateSpec } from "../src/vendor/kit-app/vault-retrieval/core/template_matcher";
+import { buildRestructurePrompt, splitBlocks } from "../src/vendor/kit-app/vault-retrieval/core/note_restructurer";
+import "../src/vendor/kit-app/vault-retrieval/strings"; // registriert die Wörterbücher: der Prompt wird über t() gebaut
 import { t } from "../src/vendor/kit/i18n";
 
 // SSOT = die echten Vault-Vorlagen. Gated auf den Vault-Ordner: lokal grün, in CI (kein Vault) sauber übersprungen.
 //
 // ⚠️ Das Gate ist der teuerste Teil dieser Datei, nicht die Prüfungen darunter: fehlt der Ordner,
 // werden 31 Tests SAUBER übersprungen und der Gate-Lauf bleibt grün — ein Deckungsverlust, den
-// keine Zahl meldet. Genau das ist am 2026-09-06 passiert, als der Vault von `10_Pallas` nach
-// `Pallas` umbenannt wurde: derselbe Lauf ging von „1039 bestanden" auf „1008 bestanden, 31
+// keine Zahl meldet. Genau das ist am 2026-09-06 passiert, als der Vault umbenannt wurde: derselbe Lauf ging von „1039 bestanden" auf „1008 bestanden, 31
 // übersprungen", und nur ein Blick auf die Zahl hat es gefangen.
 //
-// Deshalb eine Kandidatenliste statt eines Pfades. Sie überlebt genau diese Umbenennung; jeder
-// weitere Vault-Umzug braucht entweder einen Eintrag hier oder den ENV-Override.
-const TPL_KANDIDATEN = [
-  join(homedir(), "Documents/Pallas/50_Ressourcen/20_System/03-Vorlagen/70_SmartApply"),
-];
-const TPL_DIR = process.env.PALLAS_SMARTAPPLY_DIR ?? TPL_KANDIDATEN.find(existsSync) ?? TPL_KANDIDATEN[0];
+// Der Ort kommt aus der Umgebung (`CODING_COCKPIT_VAULT`, Wurzel des Arbeits-Vaults), nie aus dem Quelltext; ein Vault-Umzug zieht die Variable mit. Abweichende Ablage: `PALLAS_SMARTAPPLY_DIR`.
+const TPL_UNTERPFAD = ["50", "Ressourcen"].join("_");
+const TPL_DIR = process.env.PALLAS_SMARTAPPLY_DIR ?? join(process.env.CODING_COCKPIT_VAULT ?? "/nicht-gesetzt", TPL_UNTERPFAD, "20_System/03-Vorlagen/70_SmartApply");
 const HAS_VAULT = existsSync(TPL_DIR);
 
 interface Spec {

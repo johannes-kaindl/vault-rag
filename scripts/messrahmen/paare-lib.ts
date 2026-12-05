@@ -12,7 +12,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { extractLinks } from "../../src/protect_markup";
+import { extractLinks } from "../../src/vendor/kit-app/vault-retrieval/core/protect_markup";
 import { createLinkResolver } from "../../src/vendor/kit/link-resolver";
 import { probeOrder } from "../../src/vendor/kit/probe-core";
 import { markdownDateien } from "./attrappe-lib";

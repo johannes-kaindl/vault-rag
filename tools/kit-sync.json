@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.116.0"
+      "ref": "0.131.0"
     },
     "code-kit": {
-      "ref": "0.104.0"
+      "ref": "0.109.0"
     }
   },
   "targets": [
@@ -88,7 +88,16 @@
         "filename-policy",
         "panel-session",
         "rounds",
-        "cli-contract"
+        "cli-contract",
+        "change-review",
+        "clip-context",
+        "critic-compare",
+        "critic-proposal",
+        "critic-review",
+        "diff",
+        "run-manifest",
+        "text-anchor",
+        "word-diff"
       ]
     },
     {
@@ -125,7 +134,8 @@
         "filename-sanitizer-source",
         "plugin-id",
         "link-target",
-        "vault-path"
+        "vault-path",
+        "vault-write-guard"
       ],
       "rewrite": [
         [
@@ -208,10 +218,8 @@
         "resolve-link",
         "pick-note",
         "plugin-language",
-        {
-          "name": "cli-actions",
-          "ref": "0.121.0"
-        }
+        "cli-actions",
+        "insert-at-cursor"
       ],
       "rewrite": [
         [
@@ -234,10 +242,7 @@
       "from": "src/testing",
       "modules": [
         "kit-css",
-        {
-          "name": "obsidian-mock",
-          "ref": "0.121.0"
-        },
+        "obsidian-mock",
         "linear-probe"
       ]
     },

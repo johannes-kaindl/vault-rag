@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.116.0, src/obsidian/mcp-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/mcp-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Platform } from "obsidian";
 import { isAuthorized } from "../kit/mcp-auth";
 import { errorMessage } from "../kit/error-message";

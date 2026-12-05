@@ -1,4 +1,4 @@
-// vendored from code-kit@0.104.0, src/ts/pure/mcp-auth.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.109.0, src/ts/pure/mcp-auth.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Source of random bytes: fills the whole array it is given. The default of {@link generateToken} is `crypto.getRandomValues`; a caller
  *  injects its own (a fixed one in a test, a host-specific one where no global `crypto` exists). */
 export type FillRandomBytes = (bytes: Uint8Array) => void;

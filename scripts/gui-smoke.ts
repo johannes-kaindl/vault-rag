@@ -152,7 +152,7 @@ function readConstant(file: string, name: string): number | null {
   return m ? Number(m[1]) : null;
 }
 const CLIENT_LAB_FILE = join(cwd(), "src/vendor/kit-obsidian/lab-client.ts");
-const REAL_LAB_FILE = join(cwd(), "../llm-lab/src/vendor/kit-app/llm-lab/core/api.ts"); // llm-lab liegt seit seinem Umzug ins Kit nur vendort vor
+const REAL_LAB_FILE = join(cwd(), "../llm-lab/src/vendor/kit-obsidian/lab-client.ts"); // seit dem Umzug von llm-lab ins Kit steht die Zahl in dessen vendortem lab-client
 
 const LAB_PRUEFPUNKTE = [
   "Der Lab-Client spricht dieselbe apiVersion wie das echte llm-lab",
@@ -1676,7 +1676,7 @@ async function main(): Promise<void> {
       // Stub und Client sind gleich alt (der Stub liest die Version aus dem Client). Ob der Client
       // noch zum ECHTEN llm-lab passt, sagt nur dessen Quelltext — fehlt er, ist das „nichts
       // gemessen", nicht grün.
-      const realLabVersion = readConstant(REAL_LAB_FILE, "LLM_LAB_API_VERSION");
+      const realLabVersion = readConstant(REAL_LAB_FILE, "LAB_API_VERSION");
       if (realLabVersion === null) {
         unmeasured("Der Lab-Client spricht dieselbe apiVersion wie das echte llm-lab",
           "llm-lab-Quelltext nicht gefunden (REAL_LAB_FILE) — nichts gemessen");

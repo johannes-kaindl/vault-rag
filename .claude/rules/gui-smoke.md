@@ -5,6 +5,8 @@ paths:
   - "docs/images/**"
 ---
 
+> Seit Welle 42 liegt der Code im obsidian-kit (`src/apps/vault-retrieval/`), hier nur vendort. `src/<datei>` unten meint die Datei dort (`main.ts` ist `obsidian/app.ts`).
+
 # GUI-Smoke und Messen — Gotchas
 
 Gotchas zu Treiber, Staging-Vault und dem Beleg, dass ein neuer Build läuft (`scripts/`, `docs/SMOKE.md`).

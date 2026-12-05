@@ -1,14 +1,14 @@
 ---
 paths:
-  - "src/main.ts"
-  - "src/index_dir.ts"
-  - "src/index_migrate.ts"
-  - "src/pending_queue.ts"
+  - "src/vendor/kit-app/vault-retrieval/obsidian/app.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/index_dir.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/index_migrate.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/pending_queue.ts"
 ---
 
-# Index-Heilung, Ablage und Reindex — Gotchas
+> Code seit Welle 42 im obsidian-kit, hier vendort; `main.ts` unten ist `obsidian/app.ts`.
 
-Gotchas zu Auto-Heal, leeren Notizen, Index-Ordner und Reindex (`src/main.ts`, `src/index_migrate.ts`).
+# Index-Heilung, Ablage und Reindex — Gotchas
 
 - **`_vaultrag/` ist bewusst kein Dot-Ordner:** Obsidian Sync ignoriert Dot-Ordner. Daher braucht Sync „Sync all other file types"; im Pallas-Vault ist `_vaultrag/` git-ignored (derived, synct via Obsidian Sync, nicht git).
 

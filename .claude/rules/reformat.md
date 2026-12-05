@@ -1,7 +1,9 @@
 ---
 paths:
-  - "src/reformat_*.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/reformat_*.ts"
 ---
+
+> Seit Welle 42 liegt der Code im obsidian-kit (`src/apps/vault-retrieval/`), hier nur vendort. `src/<datei>` unten meint die Datei dort (`main.ts` ist `obsidian/app.ts`).
 
 # Umformatieren — Gotchas
 

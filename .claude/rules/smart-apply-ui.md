@@ -1,12 +1,14 @@
 ---
 paths:
-  - "src/smart_apply*.ts"
-  - "src/note_restructurer.ts"
-  - "src/template_*.ts"
-  - "src/*_view.ts"
-  - "src/*_panel.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/smart_apply*.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/note_restructurer.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/template_*.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/*_view.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/*_panel.ts"
   - "styles.css"
 ---
+
+> Seit Welle 42 liegt der Code im obsidian-kit (`src/apps/vault-retrieval/`), hier nur vendort. `src/<datei>` unten meint die Datei dort (`main.ts` ist `obsidian/app.ts`).
 
 # Smart Apply und Oberfläche — Gotchas
 

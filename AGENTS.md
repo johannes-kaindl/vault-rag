@@ -14,9 +14,9 @@ Orientierung für KI-Agenten (Claude Code, Codex, …) und Mitwirkende an diesem
 
 ## Architecture principles
 
-**Obsidian-Grenze über `VaultAdapter`:** `src/index.ts` definiert das `VaultAdapter`-Interface (`read/readBinary/write/writeBinary/mkdir`). Alle Index-/Embedding-Module sprechen **nur** dieses Interface an, nie direkt die Obsidian-API → in Node testbar ohne DOM-Mock (PROF-OBS-03/04). **Dieses Interface nicht ohne Not ändern** — Tests und `LiveIndexer` hängen daran.
+**Der Code liegt im Kit (Welle 42):** App `vault-retrieval` in `obsidian-kit` (`src/apps/vault-retrieval/`, Tests `tests/apps/vault-retrieval/`), hier nur vendort unter `src/vendor/kit-app/vault-retrieval/`. Eigen sind `src/main.ts` (Verdrahtung), `styles.css` (Kopie von `VAULT_RETRIEVAL_CSS`, `npm run styles`), Doku, Treiber und Messrahmen. Fachänderungen passieren im Kit; danach Pin in `tools/kit-sync.json`, `sh tools/sync-kit.sh`, `npm run styles`.
 
-`obsidian` wird nur an der Kante importiert, erzwungen von `npm run check:pure` (Allowlist `EDGE` in `scripts/check-pure.mjs`, Teil von `npm run gate`; wer die Kante verschiebt, ändert beide Stellen). Die Wrapper an der Kante sind bewusst nicht unit-getestet; neue obsidian-Views folgen diesem Muster statt Tests mit DOM-Mocks. Netz geht nur über `http.ts` (`requestUrl`), Streaming über die Kit-Verbindung. `main.ts` orchestriert `file-Events → Debounce → embed → buildIndex → persist → refresh`. Die Kantendateien und das Modul-Layout stehen in `docs/internal/architecture.md`.
+**Obsidian-Grenze über `VaultAdapter`:** `core/index.ts` der App definiert das `VaultAdapter`-Interface; alle Index-/Embedding-Module sprechen **nur** dieses Interface an (in Node testbar, PROF-OBS-03/04). **Nicht ohne Not ändern** — Tests und `LiveIndexer` hängen daran. `obsidian` importieren nur `src/main.ts`, `obsidian/` der App und `vendor/kit-obsidian`; `core/` bleibt frei (`npm run check:pure`). Netz geht nur über `obsidian/http.ts` (`requestUrl`), Streaming über die Kit-Verbindung. `obsidian/app.ts` orchestriert `file-Events → Debounce → embed → buildIndex → persist → refresh`. Modul-Layout: `docs/internal/architecture.md`.
 
 ## Commands
 
@@ -28,6 +28,7 @@ npm run gate                      # lint + check:pure + typecheck + Tests + buil
 npm test                          # vitest run
 npm run lint                      # eslint src (typescript-eslint + eslint-plugin-obsidianmd)
 npm run check:pure                # obsidian-Import nur an der Kante
+npm run styles                    # styles.css aus der Kit-Konstante (nach jedem Vendoring)
 npm run typecheck                 # tsc --noEmit
 npm run typecheck:test            # tsc -p tsconfig.test.json (Teil des Gates)
 npx vitest run tests/<datei>      # eine Test-Datei
@@ -58,14 +59,15 @@ Die Gotchas zu einem Bereich stehen in `.claude/rules/` und laden, sobald eine D
 
 ## Context index
 
-- Bevor du Dateien unter `src/i18n/`, `tests/i18n/` änderst oder Text für Oberfläche, Fehler oder Prompt anlegst: `.claude/rules/i18n.md`.
-- Bevor du Index-Format, `persist`, Modell-Bindung oder Prüfsumme (`src/index*.ts`, vendorte Index-Module) änderst: `.claude/rules/index-integritaet.md`.
-- Bevor du Auto-Heal, leere Notizen, den Index-Ordner oder den Reindex (`src/main.ts`, `src/index_migrate.ts`) änderst: `.claude/rules/index-heilung.md`.
-- Bevor du Chat-Verbindung, Endpunkt-Schlüssel oder Modellvorrang (`src/chat_*.ts`, `src/endpoint_config.ts`, `src/settings.ts`) änderst: `.claude/rules/chat-endpunkte.md`.
-- Bevor du `src/plugin_api.ts`, `src/tool_provider.ts`, `src/cli_actions.ts`, die Pause oder `src/mcp/` änderst: `.claude/rules/plugin-api.md`.
-- Bevor du `src/reformat_*.ts` änderst: `.claude/rules/reformat.md`.
+- Dateien unter `src/vendor/kit-app/vault-retrieval` sind die vendorte Kit-App; geändert wird im obsidian-kit.
+- Bevor du Texte der App (`src/vendor/kit-app/vault-retrieval/strings.ts`) änderst oder Text für Oberfläche, Fehler oder Prompt anlegst: `.claude/rules/i18n.md`.
+- Bevor du Index-Format, `persist`, Modell-Bindung oder Prüfsumme (`src/vendor/kit-app/vault-retrieval/core/index*.ts`, vendorte Index-Module) änderst: `.claude/rules/index-integritaet.md`.
+- Bevor du Auto-Heal, leere Notizen, den Index-Ordner oder den Reindex (`src/vendor/kit-app/vault-retrieval/obsidian/app.ts`, `src/vendor/kit-app/vault-retrieval/core/index_migrate.ts`) änderst: `.claude/rules/index-heilung.md`.
+- Bevor du Chat-Verbindung, Endpunkt-Schlüssel oder Modellvorrang (`chat_*.ts`, `endpoint_config.ts`, `settings.ts` der App) änderst: `.claude/rules/chat-endpunkte.md`.
+- Bevor du Plugin-API, Werkzeug-Anbieter, CLI-Aktionen, die Pause oder den MCP-Server (`src/vendor/kit-app/vault-retrieval/core/plugin_api.ts`, `src/vendor/kit-app/vault-retrieval/obsidian/cli_actions.ts`, `src/vendor/kit-app/vault-retrieval/obsidian/mcp`) änderst: `.claude/rules/plugin-api.md`.
+- Bevor du die Umformatierung (`reformat_*.ts` der App) änderst: `.claude/rules/reformat.md`.
 - Bevor du Smart Apply, Vorlagen, `styles.css` oder eine View änderst: `.claude/rules/smart-apply-ui.md`.
-- Bevor du `src/integrator*.ts` oder `src/link_writer.ts` änderst: `.claude/rules/integrator.md`.
+- Bevor du den Verlinkungs-Integrator (`integrator*.ts`, `link_writer.ts` der App) änderst: `.claude/rules/integrator.md`.
 - Bevor du einen Treiber unter `scripts/` änderst oder einen Smoke fährst: `.claude/rules/gui-smoke.md` und `docs/SMOKE.md`.
 - Bevor du Modul-Layout, Kantendateien oder gevendorte Kit-Module änderst: `docs/internal/architecture.md`.
 - Bevor du eine Entscheidung „bewusst so" oder eine Abweichung von der Leitkonvention übernimmst: `docs/internal/decisions.md`.

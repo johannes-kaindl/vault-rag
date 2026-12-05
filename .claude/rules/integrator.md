@@ -1,8 +1,10 @@
 ---
 paths:
-  - "src/integrator*.ts"
-  - "src/link_writer.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/integrator*.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/link_writer.ts"
 ---
+
+> Seit Welle 42 liegt der Code im obsidian-kit (`src/apps/vault-retrieval/`), hier nur vendort. `src/<datei>` unten meint die Datei dort (`main.ts` ist `obsidian/app.ts`).
 
 # Integrator — Gotchas
 

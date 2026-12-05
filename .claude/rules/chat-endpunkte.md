@@ -1,14 +1,16 @@
 ---
 paths:
-  - "src/chat_*.ts"
-  - "src/connection_options.ts"
-  - "src/request_*.ts"
-  - "src/endpoint_config.ts"
-  - "src/settings.ts"
-  - "src/http.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/chat_*.ts"
+  - "src/vendor/kit-app/vault-retrieval/obsidian/connection_options.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/request_*.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/endpoint_config.ts"
+  - "src/vendor/kit-app/vault-retrieval/obsidian/settings.ts"
+  - "src/vendor/kit-app/vault-retrieval/obsidian/http.ts"
   - "src/vendor/kit/sse.ts"
   - "src/vendor/kit/endpoint*.ts"
 ---
+
+> Seit Welle 42 liegt der Code im obsidian-kit (`src/apps/vault-retrieval/`), hier nur vendort. `src/<datei>` unten meint die Datei dort (`main.ts` ist `obsidian/app.ts`).
 
 # Chat-Verbindung und Endpunkte — Gotchas
 

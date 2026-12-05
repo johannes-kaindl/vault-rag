@@ -2,6 +2,10 @@
 
 Modul-Layout, Obsidian-Grenze und gevendorte Kit-Module von `vault-rag`. Lädt nie von selbst; der Kern der `AGENTS.md` verweist hierher.
 
+## Stand seit Welle 42 (Kit-App)
+
+Der gesamte Plugin-Code liegt als App `vault-retrieval` im obsidian-kit (`src/apps/vault-retrieval/`: `core/` rein, `obsidian/` gebunden, `strings.ts`, `css.ts`, `index.ts` mit `mountVaultRetrieval` und der Naht `SEAM`; aus `main.ts` wurde `obsidian/app.ts`, Klasse `VaultRetrievalApp`). Im Plugin bleiben `src/main.ts`, `styles.css` (Kopie), Treiber unter `scripts/`, Messrahmen und wenige Tests (`tests/main.test.ts` Verdrahtung, CSS-Wächter, Messrahmen, Vorlagen gegen den Vault). Die Beschreibung unten gilt weiter; `src/<datei>` meint die gleichnamige Datei der App.
+
 ## Architecture principles
 
 **Obsidian-Grenze über `VaultAdapter`:** `src/index.ts` definiert das `VaultAdapter`-Interface (`read/readBinary/write/writeBinary/mkdir`). Alle Index-/Embedding-Module sprechen **nur** dieses Interface an, nie direkt die Obsidian-API → in Node testbar ohne DOM-Mock (PROF-OBS-03/04). **Dieses Interface nicht ohne Not ändern** — Tests und `LiveIndexer` hängen daran.

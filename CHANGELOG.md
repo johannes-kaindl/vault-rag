@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin code now lives in the shared library obsidian-kit (app `vault-retrieval`, obsidian-kit 0.127.1, code-kit 0.106.1); the plugin ships the same features, commands, command line actions and plugin API. With the newer kit, blocks in the settings tab (endpoint lists, index status, MCP) sit inside their setting card with the same side spacing and divider as the other rows, error answers of the command line commands follow the command contract in every case, and the guard for remote content in answers is hardened.
+
 ### Fixed
 
 - **An embedding endpoint that goes down during "Reindex vault" no longer empties the index** (code-kit 0.104.0). A note that could not be embedded keeps its previous entry and is queued for a retry; the notice says how many keep it. Where the previous entry cannot be kept (changed embedding model or dimension, an index file that cannot be read or was never loaded), nothing is written, the previous search index stays in use and the notice says that the rebuild is incomplete. Before, the run wrote an index without the failed notes (measured on the indexer: 50 entries, endpoint throwing, 0 afterwards).

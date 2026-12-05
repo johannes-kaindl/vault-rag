@@ -1,13 +1,15 @@
 ---
 paths:
-  - "src/plugin_api.ts"
-  - "src/tool_provider.ts"
-  - "src/retrieval_facade.ts"
-  - "src/embedding_pause.ts"
-  - "src/embed_counter.ts"
-  - "src/cli_actions.ts"
-  - "src/mcp/**"
+  - "src/vendor/kit-app/vault-retrieval/core/plugin_api.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/tool_provider.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/retrieval_facade.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/embedding_pause.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/embed_counter.ts"
+  - "src/vendor/kit-app/vault-retrieval/obsidian/cli_actions.ts"
+  - "src/vendor/kit-app/vault-retrieval/*/mcp/**"
 ---
+
+> Seit Welle 42 liegt der Code im obsidian-kit (`src/apps/vault-retrieval/`), hier nur vendort. `src/<datei>` unten meint die Datei dort (`main.ts` ist `obsidian/app.ts`).
 
 # Plugin-API, CLI, Pause und MCP — Gotchas
 

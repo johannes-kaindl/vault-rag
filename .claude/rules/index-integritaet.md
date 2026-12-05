@@ -1,16 +1,16 @@
 ---
 paths:
-  - "src/index.ts"
-  - "src/index_store.ts"
-  - "src/index_backup.ts"
-  - "src/index_delta.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/index.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/index_store.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/index_backup.ts"
+  - "src/vendor/kit-app/vault-retrieval/core/index_delta.ts"
   - "src/vendor/kit/index-*.ts"
   - "src/vendor/kit/vector-index.ts"
   - "src/vendor/kit/live-indexer.ts"
   - "src/vendor/kit/crc32.ts"
-  - "tests/index*.ts"
-  - "tests/live_indexer*.ts"
 ---
+
+> Seit Welle 42 liegt der Code im obsidian-kit (`src/apps/vault-retrieval/`), hier nur vendort. `src/<datei>` unten meint die Datei dort (`main.ts` ist `obsidian/app.ts`).
 
 # Index-Integrität — Gotchas
 

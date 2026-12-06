@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.57.0] — 2026-12-06
+
 ### Added
 
 - New command **Toggle thinking**: it switches the thinking level of the model bar in the visible tab of an open hub (chat, Smart Apply, reformat) and says the result in a notice, also with the sidebar collapsed.

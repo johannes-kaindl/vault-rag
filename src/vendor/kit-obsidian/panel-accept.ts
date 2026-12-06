@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -21,6 +21,10 @@
 // - **Datei:** lesen, `compute(aktueller Text)`, `checkWrite`, dann `beforeWrite(path, alterText)` (der Haken für den Schnappschuss, `file-snapshot`),
 //   dann `vault.process`, das nur schreibt, wenn die Datei seit dem Lesen unverändert ist. Wirft `beforeWrite`, wird nichts geschrieben: ein
 //   Schreibvorgang ohne Rückweg findet nicht statt.
+// - **Prüfung vor dem Schreiben (Welle 42, K-B):** trägt der Spec `review` (etwa `createChangeReviewHook` aus `change-review`), prüft der Nutzer jede Änderung, bevor etwas überschrieben wird, an denselben drei
+//   Stellen wie der Haken (Block, Datei, Markierung), nach den Ablehnungen und VOR `beforeWrite`. Geschrieben wird das Ergebnis des Hakens (`apply`), das dieselben Prüfungen (`checkWrite`, Zaun) noch einmal besteht;
+//   nach dem Dialog wird das Ziel neu gelesen, der Schnappschuss trägt den Stand von dann, und eine Änderung dazwischen schreibt nichts. `revise` und `cancel` schreiben nichts (`ok: false`); die Rückmeldung steht
+//   in jedem Ausgang in `AcceptOutcome.feedback`. Beim reinen Hinzufügen (neuer Block, neue Datei, neue Notiz) wird nicht geprüft: dort wird nichts überschrieben. Seit K-C bekommt der Haken `scope` (Datei, Block, Markierung) und `savesBefore` (`spec.beforeWrite` gesetzt); für „In der Notiz prüfen“ (`in-note-review`) ist das Geschriebene der Text mit Marken, und `message` des Urteils ersetzt die Erfolgsmeldung.
 // - **Neu:** der Schreibweg ist ausdrücklich (`where`, siehe unten) oder, für Aufrufer aus dem Altbestand, `acceptAs` der Einstellung (`block`, `file`, `ask` → `env.choose()`); ein Spec ohne `newFile` kennt ohne `where` nur den Block und fragt nie.
 //
 // ## Seit K9 Etappe 2a (Welle 36): Schnappschuss-Regel, `where`, `retarget` für Neues
@@ -57,52 +61,28 @@
 // Nicht Teil des Bausteins: **ungespeicherte Puffer einer Plugin-eigenen Dateiansicht** (etwa eine `.shapes`-Ansicht mit nicht gespeichertem Stand; der Aufrufer speichert sie vor `acceptPanel`, im Rahmen über `prepare`), die
 // Zwei-Wege-Wahl bei `ask` (`env.choose`, das Kit-`confirm` ist Ja/Nein) und das Zeichnen des Panels.
 
-import { MarkdownView, TFile, getFrontMatterInfo, type App } from "obsidian";
+import { MarkdownView, TFile, type App } from "obsidian";
+import type { ChangeFeedback, ChangeReviewHook, ChangeReviewRequest } from "../kit/change-review";
+import type { ProposalScope } from "../kit/critic-proposal";
 import { BlockChangedError, writeBlockBody, type WritePorts } from "../kit/block-writer";
-import { editAtomic, readNoteText, swapNote } from "../kit/note-edit";
+import { editAtomic, readNoteText, sameNoteText, swapNote } from "../kit/note-edit";
 import { createNote } from "./create-note";
+import { fenceRefusal, insertAtCursor, UnclosedFenceError, type InsertWhere } from "./insert-at-cursor";
 import { pathReserved, reservePath } from "./path-reservation";
 import { ACCEPT_STRINGS_DE, ACCEPT_STRINGS_EN } from "./panel-accept-strings";
-import { locateSpan, replaceSpan } from "../kit/editor-span";
+import { locateSpan, offsetOfPos, replaceSpan, type EditorPos } from "../kit/editor-span";
 import { obsidianWritePorts } from "./write-ports";
-import { closesFence, findFenceAt, findNestedFenceAt, listFences, type Fence } from "../kit/fences";
+import { closesFence, listFences, type Fence } from "../kit/fences";
 import { errorMessage } from "../kit/error-message";
 import { snapshotFile } from "./file-snapshot";
 import { detectEol } from "../kit/text-window";
 import type { Target } from "../kit/panel-session";
 
+export { fenceRefusal, insertAtCursor, NestedFenceError, UnclosedFenceError, type InsertWhere } from "./insert-at-cursor";
+
 export type BlockTarget = Extract<Target, { kind: "block" }>;
 export type SelectionTarget = Extract<Target, { kind: "selection" }>;
 
-/** Wo `insertAtCursor` den Text hingesetzt hat. */
-export type InsertWhere = "after-block-at-selection" | "after-block-at-cursor" | "after-frontmatter" | "after-selection" | "at-cursor";
-
-/** Der Zaun am Cursor oder am Ende der Auswahl wird nie geschlossen: hinter ihm einzufügen hieße, im Zaun einzufügen. `atEnd` (seit Welle 38, K9): die Notiz endet in diesem Zaun und es sollte
- *  ans Ende angehängt werden (Lesemodus, `readingMode: "append"`); dort gibt es keinen Cursor. */
-export class UnclosedFenceError extends Error {
-  readonly selected: boolean;
-  readonly atEnd: boolean;
-  constructor(selected: boolean, atEnd = false) {
-    super(atEnd ? "the note ends in a code block that is never closed" : "the cursor or selection is in a code block that is never closed");
-    this.name = "UnclosedFenceError";
-    this.selected = selected;
-    this.atEnd = atEnd;
-  }
-}
-
-/** Der Zaun am Cursor oder am Ende der Auswahl steht in einem Zitat, Callout oder Listenpunkt (Einzug ab vier Leerzeichen): `insertAtCursor` sieht dort keinen Zaun, und ein Block mitten hinein
- *  ließe den Callout zerfallen. Abgelehnt statt eingefügt (Opus-Review A3, Empfehlung „zuerst ablehnen“); der Nutzer setzt den Cursor außerhalb. */
-export class NestedFenceError extends Error {
-  readonly selected: boolean;
-  constructor(selected: boolean) {
-    super("the cursor or selection is in a code block inside a quote, callout or list");
-    this.name = "NestedFenceError";
-    this.selected = selected;
-  }
-}
-
-/** Text, wenn die `strings` des Konsumenten `nestedFence` (seit 0.86.0, optional) noch nicht kennen. */
-const NESTED_FENCE_FALLBACK = ACCEPT_STRINGS_EN.nestedFence;
 
 /** Die Meldung, wenn der Block hinter einem Listenmarker steht (`AcceptStrings.blockInList`): Folge, nicht Mechanismus. Zum Übernehmen in die eigenen Texte. */
 export const BLOCK_IN_LIST_TEXT = { en: ACCEPT_STRINGS_EN.blockInList, de: ACCEPT_STRINGS_DE.blockInList } as const;
@@ -155,6 +135,10 @@ export interface AcceptStrings {
   /** Seit 0.111.0, optional: `where: "note"`, die neue Notiz ist angelegt. Standard: `ACCEPT_STRINGS_EN.savedNote`. */
   savedNote?(path: string): string;
   couldNotApply(reason: string): string;
+  /** Seit Welle 42 (K-B), optional: die Prüfung (`spec.review`) wurde abgebrochen oder nahm nichts an; nichts geschrieben. Standard: `ACCEPT_STRINGS_EN.reviewCancelled`. */
+  reviewCancelled?: string;
+  /** Seit Welle 42 (K-B), optional: die Prüfung verlangt eine neue Runde; nichts geschrieben. Standard: `ACCEPT_STRINGS_EN.reviewRevise`. */
+  reviewRevise?: string;
 }
 
 
@@ -179,6 +163,8 @@ export interface AcceptSpec {
   checkWrite?(text: string): string | null;
   /** Vor dem Überschreiben einer bestehenden Datei (`file-snapshot`); wirft → nichts wird geschrieben. */
   beforeWrite?(path: string, oldText: string): Promise<void>;
+  /** Welle 42 (K-B): prüft den Vorschlag vor dem Überschreiben (Block-Rumpf, Datei, Markierung), siehe Kopf. */
+  review?: ChangeReviewHook;
   /** Beschriftung eines neu eingefügten Blocks im `retarget` (nicht formatneutral: svg-studio `Notiz:Zeile`, 3d-codeblocks der Titel der Form). `openLine` ist die 0-basierte Öffnungszeile. Standard: `<Notizname ohne .md>:<openLine + 1>`. */
   blockLabel?(path: string, openLine: number, body: string): string;
 }
@@ -197,7 +183,11 @@ export interface AcceptEnv {
 }
 
 /** `retarget`: nach einem erfolgreichen Block-Apply das neue Ziel (geschriebener Rumpf, neue Schlusszeile), damit das Panel weiterarbeiten kann. */
-export type AcceptOutcome = { ok: true; message: string; retarget?: Target } | { ok: false; message: string };
+/** `feedback`: die Rückmeldung aus `spec.review` (abgelehnte Änderungen und Kommentare), in jedem Ausgang. `review`: nichts geschrieben, weil die Prüfung abgebrochen oder nichts angenommen hat
+ *  (`"cancel"`) oder eine neue Runde verlangt (`"revise"`); eine Entscheidung des Nutzers, kein Fehler. */
+export type AcceptOutcome =
+  | { ok: true; message: string; retarget?: Target; feedback?: ChangeFeedback[] }
+  | { ok: false; message: string; feedback?: ChangeFeedback[]; review?: "cancel" | "revise" };
 
 
 /** Vergleichsform eines Rumpfs: CRLF → LF, ein Zeilenende am Ende zählt nicht. */
@@ -239,50 +229,6 @@ export async function createAttachmentFile(
   } finally {
     release?.();
   }
-}
-
-/* ── Einfügen am Cursor ─────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
-
-/** Einfügen, ohne Nutzerinhalt zu zerstören: **die Frontmatter ist Sperrzone** (Cursor oder Auswahlende in ihr, auch `0:0` vor ihr: der Text steht hinter ihrer schließenden
- *  `---`-Zeile, `after-frontmatter`; eine Einfügung davor machte sie zur Nicht-Frontmatter, eine in einer YAML-Zeile zerrisse sie). Was Frontmatter ist, sagt Obsidian
- *  selbst (`getFrontMatterInfo`, gemessen 1.15.1: erste Zeile genau `---`, schließende Zeile genau `---`, ein leerer Block zählt, ohne schließende Zeile gibt es keine); `locateFrontmatter` (frontmatter.ts) liest dieselbe Regel für `patchFrontmatter` und `parseFrontmatter` (Pilot `frontmatter-leser`, 2026-11-14). Ein Zaun unter dem Cursor
- *  bzw. am Ende der Auswahl bekommt den Text dahinter (sonst entstünde ein Block im Block); eine Auswahl außerhalb von Frontmatter und Zaun bleibt (Einfügung an ihrem Ende). Ein Zaun, der nie
- *  geschlossen wird, hat kein „dahinter“: `UnclosedFenceError`, nichts geschrieben. Ein Zaun in einem Zitat, Callout oder Listenpunkt (Einzug ab vier Leerzeichen), den der flache Scanner nicht sieht,
- *  wird abgelehnt: `NestedFenceError`, nichts geschrieben (seit 0.86.0). Die Zeilenenden der Notiz bleiben einheitlich. */
-export function insertAtCursor(view: MarkdownView, text: string): InsertWhere {
-  const editor = view.editor;
-  const value = editor.getValue();
-  const lines = value.split(/\r?\n/);
-  const selected = editor.somethingSelected();
-  const anchor = selected ? editor.getCursor("to") : editor.getCursor();
-  const eol = detectEol(value);
-  const fmEnd = frontmatterCloseLine(value);
-  if (fmEnd !== null && anchor.line <= fmEnd) {
-    editor.replaceRange(`${eol}${text.replace(/\r?\n/g, eol)}`, { line: fmEnd, ch: (lines[fmEnd] ?? "").length });
-    return "after-frontmatter";
-  }
-  const fence = findFenceAt(value, anchor.line);
-  if (!fence && findNestedFenceAt(value, anchor.line)) throw new NestedFenceError(selected);
-  if (fence) {
-    if (!fence.closed) throw new UnclosedFenceError(selected);
-    editor.replaceRange(`${eol}${text.replace(/\r?\n/g, eol)}`, { line: fence.closeLine, ch: (lines[fence.closeLine] ?? "").length });
-    return selected ? "after-block-at-selection" : "after-block-at-cursor";
-  }
-  if (selected) {
-    editor.replaceRange(text, anchor);
-    return "after-selection";
-  }
-  // Nicht `replaceSelection`: bei mehreren Cursorn fügt CodeMirror an jedem ein, an den Nebencursorn ohne die Prüfungen oben (gemessen in Obsidian 1.15.1, `pilot/insert-cursor.ts`:
-  // zwei Cursor, zweimal der Block, einer davon mitten in einem Zaun). `replaceRange` am Hauptcursor fügt genau einmal ein, bei einem Cursor wie vorher.
-  editor.replaceRange(text, anchor);
-  return "at-cursor";
-}
-
-/** 0-basierte Zeile der schließenden `---` der Frontmatter, `null` ohne Frontmatter (Regel und Grenzfälle: `insertAtCursor`). */
-function frontmatterCloseLine(value: string): number | null {
-  const info = getFrontMatterInfo(value);
-  if (!info.exists) return null;
-  return value.slice(0, info.contentStart).replace(/\r?\n$/, "").split("\n").length - 1;
 }
 
 /** Die zuletzt bediente Notiz im Quellmodus (`{ view }`), im Lesemodus (`{ reading }`) oder keine (`{ none }`: keine Ansicht oder ohne Datei). */
@@ -382,18 +328,20 @@ export function snapshotBeforeWrite(app: App, pluginId: string, failed: (path: s
 /** Schreibt das Ergebnis des Panels in `target`. Wirft nie; `kind: "create"` verweigert ein bestehendes Ziel. `where` legt für das Ziel `new` den Schreibweg ausdrücklich fest
  *  (`"block"` am Cursor, `"file"` als Anhang); mit `where` werden `env.settings` und `env.choose` nie gerufen. Für Block und Datei als Ziel gibt es nichts zu wählen. */
 export async function acceptPanel(env: AcceptEnv, spec: AcceptSpec, target: Target, kind: "create" | "refine", where?: "block" | "file" | "note"): Promise<AcceptOutcome> {
+  // Was die Prüfung zurückgab, überlebt auch einen Wurf danach (Schnappschuss, Lesen, Schreiben).
+  const heard: ChangeFeedback[] = [];
   try {
     // `where: "note"` legt immer eine neue Notiz an, gleich auf welchem Ziel die Sitzung steht: ein Weg „Neue Notiz“ ohne eigenes `target` überschriebe sonst still die Markierung (Gegenlesung B2, Befund 2).
     if (where === "note") return await acceptAsNew(env, spec, "note");
     if (target.kind === "other") return { ok: false, message: env.strings.unsupported(target.label) };
     // Ein `create` baut aus dem Nichts: auf einem bestehenden Block, einer Datei oder einer Markierung würde es deren Inhalt kommentarlos ersetzen.
     if (kind === "create" && (target.kind === "block" || target.kind === "file" || target.kind === "selection")) return { ok: false, message: env.strings.cannotReplace };
-    if (target.kind === "block") return await acceptIntoBlock(env, spec, target);
-    if (target.kind === "file") return await acceptIntoFile(env, spec, target);
-    if (target.kind === "selection") return await acceptIntoSelection(env, spec, target);
+    if (target.kind === "block") return await acceptIntoBlock(env, spec, target, heard);
+    if (target.kind === "file") return await acceptIntoFile(env, spec, target, heard);
+    if (target.kind === "selection") return await acceptIntoSelection(env, spec, target, heard);
     return await acceptAsNew(env, spec, where);
   } catch (error) {
-    return { ok: false, message: env.strings.couldNotApply(errorMessage(error)) };
+    return withFeedback({ ok: false, message: env.strings.couldNotApply(errorMessage(error)) }, heard);
   }
 }
 
@@ -409,7 +357,24 @@ function fenceOf(spec: AcceptSpec): { lang: string; wrap: (text: string) => stri
 }
 const noFence = (env: AcceptEnv): AcceptOutcome => ({ ok: false, message: env.strings.noFence ?? ACCEPT_STRINGS_EN.noFence });
 
-async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget): Promise<AcceptOutcome> {
+/** Die Prüfung vor dem Schreiben (`spec.review`). `asked: false`: ohne Haken, `text` ist der Vorschlag. `stop`: nichts schreiben. */
+type Reviewed = { stop: AcceptOutcome } | { stop?: undefined; asked: boolean; text: string; feedback: ChangeFeedback[]; message?: string };
+
+async function reviewProposal(env: AcceptEnv, spec: AcceptSpec, request: Omit<ChangeReviewRequest, "check" | "savesBefore">, check: (text: string) => AcceptOutcome | null, heard: ChangeFeedback[]): Promise<Reviewed> {
+  if (spec.review === undefined) return { asked: false, text: request.after, feedback: [] };
+  const verdict = await spec.review({ ...request, savesBefore: spec.beforeWrite !== undefined, check: (text) => check(text)?.message ?? null });
+  heard.push(...verdict.feedback);
+  if (verdict.action === "apply") return { asked: true, text: verdict.text, feedback: verdict.feedback, ...(verdict.message === undefined ? {} : { message: verdict.message }) };
+  const message = verdict.action === "revise" ? (env.strings.reviewRevise ?? ACCEPT_STRINGS_EN.reviewRevise) : (env.strings.reviewCancelled ?? ACCEPT_STRINGS_EN.reviewCancelled);
+  return { stop: { ok: false, message, feedback: verdict.feedback, review: verdict.action } };
+}
+
+const withFeedback = (outcome: AcceptOutcome, feedback: ChangeFeedback[]): AcceptOutcome => (feedback.length === 0 ? outcome : { ...outcome, feedback });
+
+/** Die Prüfung nahm nichts an: das Ziel bleibt, die Runden auch (`ok: false`, sonst verwürfe der Halter sie). */
+const nothingTaken = (env: AcceptEnv, feedback: ChangeFeedback[]): AcceptOutcome => withFeedback({ ok: false, message: env.strings.reviewCancelled ?? ACCEPT_STRINGS_EN.reviewCancelled, review: "cancel" }, feedback);
+
+async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget, heard: ChangeFeedback[]): Promise<AcceptOutcome> {
   const { strings } = env;
   const fenceSpec = fenceOf(spec);
   if (fenceSpec === null) return noFence(env);
@@ -424,25 +389,43 @@ async function acceptIntoBlock(env: AcceptEnv, spec: AcceptSpec, t: BlockTarget)
   // Wiedergefundener Block: auch ohne Schreiben bekommt der Aufrufer die neue Lage, sonst sucht das Panel in der nächsten Runde wieder an der alten Stelle.
   const moved: Target | undefined = found.relocated ? { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body } : undefined;
   if (normBody(result.text) === normBody(fence.body)) return moved ? { ok: true, message: strings.unchanged, retarget: moved } : { ok: true, message: strings.unchanged };
-  const refused = refuse(env, spec, result.text);
+  const opening = text.split(/\r?\n/)[fence.openLine] ?? "";
+  const check = (next: string): AcceptOutcome | null => refuse(env, spec, next) ?? (closesFence(opening, next) ? { ok: false, message: strings.closesFence } : null);
+  const refused = check(result.text);
   if (refused) return refused;
-  if (closesFence(text.split(/\r?\n/)[fence.openLine] ?? "", result.text)) return { ok: false, message: strings.closesFence };
+  // Die Prüfung sieht den Vorschlag mit demselben Zeilenende am Schluss wie den Rumpf (sonst wäre ein bloßer Schlussumbruch eine eigene Änderung).
+  const proposal = normBody(result.text) + (fence.body.endsWith("\n") ? "\n" : "");
+  const reviewed = await reviewProposal(env, spec, { before: fence.body, after: proposal, label: t.label, path: t.path, scope: { kind: "block" } }, check, heard);
+  if (reviewed.stop) return reviewed.stop;
+  // Nach einer Prüfung wird geschrieben, was sie zeigte; ohne sie das Ergebnis selbst.
+  const written = reviewed.asked ? reviewed.text : result.text;
+  let current = { fence, text };
+  if (reviewed.asked) {
+    if (normBody(written) === normBody(fence.body)) return nothingTaken(env, reviewed.feedback);
+    const again = check(written);
+    if (again) return withFeedback(again, reviewed.feedback);
+    // Der Dialog dauert: der Block wird neu gesucht und muss derselbe Rumpf sein; der Schnappschuss trägt den Stand von jetzt.
+    const now = await locateBlock(env.ports, { ...t, lineStart: fence.openLine, lineEnd: fence.closeLine, body: fence.body }, fenceSpec.lang);
+    if ("problem" in now) return withFeedback({ ok: false, message: now.problem === "moved" ? strings.blockMoved : strings.blockChanged }, reviewed.feedback);
+    current = now;
+  }
   // Der Rückweg zuerst, erst nach allen Ablehnungen oben (ein Schnappschuss ohne Schreiben wäre Platzverbrauch): wirft der Haken, wird nichts geschrieben, und `acceptPanel` meldet es über `couldNotApply`.
   // Der Haken bekommt den ganzen alten Notiztext aus `locateBlock` (Editorstand, siehe Kopf); der Fingerabdruck bleibt der Rumpf, ein Tippen außerhalb des Blocks zwischen Haken und Schreiben verhindert das Schreiben nicht.
-  await spec.beforeWrite?.(t.path, text);
+  await spec.beforeWrite?.(t.path, current.text);
   try {
-    // `fence.body` ist der Text, gegen den der Schreiber vor dem Schreiben noch einmal prüft (Rumpf unverändert).
-    await writeBlockBody(env.ports, { path: t.path, lineStart: fence.openLine, lineEnd: fence.closeLine, fence: fenceSpec.lang }, fence.body, result.text);
+    // `current.fence.body` ist der Text, gegen den der Schreiber vor dem Schreiben noch einmal prüft (Rumpf unverändert).
+    await writeBlockBody(env.ports, { path: t.path, lineStart: current.fence.openLine, lineEnd: current.fence.closeLine, fence: fenceSpec.lang }, current.fence.body, written);
   } catch (error) {
-    if (error instanceof BlockChangedError) return { ok: false, message: strings.noteChanged };
+    if (error instanceof BlockChangedError) return withFeedback({ ok: false, message: strings.noteChanged }, reviewed.feedback);
     throw error;
   }
   // Schlusszeile = Öffnungszeile + Rumpfzeilen + 1.
-  const lineEnd = fence.openLine + result.text.split("\n").length + 1;
-  return { ok: true, message: strings.appliedTo(t.label), retarget: { ...t, lineStart: fence.openLine, lineEnd, body: result.text } };
+  const lineStart = current.fence.openLine;
+  const lineEnd = lineStart + written.split("\n").length + 1;
+  return withFeedback({ ok: true, message: reviewed.message ?? strings.appliedTo(t.label), retarget: { ...t, lineStart, lineEnd, body: written } }, reviewed.feedback);
 }
 
-async function acceptIntoFile(env: AcceptEnv, spec: AcceptSpec, t: Extract<Target, { kind: "file" }>): Promise<AcceptOutcome> {
+async function acceptIntoFile(env: AcceptEnv, spec: AcceptSpec, t: Extract<Target, { kind: "file" }>, heard: ChangeFeedback[]): Promise<AcceptOutcome> {
   const { strings, app } = env;
   const file = app.vault.getAbstractFileByPath(t.path);
   if (!(file instanceof TFile)) return { ok: false, message: strings.fileGone(t.path) };
@@ -450,18 +433,40 @@ async function acceptIntoFile(env: AcceptEnv, spec: AcceptSpec, t: Extract<Targe
   const seen = await readNoteText(env.ports, t.path);
   const result = spec.compute(seen);
   if (!result.ok) return { ok: false, message: strings.notApplied(result.problem) };
-  if (result.text === seen) return { ok: true, message: strings.unchanged };
-  const refused = refuse(env, spec, result.text);
+  // Nur BOM oder Zeilenenden verschieden: `swapNote` schriebe nichts, also wird auch nichts gefragt und nichts gesichert.
+  if (sameNoteText(result.text, seen)) return { ok: true, message: strings.unchanged };
+  const check = (next: string): AcceptOutcome | null => refuse(env, spec, next);
+  const refused = check(result.text);
   if (refused) return refused;
+  const reviewed = await reviewProposal(env, spec, { before: seen, after: result.text, label: t.label, path: t.path, scope: { kind: "file" } }, check, heard);
+  if (reviewed.stop) return reviewed.stop;
+  const next = reviewed.text;
+  let current = seen;
+  if (reviewed.asked) {
+    if (sameNoteText(next, seen)) return nothingTaken(env, reviewed.feedback);
+    const again = check(next);
+    if (again) return withFeedback(again, reviewed.feedback);
+    // Der Dialog dauert: ein inzwischen geändertes Ziel wird nicht überschrieben, und der Schnappschuss trägt den Stand von jetzt.
+    current = await readNoteText(env.ports, t.path);
+    if (!sameNoteText(current, seen)) return withFeedback({ ok: false, message: strings.noteChanged }, reviewed.feedback);
+  }
   // Der Rückweg zuerst: wirft der Haken, wird nichts geschrieben. Der Schnappschuss trägt damit genau den Text, der überschrieben wird.
-  await spec.beforeWrite?.(t.path, seen);
+  await spec.beforeWrite?.(t.path, current);
   // Geschrieben wird nur, wenn die Notiz noch der Text ist, von dem der Schnappschuss und `compute` ausgingen (Vergleich ohne BOM, `\r\n` als `\n`); sonst entsteht höchstens ein Schnappschuss zu viel.
   // Kein Warten auf die Platte (`persistWaitMs: 0`): wer danach weiterarbeitet, liest mit `readNoteText` aus derselben Quelle.
-  const written = await swapNote(env.ports, t.path, seen, result.text, { persistWaitMs: 0 });
-  if (written.kind === "stale") return { ok: false, message: strings.noteChanged };
-  if (written.kind === "error") return { ok: false, message: strings.couldNotApply(errorMessage(written.error)) };
-  if (written.kind === "same") return { ok: true, message: strings.unchanged };
-  return { ok: true, message: strings.appliedTo(t.label) };
+  const written = await swapNote(env.ports, t.path, current, next, { persistWaitMs: 0 });
+  if (written.kind === "stale") return withFeedback({ ok: false, message: strings.noteChanged }, reviewed.feedback);
+  if (written.kind === "error") return withFeedback({ ok: false, message: strings.couldNotApply(errorMessage(written.error)) }, reviewed.feedback);
+  if (written.kind === "same") return withFeedback({ ok: true, message: strings.unchanged }, reviewed.feedback);
+  return withFeedback({ ok: true, message: reviewed.message ?? strings.appliedTo(t.label) }, reviewed.feedback);
+}
+
+/** Die Markierung als Stelle für eine Prüfung in der Notiz (`critic-proposal`): die Notiz in der Form des Editors (ohne BOM, LF) und die Offsets darin. */
+function selectionScope(note: string, from: EditorPos, to: EditorPos): ProposalScope | undefined {
+  const plain = (note.startsWith("\uFEFF") ? note.slice(1) : note).replace(/\r\n/g, "\n");
+  const a = offsetOfPos(plain, from);
+  const b = offsetOfPos(plain, to);
+  return a === null || b === null ? undefined : { kind: "selection", note: plain, from: a, to: b };
 }
 
 /** Ziel `selection` (seit 0.111.0, B1): die markierte Spanne ersetzen. Reihenfolge wie beim Block: Lesemodus, Datei, Fingerabdruck (an der Stelle, sonst genau einmal woanders:
@@ -472,7 +477,7 @@ async function acceptIntoFile(env: AcceptEnv, spec: AcceptSpec, t: Extract<Targe
  *  (die nächste Runde arbeitet auf ihm weiter); ein leeres Ergebnis löscht die Markierung und hat kein `retarget`. Grenzen: eine geschlossene Notiz mit gemischten Zeilenenden kommt durchgehend
  *  als CRLF zurück (wie bei `editAtomic`), ein einzelnes `\r` zählt hier nicht als Zeilenende (CodeMirror zählt es), und steht nach einer Zeile darüber ein anderes Vorkommen genau an der
  *  alten Stelle, gilt es als „an der Stelle“ (wie beim Block). */
-async function acceptIntoSelection(env: AcceptEnv, spec: AcceptSpec, t: SelectionTarget): Promise<AcceptOutcome> {
+async function acceptIntoSelection(env: AcceptEnv, spec: AcceptSpec, t: SelectionTarget, heard: ChangeFeedback[]): Promise<AcceptOutcome> {
   const { strings, app } = env;
   if (onlyInReadingView(env, t.path)) return { ok: false, message: strings.noteInReadingView };
   if (!(app.vault.getAbstractFileByPath(t.path) instanceof TFile)) return { ok: false, message: strings.fileGone(t.path) };
@@ -484,23 +489,37 @@ async function acceptIntoSelection(env: AcceptEnv, spec: AcceptSpec, t: Selectio
   const moved: Target | undefined = found.relocated ? { ...t, from: found.from, to: found.to } : undefined;
   const lf = (x: string): string => x.replace(/\r\n/g, "\n");
   if (lf(result.text) === lf(t.text)) return moved ? { ok: true, message: strings.unchanged, retarget: moved } : { ok: true, message: strings.unchanged };
-  const refused = refuse(env, spec, result.text);
+  const check = (next: string): AcceptOutcome | null => refuse(env, spec, next);
+  const refused = check(result.text);
   if (refused) return refused;
+  const scope = selectionScope(seen, found.from, found.to);
+  const reviewed = await reviewProposal(env, spec, { before: t.text, after: result.text, label: t.label, path: t.path, ...(scope === undefined ? {} : { scope }) }, check, heard);
+  if (reviewed.stop) return reviewed.stop;
+  const next = reviewed.text;
+  let current = seen;
+  if (reviewed.asked) {
+    if (lf(next) === lf(t.text)) return nothingTaken(env, reviewed.feedback);
+    const again = check(next);
+    if (again) return withFeedback(again, reviewed.feedback);
+    // Der Dialog dauert: eine inzwischen geänderte Notiz wird nicht beschrieben, und der Schnappschuss trägt den Stand von jetzt.
+    current = await readNoteText(env.ports, t.path);
+    if (!sameNoteText(current, seen)) return withFeedback({ ok: false, message: strings.noteChanged }, reviewed.feedback);
+  }
   // Der Rückweg zuerst, nach allen Ablehnungen: wirft der Haken, wird nichts geschrieben (`acceptPanel` meldet es über `couldNotApply`).
-  await spec.beforeWrite?.(t.path, seen);
+  await spec.beforeWrite?.(t.path, current);
   // Der Lesemodus wird im Schreibzug noch einmal geprüft (synchron, ohne `await` bis zum Schreiben): wer während des Schnappschusses umschaltet, bekommt keinen Schreibweg ohne Strg+Z.
   const r = await editAtomic<{ to: { line: number; ch: number }; lines: number } | "reading" | null>(env.ports, t.path, (cur) => {
     if (onlyInReadingView(env, t.path)) return { outcome: "reading", next: null };
-    const done = replaceSpan(cur, found.from, found.to, t.text, result.text);
+    const done = replaceSpan(cur, found.from, found.to, t.text, next);
     return done === null ? { outcome: null, next: null } : { outcome: { to: done.to, lines: done.lines }, next: done.next };
   }, { persistWaitMs: 0 });
-  if (r.kind === "error") return { ok: false, message: r.reason === "not-found" ? strings.fileGone(t.path) : strings.couldNotApply(errorMessage(r.error)) };
-  if (r.outcome === "reading") return { ok: false, message: strings.noteInReadingView };
-  if (r.outcome === null) return { ok: false, message: strings.noteChanged };
-  const written = lf(result.text);
+  if (r.kind === "error") return withFeedback({ ok: false, message: r.reason === "not-found" ? strings.fileGone(t.path) : strings.couldNotApply(errorMessage(r.error)) }, reviewed.feedback);
+  if (r.outcome === "reading") return withFeedback({ ok: false, message: strings.noteInReadingView }, reviewed.feedback);
+  if (r.outcome === null) return withFeedback({ ok: false, message: strings.noteChanged }, reviewed.feedback);
+  const written = lf(next);
   // Ein leeres Ergebnis löscht die Markierung; eine leere Spanne ist kein Ziel mehr (jede nächste Übernahme meldete „geändert“), also kein `retarget` (Gegenlesung B1, Befund 4).
-  if (written === "") return { ok: true, message: strings.appliedTo(t.label) };
-  return { ok: true, message: strings.appliedTo(t.label), retarget: { ...t, from: found.from, to: r.outcome.to, text: written, noteLines: r.outcome.lines } };
+  if (written === "") return withFeedback({ ok: true, message: reviewed.message ?? strings.appliedTo(t.label) }, reviewed.feedback);
+  return withFeedback({ ok: true, message: reviewed.message ?? strings.appliedTo(t.label), retarget: { ...t, from: found.from, to: r.outcome.to, text: written, noteLines: r.outcome.lines } }, reviewed.feedback);
 }
 
 /** Steht die Notiz in einem Blatt im Lesemodus und in keinem im Quellmodus? Geprüft über alle Markdown-Blätter (nicht nur die zuletzt bediente Ansicht: in einer geteilten Ansicht ist
@@ -583,13 +602,6 @@ async function insertAsBlock(env: AcceptEnv, spec: AcceptSpec, text: string): Pr
     if (refusal !== null) return { ok: false, message: refusal };
     throw error;
   }
-}
-
-/** Die Meldung zu einer Ablehnung durch einen Zaun (`UnclosedFenceError`, `NestedFenceError`), sonst `null`. */
-function fenceRefusal(error: unknown, strings: AcceptStrings): string | null {
-  if (error instanceof UnclosedFenceError) return strings.unclosedFence(error.selected, error.atEnd);
-  if (error instanceof NestedFenceError) return (strings.nestedFence ?? NESTED_FENCE_FALLBACK)(error.selected);
-  return null;
 }
 
 async function createAsFile(env: AcceptEnv, spec: AcceptSpec, text: string): Promise<AcceptOutcome> {

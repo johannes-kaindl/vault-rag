@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { getLang, t } from "../../../kit/i18n";
 import type { FmValue, FmChange, FmRow, Confidence } from "../core/frontmatter";
@@ -7,7 +7,8 @@ import { assembleProposedText, defaultSelection } from "./smart_apply";
 import type { TemplateRank } from "../core/template_ranker";
 import type { ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
 import { buildModelBar, type ModelBar, type ModelBarConnection } from "../../../kit-obsidian/model-bar";
-import type { HubPanel, TabId } from "../core/hub_panel";
+import type { TabId } from "../core/hub_panel";
+import type { ModelBarPanel } from "./hub_view";
 import type { ApplyMode } from "../core/note_restructurer";
 import { buildReasoningBlock, buildStreamArea, type StreamArea } from "../../../kit-obsidian/stream-area";
 import { errorMessage } from "../../../kit/error-message";
@@ -66,7 +67,7 @@ export function blockCountLabel(n: number): string {
 
 // ── SmartApplyPanel (persistent cockpit) ─────────────────────────────────────────
 
-export class SmartApplyPanel implements HubPanel {
+export class SmartApplyPanel implements ModelBarPanel {
   readonly id: TabId = "smart-apply";
   get label(): string { return t("smartApply.label"); }
   readonly icon = "wand-2";
@@ -157,6 +158,9 @@ export class SmartApplyPanel implements HubPanel {
     this.bar?.update();
     if (opts.models === true) void this.bar?.refresh();
   }
+
+  /** Die Modellzeile im Kopf des Panels (Ziel von „Denken umschalten“). */
+  modelBar(): ModelBar | null { return this.bar; }
 
   destroy(): void {
     this.bar?.destroy();

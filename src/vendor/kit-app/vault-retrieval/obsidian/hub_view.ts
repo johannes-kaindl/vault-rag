@@ -1,10 +1,17 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ItemView, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import type { HubPanel, TabId } from "../core/hub_panel";
 import { buildHubInto, type HubController } from "../../../kit-obsidian/hub";
+import type { ModelBar } from "../../../kit-obsidian/model-bar";
 import { getLang } from "../../../kit/i18n";
 
 export const VIEW_TYPE_HUB = "vault-retrieval-hub";
+
+/** Die Modellzeile eines Panels, soweit der Befehl „Denken umschalten“ sie braucht. */
+export type PanelModelBar = Pick<ModelBar, "toggleThinking">;
+/** Ein Panel mit Modellzeile (Chat, Smart Apply, Umformatieren); `null`, solange keine gezeichnet ist. */
+export interface ModelBarPanel extends HubPanel { modelBar(): PanelModelBar | null }
+const hasModelBar = (p: HubPanel | undefined): p is ModelBarPanel => p !== undefined && "modelBar" in p;
 
 export class VaultRetrievalView extends ItemView {
   private ctrl: HubController<TabId> | null = null;
@@ -42,6 +49,12 @@ export class VaultRetrievalView extends ItemView {
   emitEmbeddingPause(paused: boolean): void { for (const p of this.panels) p.onEmbeddingPause?.(paused); }
   /** Modellzeilen aller Panels neu zeichnen (Modell, Endpunkt oder Denkstufe wurden außerhalb geändert). */
   refreshModelBars(opts: { models?: boolean } = {}): void { for (const p of this.panels) p.refreshModelBar?.(opts); }
+  /** Die Modellzeile des sichtbaren Tabs, sonst `null`: jede Aufgabe hat ihre eigene Denkstufe, eine verdeckte Zeile bleibt deshalb unberührt. */
+  visibleModelBar(): PanelModelBar | null {
+    const id = this.ctrl?.currentTab();
+    const panel = this.panels.find((p) => p.id === id);
+    return hasModelBar(panel) ? panel.modelBar() : null;
+  }
   /** Das Panel mit dieser Id (für Befehle des Plugins, die ein bestimmtes Panel ansprechen). */
   panelById(id: TabId): HubPanel | undefined { return this.panels.find(p => p.id === id); }
   refreshRanking(): void {

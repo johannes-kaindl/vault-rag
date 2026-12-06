@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/reformat_picker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/reformat_picker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, FuzzySuggestModal } from "obsidian";
 import { TransformDef, transformLabel } from "../core/reformat_transforms";
 import { t } from "../../../kit/i18n";

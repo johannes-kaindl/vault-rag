@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { VaultAdapter } from "./index";
 import { normalizeFolder } from "../../../kit/folder-hide";
 import { CONTAINER_FILE } from "../../../kit/index-container";

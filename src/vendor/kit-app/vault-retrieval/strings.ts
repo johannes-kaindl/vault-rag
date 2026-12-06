@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -397,12 +397,6 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.chat.contextBudget.name": "Context budget",
   "chat.systemPrompt.default": "You answer questions grounded in the user's notes provided to you. If the answer does not follow from them, say so plainly. Answer concisely and in English.",
   "settings.chat.systemPrompt.desc": "Base instruction for the model. Note context is appended when notes go along. Leave empty for the built-in default, which follows the interface language.",
-  "settings.chat.inputPosition.name": "Input position",
-  "settings.chat.inputPosition.desc": "Where the chat input sits (applies the next time the panel is opened)",
-  "settings.chat.inputPosition.optionBottom": "Bottom",
-  "settings.chat.inputPosition.optionTop": "Top",
-  "settings.chat.enterSends.name": "Enter sends",
-  "settings.chat.enterSends.desc": "On: Enter sends, Shift+Enter makes a new line. Off: reversed.",
   "settings.smartApply.group": "Smart Apply",
   "settings.smartApply.enable.name": "Enable Smart Apply",
   "settings.smartApply.enable.desc": "Unlocks the command, ribbon icon, and panel: turns an unstructured note behind a diff gate into the structure of a template. Applies the next time the plugin reloads.",
@@ -961,12 +955,6 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.chat.contextBudget.name": "Kontext-Budget",
   "chat.systemPrompt.default": "Du beantwortest Fragen gegroundet in den bereitgestellten Notizen des Nutzers. Wenn die Antwort nicht aus ihnen hervorgeht, sag das offen. Antworte knapp und auf Deutsch.",
   "settings.chat.systemPrompt.desc": "Grundanweisung an das Modell. Der Notiz-Kontext wird angehängt, wenn Notizen mitgehen. Leer lassen für die eingebaute Vorgabe, die der Sprache der Oberfläche folgt.",
-  "settings.chat.inputPosition.name": "Eingabe-Position",
-  "settings.chat.inputPosition.desc": "Wo die Chat-Eingabe sitzt (greift beim nächsten Öffnen des Panels)",
-  "settings.chat.inputPosition.optionBottom": "Unten",
-  "settings.chat.inputPosition.optionTop": "Oben",
-  "settings.chat.enterSends.name": "Enter sendet",
-  "settings.chat.enterSends.desc": "An: Enter sendet, Shift+Enter macht eine neue Zeile. Aus: umgekehrt.",
   "settings.smartApply.group": "Smart Apply",
   "settings.smartApply.enable.name": "Smart Apply aktivieren",
   "settings.smartApply.enable.desc": "Schaltet Befehl, Ribbon-Icon und Panel frei: eine unstrukturierte Notiz hinter einem Diff-Gate in die Struktur einer Vorlage überführen. Greift beim nächsten Neuladen des Plugins.",

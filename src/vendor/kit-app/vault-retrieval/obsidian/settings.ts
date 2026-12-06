@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest } from "obsidian";
 import type { SettingDefinitionItem, SettingDefinitionGroup, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
@@ -28,6 +28,7 @@ import { getLang, t } from "../../../kit/i18n";
 import type { StampGapView } from "../core/stamp_gap";
 import { linkSettingDefinitions, resolveLinkSettingsStrings, type LinkSettingKey } from "../../../kit-obsidian/link-settings";
 import { chatArchiveSettingDefinitions } from "../../../kit-obsidian/chat-archive-settings";
+import { chatInputSettingDefinitions } from "../../../kit-obsidian/chat-input-settings";
 import { resolveChatArchiveStrings } from "../../../kit/chat-archive-strings";
 
 export { DEFAULT_SETTINGS };
@@ -341,10 +342,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
         control: { type: "slider", key: "chatK", min: 0, max: 20, step: 1, displayFormat: (v: number) => (v === 0 ? t("settings.chat.contextNotes.off") : String(v)) } },
       { name: t("settings.chat.contextBudget.name"), desc: "", render: this.renderBudget },
       this.systemPromptRow(),
-      { name: t("settings.chat.inputPosition.name"), desc: t("settings.chat.inputPosition.desc"),
-        control: { type: "dropdown", key: "chatInputPosition", options: { bottom: t("settings.chat.inputPosition.optionBottom"), top: t("settings.chat.inputPosition.optionTop") } } },
-      { name: t("settings.chat.enterSends.name"), desc: t("settings.chat.enterSends.desc"),
-        control: { type: "toggle", key: "enterSends" } },
+      // Position der Eingabe und „Enter sendet“: die Zeilen des Kits (Chat-Kanon, Welle 42); die Schlüssel bleiben die gespeicherten.
+      ...chatInputSettingDefinitions({ keys: { inputPosition: "chatInputPosition", enterSends: "enterSends" }, strings: { lang: getLang() } }),
     ] };
   }
 

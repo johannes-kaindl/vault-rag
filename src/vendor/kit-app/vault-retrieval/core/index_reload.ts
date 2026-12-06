@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/core/index_reload.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/index_reload.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Entscheidet, ob `maybeReload` den Index von der Platte neu lädt (obsidian-frei, in Node getestet).
  *

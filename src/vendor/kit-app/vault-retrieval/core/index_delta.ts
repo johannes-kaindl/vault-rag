@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/core/index_delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/index_delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Anzeige-Texte des Index-Füllstands und des Heal-Ergebnisses (mit t()). Die Rechnung dahinter (computeIndexDelta,
 // classifyChunkless, splitHealTargets) liegt seit Welle 17 in code-kit (`./vendor/kit/index-delta`).
 import { t } from "../../../kit/i18n";

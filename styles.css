@@ -1,4 +1,4 @@
-/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.127.1, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.131.0, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 .okit-hit { display: flex; justify-content: space-between; padding: 4px 8px; cursor: pointer; border-radius: 4px; }
 .okit-hit:hover { background: var(--background-modifier-hover); }
 .okit-hit-score { color: var(--text-muted); font-variant-numeric: tabular-nums; }

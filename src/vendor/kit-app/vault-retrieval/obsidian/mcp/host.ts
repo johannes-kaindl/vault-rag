@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/mcp/host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/mcp/host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der MCP-Server des Plugins: Sicherheit (Loopback, Bearer, Host-Prüfung, Größenlimit) und Lebenslauf trägt der Kit-Wirt `startMcpHost`; hier stehen nur das SDK und die Werkzeuge.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";

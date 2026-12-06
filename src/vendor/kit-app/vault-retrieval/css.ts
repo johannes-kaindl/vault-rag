@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Styles der App; `styles.css` des Plugins ist eine Kopie dieser Konstante (reines Literal). */
 export const VAULT_RETRIEVAL_CSS = `.okit-hit { display: flex; justify-content: space-between; padding: 4px 8px; cursor: pointer; border-radius: 4px; }
 .okit-hit:hover { background: var(--background-modifier-hover); }

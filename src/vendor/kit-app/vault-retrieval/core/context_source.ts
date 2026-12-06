@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/core/context_source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/context_source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 export interface ContextResult { text: string; sources: string[] }
 
 /** Baut den Kontext-Block aus einer fixen Pfadliste: liest jede Notiz, kürzt anteilig aufs

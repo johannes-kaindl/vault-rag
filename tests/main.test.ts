@@ -12,7 +12,7 @@ import { makeFakeApp } from "./__mocks__/obsidian";
 type Mock = { commands: { id: string }[]; views: Record<string, unknown>; settingTabs: unknown[]; cliHandlers: Record<string, unknown>; registered: Array<() => unknown> };
 
 const COMMANDS = [
-  "pause-embedding", "reindex-vault", "heal-index", "restore-index-backup", "open-related", "open-semantic-search", "open-vault-chat", "smart-apply-active-note", "reformat-selection",
+  "pause-embedding", "reindex-vault", "heal-index", "restore-index-backup", "open-related", "open-semantic-search", "open-vault-chat", "toggle-thinking", "smart-apply-active-note", "reformat-selection",
 ];
 const CLI = ["status", "related", "search", "pause", "resume", "reindex", "reindex-cancel"];
 
@@ -27,7 +27,7 @@ describe("Verdrahtung", () => {
     const plugin = new (VaultRagPlugin as unknown as new (a: App, m: PluginManifest) => VaultRagPlugin)(makeFakeApp() as App, manifest as PluginManifest);
     await plugin.onload();
     const mock = plugin as unknown as Mock;
-    expect(mock.commands).toHaveLength(15);
+    expect(mock.commands).toHaveLength(16);
     for (const id of COMMANDS) expect(mock.commands.map((c) => c.id), id).toContain(id);
     expect(Object.keys(mock.views)).toEqual(["vault-retrieval-hub"]);
     expect(mock.settingTabs).toHaveLength(1);

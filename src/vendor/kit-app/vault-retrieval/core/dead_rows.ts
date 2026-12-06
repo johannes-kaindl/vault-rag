@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/core/dead_rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/dead_rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Tote Zeilen im Index: Zeilen, deren Notiz nicht mehr im Vault liegt (verschoben, umbenannt oder gelöscht, während kein Ereignis ankam: Obsidian war zu, der Embedder
  * nicht erreichbar, ein Programm hat die Datei außerhalb von Obsidian bewegt). Gemessen 2026-11-12 im Pallas-Index (Kopie): 3.113 von 14.990 Zeilen (20,8 %).

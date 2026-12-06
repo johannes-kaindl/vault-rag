@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/reformat_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { HubPanel } from "../core/hub_panel";
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/reformat_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { ModelBarPanel } from "./hub_view";
 import { TransformDef, transformLabel } from "../core/reformat_transforms";
 import {
   ReformatReadiness, canRun, readinessMessage, selectionPreview, groupTransforms,
@@ -26,7 +26,7 @@ export interface ReformatPanelDeps {
 
 /** Sidebar-Tab: launcht die Transforms aus der Registry. Buttons sind deaktiviert,
  *  solange keine brauchbare Auswahl existiert — der Grund steht in der Kopfzeile. */
-export class ReformatPanel implements HubPanel {
+export class ReformatPanel implements ModelBarPanel {
   readonly id = "reformat" as const;
   get label(): string { return t("panel.reformat.label"); }
   readonly icon = "pilcrow";
@@ -142,6 +142,9 @@ export class ReformatPanel implements HubPanel {
     this.bar?.update();
     if (opts.models === true) void this.bar?.refresh();
   }
+
+  /** Die Modellzeile des Panels (Ziel von „Denken umschalten“). */
+  modelBar(): ModelBar | null { return this.bar; }
 
   destroy(): void {
     this.bar?.destroy();

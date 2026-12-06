@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Hit } from "../../../kit/vector-index";
 import { renderHitList } from "../../../kit-obsidian/hit-list";
 import { HubPanel, TabId } from "../core/hub_panel";

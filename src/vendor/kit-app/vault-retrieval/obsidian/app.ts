@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
 import type { Embedder } from "../../../kit/embeddings-client";
@@ -18,7 +18,7 @@ import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsi
 import { probeEndpoint } from "./http";
 import { describeModel, type EndpointSourceResult } from "../../../kit/endpoint-source";
 import { createLlmConnection, type LlmConnection } from "../../../kit-obsidian/llm-connection";
-import type { ModelBarConnection } from "../../../kit-obsidian/model-bar";
+import { registerThinkingCommand, type ModelBarConnection } from "../../../kit-obsidian/model-bar";
 import { createStatusBarItem, statusBarEnabled, type StatusBarItemHandle } from "../../../kit-obsidian/status-bar-item";
 import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
 import { applyLinkAtomic } from "../core/link_apply";
@@ -64,7 +64,7 @@ import { installFolderHide, type FolderHideHandle } from "../../../kit-obsidian/
 import { migrateIndex, onlyContainsIndexFiles, hasAllRequiredFiles, INDEX_REQUIRED_FILES, removeDirDeep } from "../core/index_migrate";
 import { timeFromStampedName } from "../../../kit/rotation";
 import { BACKUP_SUBDIR, backupDirName, selectBackupsToDelete, sortBackupsNewestFirst, BackupEntry } from "../core/index_backup";
-import { VaultRetrievalView, VIEW_TYPE_HUB } from "./hub_view";
+import { VaultRetrievalView, VIEW_TYPE_HUB, type PanelModelBar } from "./hub_view";
 import { openChatLeaf } from "../../../kit-obsidian/chat-leaf";
 import type { HubPanel, TabId } from "../core/hub_panel";
 import { isSuspiciousShrink, PersistBlockedError, diffIndexVsVault, findDeadVectorPaths, findStaleVectorPaths, canPersistHealedIndex, embeddingModelMatchesIndex, assertModelSafeToPersist, planAutoHeal, decideHealWrite, backupAgeMs } from "../../../kit/index-guard";
@@ -730,6 +730,8 @@ export class VaultRetrievalApp {
         return true;
       },
     });
+    // „Denken umschalten“ (Kit, Chat-Kanon): wirkt auf die Modellzeile des sichtbaren Tabs eines offenen Hubs, sonst nennt die Notice den fehlenden Schritt.
+    registerThinkingCommand(this, () => this.visibleModelBar(), { strings: { lang: getLang() } });
     this.addCommand({ id: "open-reformat", name: t("command.openReformat"), callback: () => void this.openHub("reformat") });
     if (this.settings.integratorEnabled) {
       this.addCommand({ id: "open-integrator", name: t("command.openIntegrator"), callback: () => void this.openHub("integrator") });
@@ -894,6 +896,15 @@ export class VaultRetrievalApp {
     this.reformatPanel = reformat;
     panels.push(reformat);
     return panels;
+  }
+
+  /** Die Modellzeile, die ein offener Hub gerade zeigt, sonst `null`. */
+  private visibleModelBar(): PanelModelBar | null {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HUB)) {
+      const bar = leaf.view instanceof VaultRetrievalView ? leaf.view.visibleModelBar() : null;
+      if (bar !== null) return bar;
+    }
+    return null;
   }
 
   /** Das Chat-Panel eines offenen Hubs, sonst `null`: die Befehle „Start new chat“ und „Open past chats…“ gibt es nur, solange die Ansicht offen ist. */

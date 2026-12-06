@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isTruncated } from "../../../kit/sampling-profiles";
 
 /** Ab wann der Kaltstart-Hinweis eingeblendet wird. Vorher wuerde er eine schnelle

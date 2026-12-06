@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, type App } from "obsidian";
 import { prepareChatAsk, sentFromMeta, type AskDeps } from "../core/chat_ask";
 import { chatSendFailure } from "../core/chat_error";
@@ -7,7 +7,8 @@ import { ContextPanel, ContextPanelDeps } from "../core/context_panel";
 import { debounced } from "../../../kit/debounce";
 import { newTurnId } from "./lab_client";
 import { MODE_CHAT } from "../core/request_profile";
-import { HubPanel, TabId } from "../core/hub_panel";
+import { TabId } from "../core/hub_panel";
+import type { ModelBarPanel } from "./hub_view";
 import { getLang, t } from "../../../kit/i18n";
 import { isTruncated } from "../../../kit/sampling-profiles";
 import { EMPTY_CHAT, type ChatHistory, type ChatModelMessage } from "../../../kit/chat-history";
@@ -45,7 +46,7 @@ export interface ChatViewDeps extends ContextPanelDeps, AskDeps {
 /** Der Chat im Hub: eine dünne Hülle um das Kit-Chat-Fenster (`buildChatWindow`, UI-STANDARD § 8 Baustein 12). Hier steht nur, was dieses Plugin selbst
  *  sagt: Kontext und Prompt (`prepareChatAsk`), der Auto-Kontext über dem Textfeld, die Quellen unter der Antwort und die Modellzeile im Kopf. Verlauf,
  *  Eingabe, Abbruch, Fehlerzeile, Kopieren und Markdown trägt das Kit. */
-export class ChatPanel implements HubPanel {
+export class ChatPanel implements ModelBarPanel {
   readonly id: TabId = "chat";
   get label(): string { return t("panel.chat.label"); }
   readonly icon = "message-square";
@@ -154,6 +155,9 @@ export class ChatPanel implements HubPanel {
     const btn = this.win?.rootEl.querySelector<HTMLButtonElement>(".okit-chat-new");
     if (btn && !btn.disabled) btn.click();
   }
+
+  /** Die Modellzeile im Einschub des Fensters (Ziel von „Denken umschalten“). */
+  modelBar(): ModelBar | null { return this.bar; }
 
   /** Befehl „Open past chats…“. Ohne Verlauf, im Lauf und ohne Fenster tut es nichts. */
   openArchive(): void { this.win?.openArchive(); }

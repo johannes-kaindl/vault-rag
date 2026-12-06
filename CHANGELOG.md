@@ -4,9 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- New command **Toggle thinking**: it switches the thinking level of the model bar in the visible tab of an open hub (chat, Smart Apply, reformat) and says the result in a notice, also with the sidebar collapsed.
+
 ### Changed
 
-- The plugin code now lives in the shared library obsidian-kit (app `vault-retrieval`, obsidian-kit 0.127.1, code-kit 0.106.1); the plugin ships the same features, commands, command line actions and plugin API. With the newer kit, blocks in the settings tab (endpoint lists, index status, MCP) sit inside their setting card with the same side spacing and divider as the other rows, error answers of the command line commands follow the command contract in every case, and the guard for remote content in answers is hardened.
+- The plugin code now lives in the shared library obsidian-kit (app `vault-retrieval`, obsidian-kit 0.131.0, code-kit 0.109.0); the plugin ships the same features, command line actions and plugin API.
+
+## [0.56.0] — 2026-12-06
 
 ### Fixed
 
@@ -22,6 +28,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - **After a rebuild that had to hold back, "Reindex vault" offers to write it anyway.** A dialog says how many notes would lose their index entry (up to five are named; where the index file cannot be read it says that instead) and the default is to keep the previous index. No dialog appears if not a single note could be embedded. "Write without them" replaces the index and queues the missing notes. Nothing is written if the index file changed in the meantime, and the offer lapses with a new run, a changed index folder or disabling the plugin. A reindex started from the command line never asks and writes nothing of this kind.
 - **Commands for the Obsidian CLI** (Obsidian 1.12.2 or newer): `vault-retrieval:status`, `vault-retrieval:related` (related notes from the local index), `vault-retrieval:search` (semantic search through your embedding endpoint), `vault-retrieval:pause`, `vault-retrieval:resume`, `vault-retrieval:reindex` (needs `overwrite`; starts a full reindex and answers at once, `status` shows its progress and, under `last_reindex`, how the last one ended: `ok`, `incomplete`, `failed`, `cancelled` or `never`; the command list names that key in `runs.last`) and `vault-retrieval:reindex-cancel`. Each takes `format=json`; the commands that change something take `dry-run`. No answer carries an endpoint address, a token or note text. The answers follow version 1 of the command contract (`contract: 1`); `resume` also names the index folder in `data.writes_to`, because the embeddings it releases write there (code-kit 0.103.0, obsidian-kit 0.121.0).
+
+### Changed
+
+- **The guard that cleans rendered chat answers is hardened.** An element with more than 1,000 attributes is removed with everything inside it, and a part of the answer that cannot be cleaned is discarded instead of being left in place.
+- Settings: the endpoint block has inner spacing and a separator inside Obsidian's setting cards.
+- Kit pins move to obsidian-kit 0.131.0 and code-kit 0.109.0.
 
 ## [0.55.0] — 2026-12-02
 

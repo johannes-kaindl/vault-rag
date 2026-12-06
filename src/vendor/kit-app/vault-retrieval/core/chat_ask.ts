@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/chat_ask.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/chat_ask.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ContextResult } from "./context_source";
 
 /** Was für eine Frage tatsächlich als Kontext mitging: die Notizen, die nach dem Kürzen aufs Budget in den Prompt kamen. Ein `type`-Alias, kein

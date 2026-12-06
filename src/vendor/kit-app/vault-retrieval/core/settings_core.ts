@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { RequestSettings } from "../../../kit/sampling-profiles";
 import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
@@ -7,6 +7,7 @@ import { t as uebersetze } from "../../../kit/i18n";
 import { VAULT_RETRIEVAL_STRINGS_EN as EN, VAULT_RETRIEVAL_STRINGS_DE as DE } from "../strings";
 import { effectivePrompt, isShippedPrompt } from "../../../kit/prompt-override";
 import type { EndpointChoice } from "../../../kit/endpoint-source";
+import { canonVaultDir } from "../../../kit/vault-path";
 
 /** Obsidian-freie Settings-Wahrheit: Interface, Defaults, Endpoint-Migration.
  *  Von settings.ts (Plugin-UI) re-exportiert und vom MCP-Server (src/mcp/) direkt
@@ -48,6 +49,7 @@ export interface VaultRagSettings {
   allowObsidianLinks: boolean;
   allowLocalImages: boolean;
   smartApplyEnabled: boolean;
+  /** Vorlagen-Ordner für Smart Apply. Leer = der Vorlagenordner von Obsidian (Regel „keine Doppelungen“, E10); ein gespeicherter Wert übersteuert ihn. */
   templateDir: string;
   smartApplyModel: string;
   /** Budget des PLUGINS fuer Smart Apply (`max_tokens`); das Kit kann es auf die Reserve der
@@ -207,7 +209,7 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   allowObsidianLinks: false,
   allowLocalImages: false,
   smartApplyEnabled: false,
-  templateDir: "Templates/",
+  templateDir: "",
   smartApplyModel: "",
   smartApplyMaxTokens: 4096,
   smartApplyDefaultMode: "deterministisch",
@@ -232,4 +234,29 @@ export function normalizeTemplateDir(input: string): string {
   const trimmed = input.trim();
   if (trimmed === "") return "";
   return trimmed.endsWith("/") ? trimmed : trimmed + "/";
+}
+
+/** Der Vorlagenordner, der für Smart Apply gilt: die Übersteuerung, sonst der Ordner von Obsidian (`readTemplatesFolder`), sonst der Ordner „Templates/“ (die frühere Vorgabe: wer in Obsidian
+ *  keinen Vorlagenordner eingestellt hat, behält, was bisher galt). Immer mit Schrägstrich am Ende. */
+export function effectiveTemplateDir(stored: string, obsidianFolder: string): string {
+  const own = normalizeTemplateDir(stored);
+  if (own !== "") return own;
+  return normalizeTemplateDir(obsidianFolder) || "Templates/";
+}
+
+/** Was in `data.json` stehen soll, wenn der Nutzer `typed` einträgt, und beim Laden für den gespeicherten Wert: ein Wert, der dem Ordner von Obsidian gleicht, wird geleert (das Plugin folgt Obsidian; beim Laden war es nur die frühere Vorgabe), alles andere bleibt als Übersteuerung. Ist Obsidians Ordner unbekannt, bleibt jeder Wert stehen. */
+export function templateDirToStore(typed: string, obsidianFolder: string): string {
+  const norm = normalizeTemplateDir(typed);
+  if (norm === "") return "";
+  return obsidianFolder !== "" && canonVaultDir(norm) === canonVaultDir(obsidianFolder) ? "" : norm;
+}
+
+/** Wie viele Pfade die Ausschlüsse treffen: dieselbe Regel wie beim Indexieren (`mayEmbed`: Präfix, Groß- und Kleinschreibung zählt; leere Einträge zählen nicht, ein leeres Präfix träfe sonst alles).
+ *  `paths` sind alle Markdown-Pfade des Tresors, nicht die schon gefilterten des Indexes. */
+export function countExcluded(paths: readonly string[], entries: readonly string[]): number {
+  const prefixes = entries.map((e) => e.trim()).filter((e) => e !== "");
+  if (prefixes.length === 0) return 0;
+  let n = 0;
+  for (const p of paths) if (prefixes.some((e) => p.startsWith(e))) n++;
+  return n;
 }

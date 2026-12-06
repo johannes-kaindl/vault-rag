@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, type App } from "obsidian";
 import { prepareChatAsk, sentFromMeta, type AskDeps } from "../core/chat_ask";
 import { chatSendFailure } from "../core/chat_error";

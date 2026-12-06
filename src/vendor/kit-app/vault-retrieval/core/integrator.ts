@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/integrator.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/integrator.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Vorschlagslogik des Integrators (Spec §3): Kandidaten aus dem Index, deterministisch
 // gefiltert, kein LLM, kein Netz. Obsidian-frei; die Ports kommen aus main.ts.
 import type { RelatedResult } from "./retrieval_facade";

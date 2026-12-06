@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -75,6 +75,7 @@ import { openChatArchive } from "./chat-archive-dialog";
 import { markChatHost } from "./chat-host";
 import { confirmAction } from "./confirm";
 import { isRecord } from "../kit/is-record";
+import { capText } from "../kit/text-clip";
 
 export type { ChatAnswerEntry, ChatExtEntry, ChatHistory, ChatModelMessage, JsonValue } from "../kit/chat-history";
 
@@ -242,8 +243,7 @@ interface RoundView {
 
 /** Eine Zeile, höchstens `MAX_SERVER_REASON` Zeichen plus „…“. */
 function oneLine(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > MAX_SERVER_REASON ? `${flat.slice(0, MAX_SERVER_REASON)}…` : flat;
+  return capText(text.replace(/\s+/g, " ").trim(), MAX_SERVER_REASON);
 }
 
 /** Die Begründung des Servers aus einem HTTP-Ergebnis: Feld-Kaskade über `body`, sonst `detail`; `""` ohne Verwertbares. */

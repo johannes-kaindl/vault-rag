@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/obsidian/chat-input-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/obsidian/chat-input-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionControl } from "obsidian";
 

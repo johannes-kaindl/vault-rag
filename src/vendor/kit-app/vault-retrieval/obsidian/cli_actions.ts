@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Aktionen des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, angemeldet über obsidian-kit `registerCliActions`).
  *
  *  Die Handler übersetzen nur: Parameter hinein, `CliOutcome` heraus. Gelesen wird über die Plugin-API v1 (`related`, `search`, `status`),

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/note_restructurer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/note_restructurer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmAssignedValue, Confidence } from "./frontmatter";
 import type { ChatMessage } from "../obsidian/chat_client";
 import type { TemplateSpec } from "./template_matcher";

@@ -1,4 +1,4 @@
-/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.131.0, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.136.0, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 .okit-hit { display: flex; justify-content: space-between; padding: 4px 8px; cursor: pointer; border-radius: 4px; }
 .okit-hit:hover { background: var(--background-modifier-hover); }
 .okit-hit-score { color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -728,3 +728,27 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child { padding-top: 0; }
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child::before { content: none; }
 .setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) > .setting-item:last-child { padding-bottom: 0; }
+
+/* Einstellungs-Angleichung Runde 2 (Welle 43): die Konstanten der Kit-Bausteine wortgleich als Literal (Übersicht, Listen-Editor, Zeilenliste, Zeilenstatus); der Test in einstellungen_runde2.test.ts hält sie gleich. */
+.okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
+
+.okit-named-list-row > .setting-item-info { cursor: pointer; }
+.okit-named-list-wide { flex-wrap: wrap; }
+.okit-named-list-wide > .setting-item-info { flex: 1 1 100%; margin-inline-end: 0; }
+.okit-named-list-wide > .setting-item-control { flex: 1 1 100%; }
+.okit-named-list-wide > .setting-item-control > input[type="text"], .okit-named-list-wide > .setting-item-control > textarea { width: 100%; box-sizing: border-box; }
+.okit-named-list-wide > .setting-item-control > textarea { resize: vertical; }
+.okit-named-list-modal [aria-invalid="true"], .okit-named-list-modal [aria-invalid="true"]:focus { border-color: var(--text-error); }
+.okit-named-list-error { margin: var(--size-4-1) 0; color: var(--text-error); font-size: var(--font-ui-small); }
+.okit-named-list-error:empty { display: none; }
+
+.okit-line-list { flex-wrap: wrap; }
+.okit-line-list > .setting-item-info { flex: 1 1 100%; }
+.okit-line-list > .setting-item-control { flex: 1 1 100%; justify-content: flex-start; margin-top: var(--size-4-2); }
+.okit-line-list-textarea { width: 100%; min-height: 6em; resize: vertical; font-family: var(--font-monospace); }
+
+.okit-setting-status-host { flex-wrap: wrap; }
+.okit-setting-status-host > .setting-item-info { flex: 1 1 0; }
+.okit-setting-status { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
+.okit-setting-status:empty { display: none; }
+.okit-setting-status .okit-status-label { overflow-wrap: anywhere; }

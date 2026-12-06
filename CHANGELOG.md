@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- The plugin code now lives in the shared library obsidian-kit (app `vault-retrieval`, obsidian-kit 0.131.0, code-kit 0.109.0); the plugin ships the same features, command line actions and plugin API.
+- The settings page is now an overview with sections and a help line on top: lists (such as exclusions) are rows you can add to and remove from, the MCP service has a connection test, and saved entries are a list you can edit. An empty templates folder now means the folder set in Obsidian.
+- The plugin code now lives in the shared library obsidian-kit (app `vault-retrieval`, obsidian-kit 0.136.0, code-kit 0.115.0); the plugin ships the same features, command line actions and plugin API.
 
 ## [0.56.0] — 2026-12-06
 

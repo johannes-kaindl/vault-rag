@@ -1,6 +1,6 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest } from "obsidian";
-import type { SettingDefinitionItem, SettingDefinitionGroup, SettingDefinitionRender } from "obsidian";
+import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
 import { resolveCapabilities } from "./capabilities";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
@@ -9,11 +9,17 @@ import { normalizeFolder } from "../../../kit/folder-hide";
 import { confirmAction } from "../../../kit-obsidian/confirm";
 import { copyToClipboard } from "../../../kit-obsidian/clipboard";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
-import { githubHelpUrls, helpSettingDefinition } from "../../../kit-obsidian/help-setting";
-import { settingBodyHost } from "../../../kit-obsidian/settings_walker";
-import { DEFAULT_SETTINGS, type ReformatPreset, normalizeTemplateDir, type VaultRagSettings, SHIPPED_SYSTEM_PROMPT_VARIANTS, shippedSystemPrompt } from "../core/settings_core";
+import { settingBodyHost, refreshSettingsTab, installUpdateOnShow } from "../../../kit-obsidian/settings_walker";
+import { settingsOverviewDefinitions, installSettingsOverviewRefresh, type SettingsArea } from "../../../kit-obsidian/settings-overview";
+import { lineListSettingDefinition } from "../../../kit-obsidian/line-list-setting";
+import { namedListSettingDefinition } from "../../../kit-obsidian/named-list-settings";
+import { createConnectionTest, type ConnectionTest } from "../../../kit-obsidian/connection-test-setting";
+import { folderHideSettingDefinition } from "../../../kit-obsidian/folder-hide";
+import { statusBarSettingDefinition } from "../../../kit-obsidian/status-bar-item";
+import { readTemplatesFolder } from "../../../kit-obsidian/templates-folder";
+import { capText } from "../../../kit/text-clip";
+import { DEFAULT_SETTINGS, type ReformatPreset, countExcluded, templateDirToStore, type VaultRagSettings, SHIPPED_SYSTEM_PROMPT_VARIANTS, shippedSystemPrompt } from "../core/settings_core";
 import { systemPromptSettingDefinition } from "../../../kit-obsidian/system-prompt-setting";
-import { splitList } from "../../../kit/split-list";
 import type { EmbeddingConnection } from "../../../kit-obsidian/embedding-connection";
 import type { EndpointListStrings } from "../../../kit-obsidian/endpoint-list";
 import { resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
@@ -26,10 +32,9 @@ import { describeStartError, type SelfCheckResult, type StartErrorReason } from 
 import { tokenRotationNotice, type McpTokenRotation } from "../../../kit-obsidian/mcp-host";
 import { getLang, t } from "../../../kit/i18n";
 import type { StampGapView } from "../core/stamp_gap";
-import { linkSettingDefinitions, resolveLinkSettingsStrings, type LinkSettingKey } from "../../../kit-obsidian/link-settings";
+import { linkSettingDefinitions, type LinkSettingKey } from "../../../kit-obsidian/link-settings";
 import { chatArchiveSettingDefinitions } from "../../../kit-obsidian/chat-archive-settings";
 import { chatInputSettingDefinitions } from "../../../kit-obsidian/chat-input-settings";
-import { resolveChatArchiveStrings } from "../../../kit/chat-archive-strings";
 
 export { DEFAULT_SETTINGS };
 export type { VaultRagSettings };
@@ -46,6 +51,9 @@ export function applyDestructive(b: ButtonComponent): ButtonComponent {
   else b.buttonEl.addClass("mod-warning");
   return b;
 }
+
+/** Platzhalter des Vorlagen-Ordners, wenn Obsidian keinen kennt: der Ordner, der dann gilt (`effectiveTemplateDir`). */
+const DEFAULT_TEMPLATE_PLACEHOLDER = "Templates/";   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnername)
 
 type Caps = { vision: string; thinking: { support: string; confidence: string } };
 
@@ -92,6 +100,8 @@ export interface VaultRagPluginHost {
   listBackups(): Promise<{ name: string; count: number }[]>;
   restoreBackup(name: string): Promise<void>;
   indexHealthReadout(embedded: number, total: number, healthy: boolean, emptyCount?: number, stampGap?: StampGapView): string;
+  /** Alle Markdown-Pfade des Vaults (Zählung der Ausschlüsse in den Einstellungen). */
+  allMarkdownPaths(): string[];
   indexDelta(): { embedded: number; total: number; healthy: boolean; emptyCount: number; stampGap: StampGapView };
   mcpServerRunning(): boolean;
   mcpServerAddress(): string | null;
@@ -117,7 +127,7 @@ export class RestoreBackupModal extends Modal {
 }
 
 /**
- * Settings-Tab. `getSettingDefinitions()` liefert die deklarative Struktur (8 Gruppen); einfache
+ * Settings-Tab. `getSettingDefinitions()` liefert die deklarative Struktur (Bereiche der Kit-Übersicht); einfache
  * Zeilen sind reine `control`-Definitionen, dynamische Zeilen (Endpoint-Listen, Modell-Dropdowns,
  * Status-Polls, MCP-Sektion) sind `render`-Hatches. Querverweise zwischen Zeilen (Modelldetails↔
  * Budget-Slider, Suppress-Test↔Fähigkeiten) laufen über Render-State-Felder (`lastCaps`,
@@ -175,16 +185,47 @@ export class VaultRagSettingTab extends PluginSettingTab {
    *  „offline" von „gibt keine Liste heraus" zu trennen. */
   private modelCache: ModelListCache = createModelListCache();
 
-  constructor(app: App, private plugin: VaultRagPluginHost) { super(app, plugin.plugin); }
+  /** Der Vorlagenordner von Obsidian (Platzhalter des Felds „Vorlagen-Ordner“, E10): beim Anlegen und bei jedem `hide()` neu gelesen, damit eine Änderung in Obsidians eigenen Einstellungen beim nächsten Öffnen da ist. */
+  private obsidianTemplates = "";
+  /** Selbsttest des MCP-Servers (Kit `createConnectionTest`): einmal je Tab, damit Ergebnis und laufender Test ein `update()` überleben. Ändern sich Port, Schalter oder Token, wird er zurückgesetzt. */
+  private readonly mcpTest: ConnectionTest;
+  /** Sind Embedding- und Chat-Endpunkt nach dem Öffnen aufgelöst? Vorher zeigt „Verbindung“ keine Warnung (kein Aufleuchten beim Laden). */
+  private connectionResolved = false;
+
+  constructor(app: App, private plugin: VaultRagPluginHost) {
+    super(app, plugin.plugin);
+    // Beim erneuten Zeigen die Definitionen neu lesen (gemessen an 1.15.1: sonst bleibt die alte Liste stehen): der Platzhalter des Vorlagenordners folgt Obsidians Einstellung auch dann, wenn sie zwischen zwei Besuchen geändert wurde.
+    installUpdateOnShow(this);
+    installSettingsOverviewRefresh(this, () => this.areas());
+    this.mcpTest = createConnectionTest({
+      lang: getLang(),
+      name: t("settings.mcpTestConnection.name"),
+      desc: t("settings.mcpTestConnection.desc"),
+      test: async () => {
+        const res = await this.plugin.mcpSelfCheck();
+        return { ok: res === "ok", message: res === "ok" ? t("settings.mcp.selfTest.ok")
+          : res === "unauthorized" ? t("settings.mcp.selfTest.unauthorized")
+          : res === "unreachable" ? t("settings.mcp.selfTest.unreachable")
+          : t("settings.mcp.selfTest.badResponse") };
+      },
+      // Ein Ergebnis ändert nur die Zeile selbst; die Übersicht liest den Status des Bereichs nicht daraus.
+    });
+    this.loadObsidianTemplates();
+  }
+
+  private loadObsidianTemplates(): void {
+    void readTemplatesFolder(this.app).then((folder) => {
+      if (folder === this.obsidianTemplates) return;
+      this.obsidianTemplates = folder;
+      refreshSettingsTab(this);
+    });
+  }
 
   // ── Deklarative Settings-API (Obsidian 1.13) ────────────────────────────
-  // Lese-/Schreibschicht der Definitionen mit Coercion (exclude
-  // string↔string[], templateDir-Normalisierung) + Seiteneffekten (refresh,
-  // setStatusBarVisible, refreshIndexFolderHiding, refreshSmartApplyRanking).
+  // Lese-/Schreibschicht der Definitionen mit Coercion (templateDir-Normalisierung) + Seiteneffekten (refresh,
+  // refreshIndexFolderHiding, refreshSmartApplyRanking, MCP-Neustart). Zeilen mit Eingabefeld speichern und rufen kein `update()`.
   getControlValue(key: string): unknown {
     const s = this.plugin.settings as unknown as Record<string, unknown>;
-    if (key === "exclude") return (s.exclude as string[]).join(", ");
-    if (key === "integratorFolders") return (s.integratorFolders as string[]).join(", ");
     if (key === "embeddingPaused") return this.plugin.embeddingPaused();   // Zustand dieses Geräts, nicht data.json
     return s[key];
   }
@@ -192,9 +233,24 @@ export class VaultRagSettingTab extends PluginSettingTab {
   async setControlValue(key: string, value: unknown): Promise<void> {
     const s = this.plugin.settings as unknown as Record<string, unknown>;
     if (key === "embeddingPaused") { this.plugin.setEmbeddingPaused(value === true); return; }   // nicht in data.json
-    if (key === "exclude") s.exclude = splitList(value as string);
-    else if (key === "integratorFolders") s.integratorFolders = splitList(value as string);
-    else if (key === "templateDir") s.templateDir = normalizeTemplateDir(value as string);
+    if (key === "mcpEnabled") { await this.setMcpEnabled(value === true); return; }
+    if (key === "mcpPort") {
+      // Native Zahl: außerhalb 1 bis 65535 speichert Obsidian nichts; ein Rest wie 80.5 hier nicht.
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) return;
+      s.mcpPort = value;
+      await this.plugin.saveSettings();
+      this.mcpTest.reset();
+      // Sonst löste jeder Tastendruck einen eigenen Server-Neustart aus: Speichern bleibt sofort, nur der Neustart wartet.
+      this.mcpPortTabOpen = true;
+      this.mcpPortRestart.schedule();
+      return;
+    }
+    // Leer folgt Obsidian; ein Wert, der Obsidians Ordner gleicht, wird nicht gespeichert (Regel „keine Doppelungen“).
+    if (key === "templateDir") {
+      // Frisch lesen: Obsidians Ordner kann sich seit dem Öffnen geändert haben; ein veralteter Vergleichswert leerte sonst eine Eingabe, die gar nicht dem heutigen Ordner gleicht.
+      this.obsidianTemplates = await readTemplatesFolder(this.app);
+      s.templateDir = templateDirToStore(value as string, this.obsidianTemplates);
+    }
     else if (key === "linkField" || key === "linkHeading") {
       const trimmed = (value as string).trim();
       s[key] = trimmed === "" ? (DEFAULT_SETTINGS as unknown as Record<string, unknown>)[key] : trimmed;
@@ -203,24 +259,49 @@ export class VaultRagSettingTab extends PluginSettingTab {
     await this.plugin.saveSettings();
     switch (key) {
       case "k": case "minSim": this.plugin.refresh(); break;
-      case "showStatusBar": this.plugin.setStatusBarVisible(s.showStatusBar as boolean); break;
       case "hideIndexFolder": this.plugin.refreshIndexFolderHiding(); break;
       case "templateDir": this.plugin.refreshSmartApplyRanking(); break;
     }
   }
 
+  /** MCP ein- oder ausschalten: Token bei Bedarf anlegen, speichern, Server neu starten (beim Einschalten darf die Port-Suche den nächsten freien Port nehmen: ein zweiter Vault trägt sonst denselben
+   *  Standardport), danach die Seite neu zeichnen, damit die Zeilen des eingeschalteten Servers erscheinen. */
+  private async setMcpEnabled(on: boolean): Promise<void> {
+    this.plugin.settings.mcpEnabled = on;
+    if (on) this.plugin.ensureMcpToken();
+    await this.plugin.saveSettings();
+    this.mcpTest.reset();
+    await this.plugin.restartMcpServer({ searchPorts: on });
+    refreshSettingsTab(this);
+  }
+
   getSettingDefinitions(): SettingDefinitionItem[] {
-    // Hilfe-Zeile (UI-STANDARD §8): ERSTES Element, keine Gruppe.
-    const help = helpSettingDefinition({
-      ...githubHelpUrls("vault-rag"),
-      texts: {
-        name: t("settings.help.name"),
-        desc: t("settings.help.desc"),
-        openDocs: t("settings.help.openDocs"),
-        reportIssue: t("settings.help.reportIssue"),
-      },
-    });
-    return [help, this.searchGroup(), this.embeddingGroup(), this.indexGroup(), this.robustnessGroup(), this.mcpGroup(), this.chatGroup(), this.chatArchiveGroup(), this.linksGroup(), this.reformatGroup(), this.smartApplyGroup(), this.integratorGroup()];
+    return settingsOverviewDefinitions({ help: { repo: "vault-rag", lang: getLang() }, areas: this.areas(), lang: getLang() });
+  }
+
+  /** Die Bereiche der Einstellungsseite (UI-STANDARD § 8, Einstellungs-Übersicht): zuerst die Fachbereiche des Plugins, dann fest Ablage, Darstellung, Verbindung, Erweitert. Wird bei jedem Zeichnen
+   *  und von der Aktualisierung des Kurzwerts neu gebaut und liest nur. */
+  private areas(): SettingsArea[] {
+    const s = this.plugin.settings;
+    const running = (): boolean => this.plugin.mcpServerRunning();
+    return [
+      { kind: "fach", name: t("settings.search.group"), desc: t("settings.area.search.desc"), items: this.searchItems() },
+      { kind: "fach", name: t("settings.index.group"), desc: t("settings.area.index.desc"), items: this.indexItems(),
+        displayValue: () => (this.plugin.embeddingPaused() ? t("settings.area.index.paused") : "") },
+      { kind: "fach", name: t("settings.chat.group"), desc: t("settings.area.chat.desc"), items: this.chatItems() },
+      { kind: "fach", name: t("settings.reformat.group"), desc: t("settings.area.reformat.desc"), items: this.reformatItems() },
+      { kind: "fach", name: t("settings.smartApply.group"), desc: t("settings.area.smartApply.desc"), items: this.smartApplyItems() },
+      { kind: "fach", name: t("settings.integrator.group"), desc: t("settings.area.integrator.desc"), items: this.integratorItems() },
+      { kind: "fach", name: t("settings.mcp.group"), desc: t("settings.area.mcp.desc"), items: this.mcpItems(),
+        displayValue: () => (running() ? this.plugin.mcpServerAddress() ?? "" : s.mcpEnabled ? t("settings.mcp.startFailed") : t("settings.mcp.off")),
+        status: () => (s.mcpEnabled && !running() ? "warning" : null) },
+      { kind: "storage", items: this.storageItems() },
+      { kind: "appearance", items: this.appearanceItems() },
+      { kind: "connection", items: this.connectionItems(),
+        // Die Übersicht liest `status` beim Zeichnen: das ist das erste echte Signal, dass die Seite offen ist; die Auflösung der aktiven Endpunkte läuft hier an, nicht erst auf der Unterseite „Verbindung“.
+        status: () => { this.ensureResolvedOnOpen(); return this.connectionResolved && this.plugin.activeEmbeddingEndpoint === null ? "warning" : null; } },
+      { kind: "advanced", items: this.advancedItems() },
+    ];
   }
 
   /** Einmal-pro-Öffnen die aktiven Endpunkte auflösen. An ein echtes Render-Signal (erster
@@ -238,7 +319,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
     void Promise.all([
       this.plugin.resolveAndReconnectEmbedder(),
       this.plugin.resolveAndReconnectChat(),
-    ]).then(() => this.refreshUi());
+    ]).then(() => { this.connectionResolved = true; this.refreshUi(); });
   }
 
   /** Neuzeichnen des Tabs (Hatches laufen neu, ihr Cleanup vorher). */
@@ -254,8 +335,10 @@ export class VaultRagSettingTab extends PluginSettingTab {
          : "";
   }
 
-  private searchGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.search.group"), items: [
+  /** Suche: Trefferzahl, Mindest-Ähnlichkeit und die Ausschlüsse als Zeilenliste (Kit `line-list-setting`, K1): ein Pfad je Zeile, dazu „trifft derzeit N“ nach derselben Regel wie beim Indexieren. */
+  private searchItems(): SettingDefinitionItem[] {
+    const s = this.plugin.settings;
+    return [
       { name: t("settings.search.count.name"),
         desc: t("settings.search.count.desc"),
         control: { type: "slider", key: "k", min: 5, max: 50, step: 1,
@@ -264,43 +347,23 @@ export class VaultRagSettingTab extends PluginSettingTab {
         desc: t("settings.search.minSim.desc"),
         control: { type: "slider", key: "minSim", min: 0, max: 0.9, step: 0.05,
           displayFormat: (v: number) => `${Math.round(v * 100)}\u00a0%` } },
-      { name: t("settings.search.exclude.name"),
-        desc: t("settings.search.exclude.desc"),
-        control: { type: "text", key: "exclude", placeholder: "Templates/, Archive/" } },   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnernamen)
-    ] };
+      lineListSettingDefinition({
+        id: "exclude", name: t("settings.search.exclude.name"), desc: t("settings.search.exclude.desc"),
+        value: () => s.exclude.join("\n"),
+        onChange: async (_text, entries) => { s.exclude = entries; await this.plugin.saveSettings(); },
+        countMatches: (entries) => countExcluded(this.plugin.allMarkdownPaths(), entries),
+        placeholder: "Templates/\nArchive/",   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnernamen)
+        lang: getLang(),
+      }),
+    ];
   }
 
-  private embeddingGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.embedding.group"), items: [
-      { name: t("settings.embeddingEndpoints.label"), desc: "", render: this.renderEmbeddingEndpoints },
-      { name: t("settings.embeddingStatus.name"), desc: "", render: this.renderEmbeddingStatus },
+  /** Index: Pause, Zustand und die Wiederherstellungs-Aktionen an einer Stelle (Zustand, Delta-Heal, Backup, Voll-Reindex). „Vault neu indizieren“ lebt bewusst hier statt bei den Ordnern: Robustheit
+   *  bündelt alle Wiederherstellungs-Aktionen — kein zweiter Reindex-Knopf. */
+  private indexItems(): SettingDefinitionItem[] {
+    return [
       { name: t("settings.embedding.pause.name"), desc: t("settings.embedding.pause.desc"),
         control: { type: "toggle", key: "embeddingPaused" } },
-      { name: t("settings.embedding.debounce.name"), desc: t("settings.embedding.debounce.desc"),
-        control: { type: "slider", key: "debounceMs", min: 500, max: 10000, step: 500,
-          displayFormat: (v: number) => `${v / 1000} s` } },
-      { name: t("settings.embedding.throttle.name"), desc: t("settings.embedding.throttle.desc"),
-        control: { type: "dropdown", key: "embedThrottle",
-          options: { "0": t("settings.embedding.throttle.off"), "0.5": "0.5 ×", "1": "1 ×", "2": "2 ×" } } },   // i18n-exempt: Faktor-Zahlen, sprachneutral
-      { name: t("settings.embedding.statusBar.name"), desc: t("settings.embedding.statusBar.desc"),
-        control: { type: "toggle", key: "showStatusBar" } },
-    ] };
-  }
-
-  private indexGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.index.group"), items: [
-      { name: t("settings.indexFolder.name"), desc: "", render: this.renderIndexDir },
-      { name: t("settings.index.hideFolder.name"),
-        desc: t("settings.index.hideFolder.desc"),
-        control: { type: "toggle", key: "hideIndexFolder" } },
-    ] };
-  }
-
-  /** „Vault neu indizieren" lebt bewusst hier statt in der Index-Sektion (Config): Robustheit
-   *  bündelt alle Wiederherstellungs-Aktionen (Zustand, Delta-Heal, Backup, Voll-Reindex) an
-   *  einer Stelle — kein zweiter Reindex-Button mehr in „Index". */
-  private robustnessGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.robustness.group"), items: [
       { name: t("settings.indexHealth.name"), desc: "", render: this.renderIndexHealth },
       { name: t("settings.robustness.restoreBackup.name"),
         desc: t("settings.robustness.restoreBackup.desc"),
@@ -317,34 +380,82 @@ export class VaultRagSettingTab extends PluginSettingTab {
             cancelLabel: t("settings.robustness.reindexConfirm.cancelLabel"),
           }).then((ok) => { if (ok) void this.plugin.reindexVault(); });
         } },
-    ] };
+    ];
   }
 
-  /** Die MCP-Sektion ist zustandsreich (bedingte Zeilen bei mcpEnabled, Token-Toggle,
-   *  Port-Debounce-Restart, Client-Dropdown, Snippet-`<pre>`) — deshalb EIN render-Hatch statt
-   *  einzelner Controls, der den kompletten bisherigen buildMcpSection-Body zeichnet. */
-  private mcpGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.mcp.group"), items: [
-      { name: t("settings.mcp.row.name"), desc: "", render: this.renderMcpSection },
-    ] };
+  /** Ablage: der Index-Ordner mit „Übernehmen“ (er verschiebt den Index) und die Kit-Zeile „Ordner im Datei-Explorer ausblenden“ (D6; Schlüssel und Vorgabe an: den Index-Ordner verwaltet das Plugin). */
+  private storageItems(): SettingDefinitionItem[] {
+    const lang = getLang();
+    return [
+      { name: t("settings.indexFolder.name"), desc: "", render: this.renderIndexDir },
+      folderHideSettingDefinition({ key: "hideIndexFolder", defaultValue: DEFAULT_SETTINGS.hideIndexFolder, folder: lang === "de" ? "Index-Ordner" : "index folder", path: this.plugin.settings.indexDir, lang }),
+    ];
   }
 
-  /** Chat-Gruppe: Endpunkte/Modelldetails/Fähigkeiten/Budget bleiben render-Hatches
-   *  (Cross-Referenzen über lastCaps/infoValue/capSetting, Budget-Max ans Modell-Fenster
-   *  gekoppelt). „Thinking testen“ war ein Button IN der Toggle-Zeile — jetzt eigene
-   *  Action-Zeile, das Toggle selbst ist deklarativ. */
-  private chatGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.chat.group"), items: [
+  /** Darstellung: die Statusleiste über den Kit-Eintrag (D3), der Schalter ruft `setStatusBarVisible`. */
+  private appearanceItems(): SettingDefinitionItem[] {
+    return [
+      statusBarSettingDefinition({
+        value: this.plugin.settings.showStatusBar,
+        onChange: async (on) => { this.plugin.settings.showStatusBar = on; await this.plugin.saveSettings(); this.plugin.setStatusBarVisible(on); },
+        strings: { lang: getLang() },
+      }),
+    ];
+  }
+
+  /** Verbindung: Embedding- und Chat-Anbindung des Kits (Endpunkte, Anfrage), die Statuszeile und was der aufgelöste Chat-Endpunkt hergibt. Die Zeilen sind render-Hatches (Cross-Referenzen über
+   *  `lastCaps`, `infoValue`, `capSetting`, `updateBudgetMax`). */
+  private connectionItems(): SettingDefinitionItem[] {
+    return [
+      { name: t("settings.embeddingEndpoints.label"), desc: "", render: this.renderEmbeddingEndpoints },
+      { name: t("settings.embeddingStatus.name"), desc: "", render: this.renderEmbeddingStatus },
       { name: t("settings.chatEndpoints.label"), desc: "", render: this.renderChatConnection },
       { name: t("settings.modelDetails.name"), desc: "", render: this.renderModelDetails },
       { name: t("settings.capabilities.name"), desc: "", render: this.renderCapsRow },
+    ];
+  }
+
+  /** Erweitert: Takt des Embeddings (Tipp-Ruhe vor dem Einbetten, Pause zwischen den Anfragen), selten gebraucht. */
+  private advancedItems(): SettingDefinitionItem[] {
+    return [
+      { name: t("settings.embedding.debounce.name"), desc: t("settings.embedding.debounce.desc"),
+        control: { type: "slider", key: "debounceMs", min: 500, max: 10000, step: 500,
+          displayFormat: (v: number) => `${v / 1000} s` } },
+      { name: t("settings.embedding.throttle.name"), desc: t("settings.embedding.throttle.desc"),
+        control: { type: "dropdown", key: "embedThrottle",
+          options: { "0": t("settings.embedding.throttle.off"), "0.5": "0.5 ×", "1": "1 ×", "2": "2 ×" } } },   // i18n-exempt: Faktor-Zahlen, sprachneutral
+    ];
+  }
+
+  /** MCP-Server (Fachbereich): Schalter und Port sind native Zeilen, Status, Token, Client-Setup und Schnipsel Hatches. Die Zeilen des eingeschalteten Servers sind nur dann sichtbar; den Selbsttest trägt der
+   *  Kit-Baustein `createConnectionTest` (Ergebnis als Status-Indikator, K4). */
+  private mcpItems(): SettingDefinitionItem[] {
+    const on = (): boolean => this.plugin.settings.mcpEnabled;
+    return [
+      { name: t("settings.mcpEnable.name"), desc: t("settings.mcpEnable.desc"), control: { type: "toggle", key: "mcpEnabled" } },
+      { name: t("settings.mcpPort.name"), desc: t("settings.mcpPort.desc"),
+        control: { type: "number", key: "mcpPort", min: 1, max: 65535, step: 1, defaultValue: DEFAULT_SETTINGS.mcpPort, placeholder: String(DEFAULT_SETTINGS.mcpPort) } },
+      { name: t("settings.mcpStatus.name"), desc: "", render: this.renderMcpStatus },
+      { name: t("settings.mcpToken.name"), desc: "", visible: on, render: this.renderMcpToken },
+      { ...this.mcpTest.definition(), visible: on },
+      { name: t("settings.mcpTools.name"), desc: t("settings.mcpTools.desc"), visible: on },
+      { name: t("settings.mcpClientSetup.name"), desc: t("settings.mcpClientSetup.desc"), visible: on, render: this.renderMcpClient },
+      { name: "", searchable: false, visible: on, render: this.renderMcpSnippet },
+    ];
+  }
+
+  /** Chat: Kontext (Notizen, Budget), Systemprompt, Eingabe, vergangene Chats und Links. Endpunkt, Modelldetails und Fähigkeiten stehen unter Verbindung; das Budget koppelt sich selbst ans Modell-Fenster. */
+  private chatItems(): SettingDefinitionItem[] {
+    return [
       { name: t("settings.chat.contextNotes.name"), desc: t("settings.chat.contextNotes.desc"),
         control: { type: "slider", key: "chatK", min: 0, max: 20, step: 1, displayFormat: (v: number) => (v === 0 ? t("settings.chat.contextNotes.off") : String(v)) } },
       { name: t("settings.chat.contextBudget.name"), desc: "", render: this.renderBudget },
       this.systemPromptRow(),
       // Position der Eingabe und „Enter sendet“: die Zeilen des Kits (Chat-Kanon, Welle 42); die Schlüssel bleiben die gespeicherten.
       ...chatInputSettingDefinitions({ keys: { inputPosition: "chatInputPosition", enterSends: "enterSends" }, strings: { lang: getLang() } }),
-    ] };
+      ...this.chatArchiveItems(),
+      ...this.linksItems(),
+    ];
   }
 
   /** Systemprompt-Zeile aus dem Kit (`system-prompt-setting`, UI-STANDARD §8): leer heißt ausgeliefert, Laden, Kopieren, Zurücksetzen über die Zwischenablage.
@@ -363,8 +474,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
 
   /** „Vergangene Chats“ (Kit `chat-archive-settings`): Ordner im Vault und Aufbewahrung. Texte und die Prüfung des Ordners kommen aus dem Kit; ein ungültiger Ordner wird nicht
    *  gespeichert. Die Aufbewahrung bestimmt, ob der Verlauf-Knopf des Chat-Fensters da ist (0 = aus, die Vorgabe): die offenen Fenster zeichnen nach. */
-  private chatArchiveGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: resolveChatArchiveStrings({ lang: getLang() }).settingsHeading, items: chatArchiveSettingDefinitions({
+  private chatArchiveItems(): SettingDefinitionItem[] {
+    return chatArchiveSettingDefinitions({
       app: this.app,
       folder: this.plugin.settings.chatFolder,
       keep: this.plugin.settings.chatKeep,
@@ -377,69 +488,51 @@ export class VaultRagSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
         if (key === "keep") this.plugin.refreshChatArchive();
       },
-    }) };
+    });
   }
 
   /** „Links und Bilder in Antworten“ (Kit `link-settings`, UI-STANDARD §8): zwei Schalter, beide aus. Das Chat-Fenster liest sie je Antwort über einen Getter
    *  (`main.ts`, `domGuard`), ein Umlegen wirkt also auf die nächste Antwort ohne Neuaufbau. */
-  private linksGroup(): SettingDefinitionGroup {
-    const strings = { lang: getLang() };
-    return { type: "group", heading: resolveLinkSettingsStrings(strings).heading, items: linkSettingDefinitions({
+  private linksItems(): SettingDefinitionItem[] {
+    return linkSettingDefinitions({
       allowObsidianLinks: this.plugin.settings.allowObsidianLinks,
       allowLocalImages: this.plugin.settings.allowLocalImages,
-      strings,
+      strings: { lang: getLang() },
       onChange: async (key: LinkSettingKey, value: boolean) => { this.plugin.settings[key] = value; await this.plugin.saveSettings(); },
-    }) };
+    });
   }
 
-  /** Smart-Apply-Gruppe: fast vollständig deklarativ. „Verbindung" ist eine reine Info-Zeile
-   *  (kein control/render/action — Smart Apply teilt sich den Chat-Endpoint, kein eigener nötig).
-   *  templateDir ist ein natives folder-Control (Vault-Ordner-Suggester); die Trailing-Slash-
-   *  Normalisierung passiert bereits in setControlValue (Task 2). Nur das Modell-Dropdown bleibt
-   *  ein render-Hatch (Cross-Referenz auf plugin.chatClient, Online/Offline-Fallback). */
-  /** Umformatieren: eigene LLM-Funktionen (Titel + Anweisung) neben den eingebauten. */
-  private reformatGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.reformat.group"), items: [
+  /** Umformatieren: die Vorschau und die eigenen LLM-Funktionen (Titel + Anweisung) als Listen-Editor des Kits (K6): eine Zeile je Funktion, Bearbeiten im Fenster; beide Felder sind Pflicht (eine halb
+   *  ausgefüllte Funktion wird nie angeboten, `buildTransforms`). Jede Änderung baut die Leiste im offenen Hub neu auf. */
+  private reformatItems(): SettingDefinitionItem[] {
+    const s = this.plugin.settings;
+    return [
       { name: t("settings.reformat.preview.name"), desc: t("settings.reformat.preview.desc"),
         control: { type: "toggle", key: "reformatPreview" } },
-      { name: t("settings.reformat.presets.name"), desc: t("settings.reformat.presets.desc"), render: this.renderReformatPresets },
-    ] };
+      { name: t("settings.reformat.presets.name"), desc: t("settings.reformat.presets.desc") },
+      namedListSettingDefinition<ReformatPreset>({
+        app: this.app,
+        items: () => s.reformatPresets,
+        onChange: async (list) => { s.reformatPresets = list; await this.plugin.saveSettings(); this.plugin.refreshReformatTransforms(); },
+        update: () => refreshSettingsTab(this),
+        name: (p) => p.title.trim(),
+        summary: (p) => capText(p.prompt.replace(/\s+/g, " ").trim(), 90),
+        fields: [
+          { type: "text", key: "title", label: t("settings.reformat.presetTitle"), required: true },
+          { type: "textarea", key: "prompt", label: t("settings.reformat.presetPrompt"), required: true, rows: 6 },
+        ],
+        createItem: () => ({ id: crypto.randomUUID(), title: "", prompt: "" }),
+        idOf: (p) => p.id,
+        lang: getLang(),
+      }),
+    ];
   }
 
-  /** render-Hatch: Liste der eigenen Umformatier-Funktionen. Eine Zeile: Titel, Anweisung, Löschen. Jede Eingabe speichert und
-   *  baut die Leiste im offenen Hub neu auf; halb ausgefüllte Zeilen werden dort nicht angeboten (`buildTransforms`).
-   *  Vorbild: die Preset-Liste in obsidian-transmute (`settings-tab.ts`, Name/Muster/…, eine Zeile je Preset). */
-  private renderReformatPresets = (setting: Setting): void => {
-    const host = settingBodyHost(setting).createDiv({ cls: "vault-rag-reformat-presets" });
-    host.createDiv({ cls: "setting-item-name", text: t("settings.reformat.presets.name") });
-    host.createDiv({ cls: "setting-item-description", text: t("settings.reformat.presets.desc") });
-    const list = host.createDiv();
-    const changed = async (): Promise<void> => { await this.plugin.saveSettings(); this.plugin.refreshReformatTransforms(); };
-    const renderRow = (preset: ReformatPreset): void => {
-      const row = new Setting(list);
-      row.addText(txt => txt.setPlaceholder(t("settings.reformat.presetTitle")).setValue(preset.title)
-        .onChange(async (v: string) => { preset.title = v; await changed(); }));
-      row.addTextArea(ta => {
-        ta.setPlaceholder(t("settings.reformat.presetPrompt")).setValue(preset.prompt)
-          .onChange(async (v: string) => { preset.prompt = v; await changed(); });
-        ta.inputEl.rows = 3;
-      });
-      row.addExtraButton(b => b.setIcon("trash").setTooltip(t("settings.reformat.presetDelete")).onClick(async () => {
-        this.plugin.settings.reformatPresets = this.plugin.settings.reformatPresets.filter(p => p.id !== preset.id);
-        await changed();
-        this.refreshUi();
-      }));
-    };
-    for (const p of this.plugin.settings.reformatPresets) renderRow(p);
-    new Setting(host).addButton(b => b.setButtonText(t("settings.reformat.presetAdd")).onClick(async () => {
-      this.plugin.settings.reformatPresets = [...this.plugin.settings.reformatPresets, { id: `p${Date.now()}-${this.plugin.settings.reformatPresets.length}`, title: "", prompt: "" }];
-      await changed();
-      this.refreshUi();
-    }));
-  };
-
-  private smartApplyGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.smartApply.group"), items: [
+  /** Smart Apply: der Vorlagen-Ordner ist ein natives folder-Control (Vault-Ordner-Suggester); leer folgt Obsidians Vorlagenordner, der als Platzhalter steht (E10). Nur das Modell-Dropdown bleibt ein
+   *  render-Hatch (Cross-Referenz auf plugin.chatClient, Online/Offline-Fallback). „Verbindung“ ist eine reine Info-Zeile (Smart Apply teilt sich den Chat-Endpunkt, kein eigener nötig). */
+  private smartApplyItems(): SettingDefinitionItem[] {
+    this.loadObsidianTemplates();   // bei jedem Neuaufbau nachlesen; ein weiterer folgt nur, wenn sich Obsidians Ordner geändert hat
+    return [
       { name: t("settings.smartApply.enable.name"),
         desc: t("settings.smartApply.enable.desc"),
         control: { type: "toggle", key: "smartApplyEnabled" } },
@@ -447,7 +540,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
         desc: t("settings.smartApply.connection.desc") },
       { name: t("settings.smartApply.templateDir.name"),
         desc: t("settings.smartApply.templateDir.desc"),
-        control: { type: "folder", key: "templateDir", placeholder: "Templates/" } },   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnername)
+        control: { type: "folder", key: "templateDir", placeholder: this.obsidianTemplates || DEFAULT_TEMPLATE_PLACEHOLDER } },
       { name: t("settings.smartApplyModel.name"), desc: t("settings.smartApply.modelRow.desc"),
         render: this.renderSmartApplyModel },
       { name: t("settings.smartApply.maxTokens.name"),
@@ -457,17 +550,22 @@ export class VaultRagSettingTab extends PluginSettingTab {
         desc: t("settings.smartApply.defaultMode.desc"),
         control: { type: "dropdown", key: "smartApplyDefaultMode",
           options: { deterministisch: t("settings.smartApply.defaultMode.optionDeterministic"), additiv: t("settings.smartApply.defaultMode.optionAdditive") } } },
-    ] };
+    ];
   }
 
-  /** Integrator-Gruppe: vollstaendig deklarativ. Die beiden Textfelder tragen Werte, die in den
-   *  VAULT geschrieben werden — bewusst kein t() auf ihrem Default (Spec §5). */
-  private integratorGroup(): SettingDefinitionGroup {
-    return { type: "group", heading: t("settings.integrator.group"), items: [
+  /** Integrator: vollständig deklarativ. Die Ordner sind eine Zeilenliste (K1). Die Textfelder tragen Werte, die in den VAULT geschrieben werden — bewusst kein t() auf ihrem Default (Spec §5). */
+  private integratorItems(): SettingDefinitionItem[] {
+    const s = this.plugin.settings;
+    return [
       { name: t("settings.integrator.enable.name"), desc: t("settings.integrator.enable.desc"),
         control: { type: "toggle", key: "integratorEnabled" } },
-      { name: t("settings.integrator.folders.name"), desc: t("settings.integrator.folders.desc"),
-        control: { type: "text", key: "integratorFolders", placeholder: "Inbox/, Daily/" } },   // i18n-exempt: Pfad-Beispiel
+      lineListSettingDefinition({
+        id: "integratorFolders", name: t("settings.integrator.folders.name"), desc: t("settings.integrator.folders.desc"),
+        value: () => s.integratorFolders.join("\n"),
+        onChange: async (_text, entries) => { s.integratorFolders = entries; await this.plugin.saveSettings(); },
+        placeholder: "Inbox/\nDaily/",   // i18n-exempt: Pfad-Beispiel
+        lang: getLang(),
+      }),
       { name: t("settings.integrator.target.name"), desc: t("settings.integrator.target.desc"),
         control: { type: "dropdown", key: "linkTarget",
           options: { section: t("settings.integrator.target.optionSection"), frontmatter: t("settings.integrator.target.optionFrontmatter") } } },
@@ -479,7 +577,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
         control: { type: "slider", key: "linkK", min: 1, max: 20, step: 1, displayFormat: (v: number) => String(v) } },
       { name: t("settings.integrator.minSim.name"), desc: t("settings.integrator.minSim.desc"),
         control: { type: "slider", key: "linkMinSim", min: 0, max: 1, step: 0.05, displayFormat: (v: number) => v.toFixed(2) } },
-    ] };
+    ];
   }
 
   /** render-Hatch: Embedding-Endpunkte. Das Kit zeichnet Quelle (Manager oder lokale Liste mit Schlüsselbund) und Liste in
@@ -571,57 +669,29 @@ export class VaultRagSettingTab extends PluginSettingTab {
         .onClick(() => { void this.plugin.healVault(); }));
   };
 
-  /** render-Hatch: komplette MCP-Sektion. Bedingte Zeilen (nur bei mcpEnabled) und der
-   *  Client-Snippet-`<pre>`-Block sitzen alle in diesem einen Hatch. */
-  private renderMcpSection = (setting: Setting): void => {
-    const containerEl = settingBodyHost(setting);
-    new Setting(containerEl)
-      .setName(t("settings.mcpEnable.name"))
-      .setDesc(t("settings.mcpEnable.desc"))
-      .addToggle(t => t.setValue(this.plugin.settings.mcpEnabled).onChange(async (v: boolean) => {
-        this.plugin.settings.mcpEnabled = v;
-        if (v) this.plugin.ensureMcpToken();
-        await this.plugin.saveSettings();
-        // Beim Einschalten darf die Port-Suche den nächsten freien Port nehmen: ein zweiter Vault trägt sonst denselben Standardport.
-        await this.plugin.restartMcpServer({ searchPorts: v });
-        this.refreshUi();
-      }));
-
-    new Setting(containerEl)
-      .setName(t("settings.mcpPort.name"))
-      .setDesc(t("settings.mcpPort.desc"))
-      .addText(t => t.setPlaceholder("8123").setValue(String(this.plugin.settings.mcpPort))
-        .onChange(async (v: string) => {
-          const n = parseInt(v, 10);
-          if (!Number.isFinite(n) || n < 1 || n > 65535) return;
-          this.plugin.settings.mcpPort = n;
-          await this.plugin.saveSettings();
-          // Sonst löste jeder Tastendruck einen eigenen Server-Neustart aus: Speichern bleibt sofort, nur der Neustart wartet.
-          this.mcpPortTabOpen = true;
-          this.mcpPortRestart.schedule();
-        }));
-
+  /** render-Hatch: Zustand des MCP-Servers (läuft, aus, Startfehler mit Grund) und bei belegtem Port „Nächsten freien Port nehmen“. */
+  private renderMcpStatus = (setting: Setting): void => {
     const startError = this.plugin.mcpStartError();
     const detail = startError ? describeStartError(startError) : null;
     const status = this.plugin.mcpServerRunning()
       ? t("settings.mcp.running", this.plugin.mcpServerAddress() ?? "")
       : (this.plugin.settings.mcpEnabled ? t("settings.mcp.offWithDetail", detail ?? t("settings.mcp.startFailed")) : t("settings.mcp.off"));
-    const statusRow = new Setting(containerEl).setName(t("settings.mcpStatus.name")).setDesc(status);
+    setting.setName(t("settings.mcpStatus.name")).setDesc(status);
     if (!this.plugin.mcpServerRunning() && startError?.kind === "port-in-use") {
-      statusRow.addButton(b => b.setButtonText(t("settings.button.nextFreePort"))
+      setting.addButton(b => b.setButtonText(t("settings.button.nextFreePort"))
         .onClick(async () => {
           b.setDisabled(true);
           await this.plugin.restartMcpServer({ searchPorts: true });
-          this.refreshUi();
+          this.mcpTest.reset();
+          refreshSettingsTab(this);
         }));
     }
+  };
 
-    if (!this.plugin.settings.mcpEnabled) return;
-
+  /** render-Hatch: Token (maskiert, Zeigen/Verbergen, Neu erzeugen). Ein neuer Token macht das Ergebnis des Selbsttests ungültig. */
+  private renderMcpToken = (setting: Setting): void => {
     const token = this.plugin.settings.mcpToken;
-
-    new Setting(containerEl)
-      .setName(t("settings.mcpToken.name"))
+    setting.setName(t("settings.mcpToken.name"))
       .setDesc(this.showMcpToken ? token : maskToken(token))
       .addButton(b => b.setButtonText(this.showMcpToken ? t("settings.button.hide") : t("settings.button.show"))
         .onClick(() => { this.showMcpToken = !this.showMcpToken; this.refreshUi(); }))
@@ -629,32 +699,18 @@ export class VaultRagSettingTab extends PluginSettingTab {
         .onClick(async () => {
           const rotation = await this.plugin.rotateMcpToken();
           new Notice(tokenRotationNotice(rotation, { lang: getLang() }), 10000);
+          this.mcpTest.reset();
           this.refreshUi();
         }));
+  };
 
-    new Setting(containerEl)
-      .setName(t("settings.mcpTestConnection.name"))
-      .setDesc(t("settings.mcpTestConnection.desc"))
-      .addButton(b => b.setButtonText(t("settings.button.testConnection"))
-        .onClick(async () => {
-          b.setDisabled(true);
-          const res = await this.plugin.mcpSelfCheck();
-          b.setDisabled(false);
-          const msg = res === "ok" ? t("settings.mcp.selfTest.ok")
-            : res === "unauthorized" ? t("settings.mcp.selfTest.unauthorized")
-            : res === "unreachable" ? t("settings.mcp.selfTest.unreachable")
-            : t("settings.mcp.selfTest.badResponse");
-          new Notice(t("settings.mcpSelfTest", msg));
-        }));
+  private mcpUrl(): string {
+    return this.plugin.mcpServerAddress() ?? `http://127.0.0.1:${this.plugin.settings.mcpPort}/mcp`;
+  }
 
-    new Setting(containerEl)
-      .setName(t("settings.mcpTools.name"))
-      .setDesc(t("settings.mcpTools.desc"));
-
-    const url = this.plugin.mcpServerAddress() ?? `http://127.0.0.1:${this.plugin.settings.mcpPort}/mcp`;
-
-    new Setting(containerEl)
-      .setName(t("settings.mcpClientSetup.name"))
+  /** render-Hatch: Client-Setup (Auswahl des Clients, Konfiguration kopieren). */
+  private renderMcpClient = (setting: Setting): void => {
+    setting.setName(t("settings.mcpClientSetup.name"))
       .setDesc(t("settings.mcpClientSetup.desc"))
       .addDropdown(d => {
         for (const c of MCP_CLIENTS) d.addOption(c.id, t(c.labelKey));
@@ -663,14 +719,17 @@ export class VaultRagSettingTab extends PluginSettingTab {
       })
       .addButton(b => b.setButtonText(t("settings.button.copy"))
         .onClick(() => {
-          void copyToClipboard(buildClientSnippet(this.mcpClient, { url, token }), {
+          void copyToClipboard(buildClientSnippet(this.mcpClient, { url: this.mcpUrl(), token: this.plugin.settings.mcpToken }), {
             copiedMessage: t("settings.mcpConfigCopied"),
             failedMessage: t("settings.mcpConfigCopyFailed"),
           });
         }));
+  };
 
-    const pre = containerEl.createEl("pre", { cls: "vault-rag-mcp-snippet" });
-    pre.setText(buildClientSnippet(this.mcpClient, { url, token: maskToken(token) }));
+  /** render-Hatch: der Konfigurations-Schnipsel des gewählten Clients mit maskiertem Token. */
+  private renderMcpSnippet = (setting: Setting): void => {
+    const pre = settingBodyHost(setting).createEl("pre", { cls: "vault-rag-mcp-snippet" });
+    pre.setText(buildClientSnippet(this.mcpClient, { url: this.mcpUrl(), token: maskToken(this.plugin.settings.mcpToken) }));
   };
 
   /** render-Hatch: die Chat-Anbindung. Das Kit zeichnet Quelle (Manager oder lokale Liste mit
@@ -756,6 +815,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
           }
         };
       });
+    // Der Bereich Chat zeigt die Modelldetails nicht: das Fenster des Modells holt das Budget selbst.
+    this.showInfo(this.plugin.chatModelInUse);
   };
 
   /** render-Hatch: Smart-Apply-Modell. Der leere Wert ist bedeutungstragend (= Modell des
@@ -796,6 +857,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
     this.mcpPortTabOpen = false;
     this.mcpPortRestart.flush();
     this.resolvedOnOpen = false;
+    this.connectionResolved = false;
+    this.updateBudgetMax = () => {};
     this.modelCache.clear();
     this.plugin.llm.hideSettings();
     this.plugin.emb.hideSettings();
@@ -875,12 +938,12 @@ export class VaultRagSettingTab extends PluginSettingTab {
     // Tolerant gegenüber stale .then nach einem Re-Render (this.infoValue wird pro render-Hatch
     // neu gesetzt): der Null-Guard no-oppt dann; bei gleichem Modell ist der Inhalt idempotent.
     void this.plugin.chatClient?.modelInfo(model).then((info: { contextLength?: number; quantization?: string; state?: string } | null) => {
+      // Budget-Obergrenze ans Modell-Fenster koppeln (~4 Zeichen/Token) — auch wenn die Zeile „Modelldetails“ auf einer anderen Seite steht (Bereich Chat vs. Verbindung).
+      if (info?.contextLength) this.updateBudgetMax(info.contextLength * 4);
       if (!this.infoValue) return;
       if (info) {
         const ctx = info.contextLength ? t("settings.modelDetails.maxContext", info.contextLength.toLocaleString()) : "";
         this.infoValue.setText([ctx, info.quantization, info.state].filter(Boolean).join(" · ") || t("settings.caps.loaded"));
-        // Budget-Obergrenze ans Modell-Fenster koppeln (~4 Zeichen/Token).
-        if (info.contextLength) this.updateBudgetMax(info.contextLength * 4);
       } else {
         this.infoValue.setText(t("settings.caps.noDetails"));
       }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/integrator_store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/integrator_store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Inbox des Integrators: Vorschlaege je Notiz + Ablehnungs-Gedaechtnis. Reines Zustandsobjekt,
 // obsidian-frei; Datei-I/O in main.ts (Plugin-Ordner, geraete-lokal — Spec E5).
 

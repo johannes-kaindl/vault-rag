@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/hub_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/hub_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 export type TabId = "related" | "search" | "chat" | "smart-apply" | "reformat" | "integrator";
 
 /** Ein Panel im Vault-Retrieval-Hub. Kein ItemView — bekommt seinen Container injiziert,

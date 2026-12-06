@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/retrieval_facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/retrieval_facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import {
   RetrievalFacade as KitRetrievalFacade, type RetrievalDeps as KitRetrievalDeps,
   type EmbedResult, type EmptyResult, type SearchResult, type VecSearchResult, type RelatedResult, type RetrieveOverrides,

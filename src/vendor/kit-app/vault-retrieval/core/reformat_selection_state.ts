@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/reformat_selection_state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/reformat_selection_state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { TransformDef, MechanicalTransform, LlmTransform } from "./reformat_transforms";
 import { t } from "../../../kit/i18n";
+import { capText } from "../../../kit/text-clip";
 
 /** Ob ein Transform gerade laufen kann — und wenn nein, warum nicht. */
 export type ReformatReadiness =
@@ -32,7 +33,7 @@ export function selectionPreview(text: string, maxLen = 60): SelectionPreview {
   if (t === "") return { snippet: "", lines: 0 };
   const lines = t.split("\n");
   const first = lines[0]!;
-  const snippet = first.length > maxLen ? `${first.slice(0, maxLen)}…` : first;
+  const snippet = capText(first, maxLen);
   return { snippet, lines: lines.length };
 }
 

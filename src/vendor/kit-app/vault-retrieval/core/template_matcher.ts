@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isFolderNote } from "../../../kit/vault-path";
 import { parseFrontmatter } from "./frontmatter";
 import { locateFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";

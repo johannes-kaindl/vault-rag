@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
 import type { Embedder } from "../../../kit/embeddings-client";
@@ -36,7 +36,7 @@ import { fillMissingRowModels } from "../../../kit/endpoint_config";
 import { confirmAction } from "../../../kit-obsidian/confirm";
 import { hydrateLocalEndpoints, migrateLocalEndpoints } from "../../../kit-obsidian/endpoint-secrets";
 import { normalizeEndpoint } from "../../../kit/endpoint";
-import { embedThrottleFactor, normalizeEmbedThrottle, effectiveSystemPrompt, migrateSystemPrompt, normalizeChatArchiveSettings, stripLegacyGlobalModels, stripLegacySampling, LEGACY_GLOBAL_MODEL_KEYS } from "../core/settings_core";
+import { embedThrottleFactor, normalizeEmbedThrottle, effectiveSystemPrompt, migrateSystemPrompt, normalizeChatArchiveSettings, effectiveTemplateDir, templateDirToStore, stripLegacyGlobalModels, stripLegacySampling, LEGACY_GLOBAL_MODEL_KEYS } from "../core/settings_core";
 import { mergeSettings } from "../../../kit/settings";
 import { loadSecretValue, persistSecretValue } from "../../../kit/secret-value";
 import { secretIdFor } from "../../../kit/secrets";
@@ -61,6 +61,7 @@ import { TemplateRanker } from "../core/template_ranker";
 import type { TemplateRank } from "../core/template_ranker";
 import { normalizeFolder } from "../../../kit/folder-hide";
 import { installFolderHide, type FolderHideHandle } from "../../../kit-obsidian/folder-hide";
+import { readTemplatesFolder } from "../../../kit-obsidian/templates-folder";
 import { migrateIndex, onlyContainsIndexFiles, hasAllRequiredFiles, INDEX_REQUIRED_FILES, removeDirDeep } from "../core/index_migrate";
 import { timeFromStampedName } from "../../../kit/rotation";
 import { BACKUP_SUBDIR, backupDirName, selectBackupsToDelete, sortBackupsNewestFirst, BackupEntry } from "../core/index_backup";
@@ -417,6 +418,8 @@ export class VaultRetrievalApp {
     this.settings = mergeSettings(DEFAULT_SETTINGS, loaded as Partial<VaultRagSettings> | null);
     // Statusleiste: ein gespeicherter Boolean gilt (auch `false`), alles andere (Schlüssel fehlt, kein Boolean) fällt auf die Vorgabe „an“ (Kit `statusBarEnabled`).
     this.settings.showStatusBar = statusBarEnabled(this.settings.showStatusBar);
+    // Vorlagen-Ordner (E10): ein gespeicherter Wert, der dem Ordner von Obsidian gleicht, war nur die frühere Vorgabe und wird geleert; ein abweichender bleibt als Übersteuerung.
+    this.settings.templateDir = templateDirToStore(this.settings.templateDir, await readTemplatesFolder(this.app));
     // Migration: der Prä-0.26-Chat-System-Prompt war hart deutsch und wurde beim ersten
     // Speichern in jede data.json kopiert. Wer ihn nie angefasst hat, bekommt jetzt den
     // sprachabhängigen Default (leeres Feld) statt eines deutschen Satzes in englischer UI.
@@ -582,7 +585,7 @@ export class VaultRetrievalApp {
           read: (p) => this.app.vault.adapter.read(p),
           swap: (p, expected, next) => this.swapNoteText(p, expected, next),
           listTemplates: async () =>
-            templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), this.settings.templateDir),
+            templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), await this.templateFolder()),
           typeOf: async (p) => extractType(await this.app.vault.adapter.read(p)),
           embed: async (text) => {
             const e = await this.facadeFor("smart-apply").embedNote(text); // ganze Notiz in Chunks wie der Index, nicht als ein Text (den der Server still kürzt)
@@ -608,7 +611,7 @@ export class VaultRetrievalApp {
         read: (p) => this.app.vault.adapter.read(p),
         stat: async (p) => { const s = await this.app.vault.adapter.stat(p); return { mtime: s?.mtime ?? 0 }; },
         listTemplates: async () =>
-          templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), this.settings.templateDir),
+          templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), await this.templateFolder()),
         // Persistierter Vault-Vektor (note-level) — wie der RAG-Retriever; spart das Neu-Einbetten
         // indexierter Vorlagen/Notizen komplett.
         indexVector: (p) => this.index?.vectorFor(p) ?? null,
@@ -2169,8 +2172,13 @@ export class VaultRetrievalApp {
     });
   }
 
-  private vaultMarkdownPaths(): string[] {
+  vaultMarkdownPaths(): string[] {
     return this.vaultMarkdownFiles().map(f => f.path);
+  }
+
+  /** Alle Markdown-Pfade des Tresors, ungefiltert (die Einstellungszeile „Ausschlüsse“ zählt daran, wie viele Pfade ein Eintrag trifft; `vaultMarkdownPaths` hat die ausgeschlossenen schon entfernt). */
+  allMarkdownPaths(): string[] {
+    return this.app.vault.getMarkdownFiles().map(f => f.path);
   }
 
   /** Wie `vaultMarkdownPaths`, aber mit den TFiles — die tragen `stat` (mtime/size) im Speicher,
@@ -2734,6 +2742,11 @@ export class VaultRetrievalApp {
     }
   }
 
+  /** Der Vorlagen-Ordner, der für Smart Apply gilt (Übersteuerung, sonst Obsidians Ordner, sonst „Templates/“); wird bei jedem Aufruf frisch gelesen, damit eine Änderung in Obsidian ohne Neustart wirkt. */
+  async templateFolder(): Promise<string> {
+    return effectiveTemplateDir(this.settings.templateDir, await readTemplatesFolder(this.app));
+  }
+
   /** Der Schalter in den Einstellungen; Reindex und Pause blenden die Leiste unabhängig davon vorübergehend ein. */
   setStatusBarVisible(show: boolean): void {
     this.statusBar?.setVisible(show);
@@ -2768,11 +2781,12 @@ export class VaultRetrievalApp {
     const detection = await core.detect(notePath);
     let tpl = detection.templatePath;
     if (!tpl) {
-      const list = templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), this.settings.templateDir);
+      const folder = await this.templateFolder();
+      const list = templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), folder);
       if (list.length === 1) {
         tpl = list[0]!;
       } else if (list.length === 0) {
-        new Notice(t("main.noTemplateFound", this.settings.templateDir));
+        new Notice(t("main.noTemplateFound", folder));
         throw new Error("keine-vorlage");
       } else {
         throw new Error("vorlage-waehlen");

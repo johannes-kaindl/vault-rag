@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.56.0] — 2026-12-06
+
 ### Fixed
 
 - **An embedding endpoint that goes down during "Reindex vault" no longer empties the index** (code-kit 0.104.0). A note that could not be embedded keeps its previous entry and is queued for a retry; the notice says how many keep it. Where the previous entry cannot be kept (changed embedding model or dimension, an index file that cannot be read or was never loaded), nothing is written, the previous search index stays in use and the notice says that the rebuild is incomplete. Before, the run wrote an index without the failed notes (measured on the indexer: 50 entries, endpoint throwing, 0 afterwards).

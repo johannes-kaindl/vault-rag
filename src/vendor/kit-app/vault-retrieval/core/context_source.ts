@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/context_source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/context_source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { machineReadText } from "../../../kit/machine-read";
 export interface ContextResult { text: string; sources: string[] }
 
 /** Baut den Kontext-Block aus einer fixen Pfadliste: liest jede Notiz, kürzt anteilig aufs
@@ -12,7 +13,8 @@ export async function buildContext(
   const sources: string[] = [];
   for (const p of paths) {
     let text: string;
-    try { text = await deps.read(p); } catch { continue; }
+    // Das Chat-Modell ist ein maschineller Leser (wie MCP `read_note`): offene Änderungsmarken liest es in abgelehnter Form, ein nicht angenommener Vorschlag steuert nichts.
+    try { text = machineReadText(await deps.read(p)); } catch { continue; }
     blocks.push(`## ${p}\n${text.slice(0, perNote)}`);
     sources.push(p);
   }

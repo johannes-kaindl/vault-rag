@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { RequestSettings } from "../../../kit/sampling-profiles";
 import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
@@ -73,8 +73,6 @@ export interface VaultRagSettings {
   mcpEnabled: boolean;
   mcpPort: number;
   mcpToken: string;
-  /** Auf-/Zu-Zustand der Settings-Sektionen (key → collapsed). */
-  uiCollapsed: Record<string, boolean>;
   /** Anfrage-Profile (Kit `sampling-profiles`): Ueberschreibungen je Modus × Familie, Denk-Stufe
    *  je Modus, Stufenwahl im Chat. Ersetzt die Regler `chatTemperature`, `suppressThinking`,
    *  `smartApplyTemperature` und `smartApplySuppressThinking`. */
@@ -225,7 +223,6 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   mcpEnabled: false,
   mcpPort: 8123,
   mcpToken: "",
-  uiCollapsed: {},
   request: { overrides: {}, thinking: {}, lastOnLevel: {}, levelPickerInChat: false },
 };
 

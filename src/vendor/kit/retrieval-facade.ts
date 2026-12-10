@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/retrieval-facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/retrieval-facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/src/retrieval_facade.ts (ohne resolveNotePath, readNote und RetrievalDeps.readVault), 2026-10-11 (Änderungen: VectorIndex/Retriever/toIndexVector aus den Kit-Modulen; Verhalten unverändert)
 /** The search side in one place: query text → vector in the index space → cosine over the loaded index, `related` for a
  *  note that is in the index, and the expected states as VALUES (`no-index`, `offline`, `not-indexed`), never a throw.
@@ -13,6 +13,7 @@
  *  (from vault-rag `retrieval_facade.ts`, commit 5c7a7d3). */
 
 import { chunkMarkdown } from "./chunker";
+import type { EmbedRole } from "./embed-prefix";
 import { toIndexVector } from "./embed-vector";
 import { Retriever, type Hit, type RetrieveOpts, type VectorIndex } from "./vector-index";
 
@@ -22,8 +23,9 @@ export interface RetrievalDeps {
   getIndex(): VectorIndex | null;
   /** Ready check including the re-resolve retry (the ONE endpoint resolver path). */
   embedderReady(): Promise<boolean>;
-  /** Raw batch embed; the facade calls embed([text]). */
-  embed(texts: string[]): Promise<Float32Array[]>;
+  /** Raw batch embed; the facade calls embed([text], { role: "query" }) for a search text and embed(chunks, { role: "document" }) for a note. An embed that
+   *  takes no second argument works as before; one built with prefixes (`createEmbeddingClient({ prefixes })`) puts the prefix of the role in front. */
+  embed(texts: string[], opts?: { role?: EmbedRole }): Promise<Float32Array[]>;
   settings(): { k: number; minSim: number; exclude: string[] };
 }
 
@@ -40,11 +42,13 @@ export type RelatedResult = { kind: "hits"; hits: Hit[] } | { kind: "no-index" }
 export class RetrievalFacade {
   constructor(protected readonly deps: RetrievalDeps) {}
 
-  /** Query-Text → Vektor im Index-Raum. Erwartbare Zustände als Werte, nie throw. */
-  async embedQuery(text: string): Promise<EmbedResult> {
+  /** Query-Text → Vektor im Index-Raum. Erwartbare Zustände als Werte, nie throw.
+   *  `role` (default `"query"`): which prefix an embedder built with `prefixes` puts in front. A caller whose "query" is a whole passage (the chat context)
+   *  asks with `"document"`: the measured gain of the query prefix is for questions, for a passage it was noise. */
+  async embedQuery(text: string, opts: { role?: EmbedRole } = {}): Promise<EmbedResult> {
     const index = this.deps.getIndex();
     if (!index) return { kind: "no-index" };
-    return this.embedWith(index, text);
+    return this.embedWith(index, text, opts.role ?? "query");
   }
 
   /** A whole note (or template) → ONE vector in the index space, by the same route as its row in the index: frontmatter off, chunks of at
@@ -58,7 +62,7 @@ export class RetrievalFacade {
       if (!(await this.deps.embedderReady())) return { kind: "offline" };
       const chunks = chunkMarkdown(text);
       if (chunks.length === 0) return { kind: "empty" };
-      const vecs = await this.deps.embed(chunks.map((c) => c.text));
+      const vecs = await this.deps.embed(chunks.map((c) => c.text), { role: "document" });
       if (vecs.length === 0) return { kind: "offline" };
       return { kind: "vec", vec: toIndexVector(vecs, index.dim) };
     } catch {
@@ -79,7 +83,7 @@ export class RetrievalFacade {
   async search(query: string, opts?: Partial<RetrieveOverrides>): Promise<SearchResult> {
     const index = this.deps.getIndex();          // Snapshot vor dem await (kein Reload-Race)
     if (!index) return { kind: "no-index" };
-    const e = await this.embedWith(index, query);
+    const e = await this.embedWith(index, query, "query");
     if (e.kind !== "vec") return e;              // offline
     return { kind: "hits", hits: new Retriever(index).search(e.vec, this.resolveOpts(opts)) };
   }
@@ -92,10 +96,10 @@ export class RetrievalFacade {
     return { kind: "hits", hits: new Retriever(index).related(path, this.resolveOpts(opts)) };
   }
 
-  private async embedWith(index: VectorIndex, text: string): Promise<{ kind: "vec"; vec: Float32Array } | { kind: "offline" }> {
+  private async embedWith(index: VectorIndex, text: string, role: EmbedRole): Promise<{ kind: "vec"; vec: Float32Array } | { kind: "offline" }> {
     try {
       if (!(await this.deps.embedderReady())) return { kind: "offline" };
-      const vecs = await this.deps.embed([text]);
+      const vecs = await this.deps.embed([text], { role });
       if (vecs.length === 0) return { kind: "offline" };
       return { kind: "vec", vec: toIndexVector(vecs, index.dim) };
     } catch {

@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.136.0"
+      "ref": "0.145.0"
     },
     "code-kit": {
-      "ref": "0.115.0"
+      "ref": "0.120.0"
     }
   },
   "targets": [
@@ -99,7 +99,10 @@
         "text-anchor",
         "word-diff",
         "fence-body",
-        "text-clip"
+        "text-clip",
+        "bytes-hex",
+        "embed-prefix",
+        "machine-read"
       ]
     },
     {
@@ -228,7 +231,9 @@
         "named-list-settings",
         "setting-status",
         "settings-overview",
-        "templates-folder"
+        "templates-folder",
+        "request",
+        "watch-selection"
       ],
       "rewrite": [
         [
@@ -252,10 +257,7 @@
       "modules": [
         "kit-css",
         "obsidian-mock",
-        {
-          "name": "linear-probe",
-          "ref": "0.139.0"
-        }
+        "linear-probe"
       ]
     },
     {

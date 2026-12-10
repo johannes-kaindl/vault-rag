@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/reindex_run.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/reindex_run.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Werte rund um den Start eines Voll-Reindex (`main.ts`: `reindexPlan`, `startReindex`). Obsidian-frei, damit Aufrufer außerhalb der Kante sie lesen können. */
 
 import type { CliRunOutcome } from "../../../kit/cli-contract";

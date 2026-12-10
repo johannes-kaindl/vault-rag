@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/plugin_api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/plugin_api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TOOL_PROVIDER_API_VERSION } from "../../../kit/tool-provider";
 import { VectorIndex } from "../../../kit/vector-index";
 import { RetrievalFacade } from "./retrieval_facade";
@@ -64,11 +64,14 @@ export interface ApiOverrides {
 }
 
 export type ApiLinkResult =
-  | { ok: true; links: ApiHit[] }
+  /** `noteHash`: der Stand der Notiz, aus dem die Vorschläge gerechnet sind; an `applyLink` zurückgeben, dann schreibt es nur in diesen Stand. */
+  | { ok: true; links: ApiHit[]; noteHash: number }
   | { ok: false; reason: "no-index" | "not-indexed" | "nothing-new" | "disabled" };
 export type ApiApplyReason =
   | "disabled" | "excluded" | "not-found" | "unlinkable" | "block-scalar" | "not-a-list"
-  | "frontmatter-unparseable" | "write-failed";
+  | "frontmatter-unparseable" | "write-failed"
+  /** Die Notiz hat sich seit `proposeLinks` geändert (nur mit `noteHash`): nichts geschrieben, neu vorschlagen. */
+  | "stale";
 export type ApiApplyResult = { ok: true; changed: boolean } | { ok: false; reason: ApiApplyReason };
 
 /** Anschluss an den Integrator (main.ts). `propose` rechnet nur — es legt NICHTS in die Inbox,
@@ -76,7 +79,7 @@ export type ApiApplyResult = { ok: true; changed: boolean } | { ok: false; reaso
 export interface IntegratorPort {
   enabled(): boolean;
   propose(path: string): Promise<ProposeResult>;
-  apply(path: string, target: string): Promise<ApiApplyResult>;
+  apply(path: string, target: string, noteHash?: number): Promise<ApiApplyResult>;
 }
 
 /** Vertrag, den vault-rag anderen Obsidian-Plugins als `plugin.api` anbietet.
@@ -94,8 +97,9 @@ export interface VaultRetrievalApi {
   related(path: string, opts?: ApiOverrides): Promise<ApiResult>;
   /** Verlinkungs-Kandidaten fuer eine Notiz — rein aus dem Index, legt nichts in die Inbox. */
   proposeLinks(path: string): Promise<ApiLinkResult>;
-  /** Schreibt EINEN Wikilink im eingestellten Modus, sofort und ohne Hash-Guard. */
-  applyLink(path: string, target: string): Promise<ApiApplyResult>;
+  /** Schreibt EINEN Wikilink im eingestellten Modus, sofort und ohne Inbox. **Zusage des Aufrufers:** nur rufen, nachdem der Nutzer genau diesen Link bestätigt hat; wer die Methode einem Modell als
+   *  Werkzeug anbietet, tut das nur als bestätigungspflichtig (`needs-confirm`). Mit `noteHash` (aus `proposeLinks`) wird nur in diesen Stand geschrieben, sonst `stale`; ohne ihn gibt es keinen Hash-Guard. */
+  applyLink(path: string, target: string, opts?: { noteHash?: number }): Promise<ApiApplyResult>;
   /** Werkzeug-Anbieter (additiv, `apiVersion` bleibt 1): die LESENDEN Fähigkeiten als
    *  LLM-Werkzeug-Definitionen (`semantic_search`, `related_notes`), in der Oberflächensprache.
    *  Leer, solange kein Index geladen ist — ein Werkzeug, das nicht laufen kann, kostet nur Kontext.
@@ -145,13 +149,13 @@ export function createVaultRetrievalApi(
     async proposeLinks(path) {
       if (!integrator.enabled()) return { ok: false, reason: "disabled" };
       const r = await integrator.propose(path);
-      if (r.kind === "proposal") return { ok: true, links: r.proposal.links.map(l => ({ path: l.path, score: l.score })) };
+      if (r.kind === "proposal") return { ok: true, links: r.proposal.links.map(l => ({ path: l.path, score: l.score })), noteHash: r.proposal.noteHash };
       return { ok: false, reason: r.kind };
     },
 
-    async applyLink(path, target) {
+    async applyLink(path, target, opts) {
       if (!integrator.enabled()) return { ok: false, reason: "disabled" };
-      return integrator.apply(path, target);
+      return integrator.apply(path, target, opts?.noteHash);
     },
 
     tools(opts) {

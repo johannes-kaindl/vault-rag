@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -75,6 +75,7 @@ import { openChatArchive } from "./chat-archive-dialog";
 import { markChatHost } from "./chat-host";
 import { confirmAction } from "./confirm";
 import { isRecord } from "../kit/is-record";
+import { createRunSlot, type Run } from "../kit/run-slot";
 import { capText } from "../kit/text-clip";
 
 export type { ChatAnswerEntry, ChatExtEntry, ChatHistory, ChatModelMessage, JsonValue } from "../kit/chat-history";
@@ -289,16 +290,17 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     // Ein Verlauf aus dem Speicher kann keine laufende Antwort fortsetzen (code-kit `chat-archive`, eine Wahrheit mit dem Verlauf-Dialog).
     history = restoreChatHistory(opts.initial);
   }
-  let runNo = 0;
-  let running = false;
-  // Was `onRunChange` zuletzt gehört hat: `false` kommt erst am Ende des Abschlusses, `running` ist da schon seit dem Anfang von `endRun` falsch.
+  // Der Lauf: ein Platz (code-kit `run-slot`). `running()` ist falsch, sobald der Lauf frei ist: ab dem Anfang von `endRun`, bei Neu und beim Abbau.
+  const slot = createRunSlot();
+  const running = (): boolean => slot.running();
+  // Der laufende Lauf, für den Abbruch des Nutzers (`abort()`); ob er noch gilt, sagt `isCurrent()`.
+  let activeRun: Run | null = null;
+  // Was `onRunChange` zuletzt gehört hat: `false` kommt erst am Ende des Abschlusses, `running()` ist da schon seit dem Anfang von `endRun` falsch.
   let runAnnounced = false;
   let submitting = false;
   let destroyed = false;
-  // Noch kein `createRunSlot` (code-kit `run-slot`): Der Abbruch des Nutzers (`abort()`) bricht das Signal ab und schließt denselben Lauf danach noch mit `endRun(…, aborted)` ab
-  // (Zeitgeber, Antwortansicht, Verlauf). Das trägt der Baustein seit code-kit 0.97.0 mit `Run.abort()` (nur das Signal, der Lauf bleibt bis `finish()` aktuell);
-  // die Umstellung (`runNo`, `running`, `controller` entfallen) steht aus, ein technischer Hinderungsgrund besteht nicht mehr.
-  let controller: AbortController | null = null;
+  // Der Abbruch des Nutzers (`abort()`) bricht nur das Signal des Laufs ab (`Run.abort()`) und schließt denselben Lauf danach noch mit `endRun(…, aborted)` ab (Zeitgeber, Antwortansicht,
+  // Verlauf); Neu und Abbau geben den Platz dagegen sofort frei (`slot.abort()`), ein späteres Ergebnis des alten Laufs trifft dann nichts mehr.
   let runStartedAt = 0;
   let timerHandle: number | null = null;
   let statusText = "";
@@ -365,22 +367,22 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   };
 
   /** Neu ist gesperrt, solange das Gespräch leer ist (nichts zu verwerfen) und solange ein Lauf läuft (wer läuft, drückt erst Stopp). */
-  const newBlocked = (): boolean => running || history.entries.length === 0;
+  const newBlocked = (): boolean => running() || history.entries.length === 0;
   /** Der Verlauf ist an, wenn der Wirt `archive` gesetzt hat und der Speicher es sagt (Aufbewahrung über 0). */
   const archiveOn = (): boolean => opts.archive?.store.enabled() === true;
   /** Der Knopf folgt dem Verlauf (nach einer Änderung der Aufbewahrung ruft der Wirt `refresh()`) und ist im Lauf gesperrt wie Neu (F-B5). */
   const syncArchiveButton = (): void => {
     if (archiveBtn === null) return;
     archiveBtn.toggleClass("okit-chat-hidden", !archiveOn());
-    archiveBtn.disabled = running;
+    archiveBtn.disabled = running();
   };
   const syncNewButton = (): void => { newBtn.disabled = newBlocked(); syncArchiveButton(); };
 
   const syncSendButton = (): void => {
-    const label = running ? strings.stop : strings.send;
+    const label = running() ? strings.stop : strings.send;
     sendBtn.setText(label);
     sendBtn.setAttribute("aria-label", label);
-    sendBtn.toggleClass("mod-warning", running);
+    sendBtn.toggleClass("mod-warning", running());
     syncNewButton();
   };
 
@@ -442,7 +444,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     const lastEntries = rounds.length > 0 ? (rounds[rounds.length - 1]?.entries ?? []) : [];
     let lastAnswerId = -1;
     for (const e of lastEntries) if (e.kind === "assistant") lastAnswerId = e.id;
-    const wanted = canRetry(history) && lastAnswerId === view.id && !running;
+    const wanted = canRetry(history) && lastAnswerId === view.id && !running();
     if (!wanted) {
       view.retryBtn?.remove();
       view.retryBtn = null;
@@ -698,16 +700,14 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   };
 
   // ── Ablauf ──────────────────────────────────────────────────────────────────────────────────────
-  /** Beendet den Lauf `myRun` mit dem Ergebnis. Ein veralteter Lauf (nach „Neu“, Abbruch, Abbau) tut nichts. */
+  /** Beendet den Lauf `run` mit dem Ergebnis. Ein veralteter Lauf (nach „Neu“, Abbruch, Abbau) tut nichts. */
   type Outcome = { kind: "ok"; r: Extract<ChatSendResult, { ok: true }> } | { kind: "aborted" } | { kind: "fail"; error: ChatError };
-  const endRun = async (myRun: number, view: AnswerView, outcome: Outcome): Promise<void> => {
-    if (myRun !== runNo) return;
+  const endRun = async (run: Run, view: AnswerView, outcome: Outcome): Promise<void> => {
+    if (!run.isCurrent()) return;
     const area = view.area;
     const writer = view.writer;
-    // Ab hier gehört der Lauf nicht mehr dem Strom: Rückrufe eines nachlaufenden `send` treffen die Laufnummer nicht mehr.
-    runNo += 1;
-    running = false;
-    controller = null;
+    // Ab hier gehört der Lauf nicht mehr dem Strom: Rückrufe eines nachlaufenden `send` treffen den Lauf nicht mehr.
+    run.finish();
     stopTimer();
     const elapsed = (clock.now() - runStartedAt) / 1000;
 
@@ -781,11 +781,10 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     view.area = area;
     view.writer = writer;
 
-    runNo += 1;
-    const myRun = runNo;
-    running = true;
-    const ctl = new AbortController();
-    controller = ctl;
+    const run = slot.begin();
+    // Unerreichbar: `submit` und `retry` melden sich bei laufendem Lauf vorher ab.
+    if (run === null) return;
+    activeRun = run;
     runStartedAt = clock.now();
     syncSendButton();
     syncAllRetry();
@@ -793,10 +792,10 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     tick();
     announceRun(true);
 
-    const fresh = (): boolean => myRun === runNo;
+    const fresh = (): boolean => run.isCurrent();
     let writing = false;
     const handlers: ChatSendHandlers = {
-      signal: ctl.signal,
+      signal: run.signal,
       answerId: id,
       onToken: (text) => {
         if (!fresh() || text === "") return;
@@ -822,7 +821,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     };
 
     const ctx: ChatExtensionContext = {
-      signal: ctl.signal,
+      signal: run.signal,
       emit: (type, data, toModel) => {
         if (!fresh()) return -1;
         const added = addExt(history, type, data, toModel);
@@ -844,13 +843,13 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
 
     // Ein Abbruch beendet den Lauf sofort (`abort()`, `clear()`, `destroy()`), auch wenn `send` das Signal nicht beachtet und nie zurückkehrt:
     // das Rennen gibt `submit` dann frei, ein späteres Ergebnis trifft die Laufnummer nicht mehr.
-    const stopped = new Promise<"stopped">((resolve) => { ctl.signal.addEventListener("abort", () => { resolve("stopped"); }); });
+    const stopped = new Promise<"stopped">((resolve) => { run.signal.addEventListener("abort", () => { resolve("stopped"); }); });
     const outcome = (async (): Promise<Outcome> => {
       let result: ChatSendResult;
       try {
         result = await send(historyForModel(history), handlers);
       } catch (e) {
-        if (isAbortError(e) || ctl.signal.aborted) return { kind: "aborted" };
+        if (isAbortError(e) || run.signal.aborted) return { kind: "aborted" };
         return { kind: "fail", error: { kind: "error", message: errorMessage(e) } };
       }
       if (result.ok) return { kind: "ok", r: result };
@@ -859,7 +858,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     })();
     const first = await Promise.race([outcome, stopped]);
     if (first === "stopped") { outcome.catch(reportError); return; }
-    await endRun(myRun, view, first);
+    await endRun(run, view, first);
   };
 
   /** Das Ergebnis einer fehlgeschlagenen Anfrage als `ChatError`; Server-Begründung nur bei `http`. */
@@ -882,7 +881,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   };
 
   const retry = async (): Promise<void> => {
-    if (running || destroyed || !canRetry(history)) return;
+    if (running() || destroyed || !canRetry(history)) return;
     const round = currentRound;
     if (round === null) return;
     history = retryLast(history);
@@ -900,7 +899,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
 
   // ── Öffentliche Schritte ────────────────────────────────────────────────────────────────────────
   const submit = async (text?: string): Promise<void> => {
-    if (destroyed || running || submitting) return;
+    if (destroyed || running() || submitting) return;
     const raw = text ?? inputEl.value;
     if (raw.trim() === "") return;
     submitting = true;
@@ -938,12 +937,11 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   };
 
   const abort = (): void => {
-    if (!running || controller === null) return;
-    const ctl = controller;
+    const run = activeRun;
+    if (run === null || !run.isCurrent()) return;
     const view = [...answerViews.values()].at(-1);
-    const myRun = runNo;
-    ctl.abort();
-    if (view !== undefined) void endRun(myRun, view, { kind: "aborted" });
+    run.abort();
+    if (view !== undefined) void endRun(run, view, { kind: "aborted" });
   };
 
   /** Leert das Gespräch. Der Stand wird vorher gesichert, **bevor** `history` überschrieben wird (danach ist er weg), und der Bezug auf die Datei gehört dem alten Gespräch:
@@ -952,8 +950,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     if (destroyed) return;
     if (persistFirst && archiveOn() && needsSave()) void persistConvo(convo, history);
     convo = { ref: null, saved: null };
-    if (running) { controller?.abort(); running = false; controller = null; stopTimer(); }
-    runNo += 1;
+    if (running()) { slot.abort(); stopTimer(); }
     history = clearChat(history);
     rebuildLog();
     setStatus("");
@@ -1005,7 +1002,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   };
 
   const load = (h: ChatHistory, source?: { name: string; created: string }): boolean => {
-    if (destroyed || running) return false;
+    if (destroyed || running()) return false;
     const failed = (e: unknown): false => { reportError(e); new Notice(strings.archiveOpenFailed); return false; };
     // Die Form zuerst (code-kit `parseChatHistory`): ein Payload mit `entries: "x"` wirft nicht, es geht still durch; der `try`/`catch` bleibt als Netz für den Rest.
     const parsed = parseChatHistory(h);
@@ -1027,7 +1024,6 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     // Das laufende Gespräch zuerst sichern (es ist jetzt ersetzt); gelingt das Öffnen nicht, bleibt alles beim Alten und nichts wird geschrieben.
     if (saveFirst) void persistConvo(prevConvo, prevHistory);
     convo = { ref: source === undefined ? null : { ...source }, saved: source === undefined ? null : restored };
-    runNo += 1;
     setStatus("");
     timerEl.setText("");
     syncSendButton();
@@ -1040,7 +1036,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
 
   const openArchive = (): void => {
     const a = opts.archive;
-    if (a === undefined || destroyed || running || !a.store.enabled()) return;
+    if (a === undefined || destroyed || running() || !a.store.enabled()) return;
     const archiveStrings = a.strings ?? (opts.strings?.lang === undefined ? undefined : { lang: opts.strings.lang });
     openChatArchive(a.app, a.store, {
       clock,
@@ -1055,10 +1051,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
 
   const destroy = (): void => {
     if (destroyed) return;
-    controller?.abort();
-    runNo += 1;
-    running = false;
-    controller = null;
+    slot.abort();
     stopTimer();
     for (const b of copyButtons) b.dispose();
     copyButtons.length = 0;
@@ -1087,7 +1080,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     // Kompositionssperre zuerst: Enter bestätigt dort eine Umwandlung und sendet nichts.
     if (e.isComposing || e.key === "Process") return;
     if (e.key === "Escape") {
-      if (running) { e.preventDefault(); abort(); }
+      if (running()) { e.preventDefault(); abort(); }
       return;
     }
     if (e.key !== "Enter") return;
@@ -1095,7 +1088,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     if (e.altKey) return;
     if (enterSends() ? !e.shiftKey : e.shiftKey) { e.preventDefault(); void submit(); }
   });
-  sendBtn.addEventListener("click", () => { if (running) abort(); else void submit(); });
+  sendBtn.addEventListener("click", () => { if (running()) abort(); else void submit(); });
   // Ein gesperrter Knopf nimmt im echten Renderer keinen Klick an; die Prüfung hier hält dasselbe für ein Ereignis ohne Renderer fest. `clear()` selbst bleibt für Wirte unbedingt.
   newBtn.addEventListener("click", () => { if (!newBlocked()) startNew(); });
   archiveBtn?.addEventListener("click", () => { openArchive(); });
@@ -1110,7 +1103,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   return {
     rootEl,
     history: () => history,
-    running: () => running,
+    running,
     submit,
     abort,
     clear,

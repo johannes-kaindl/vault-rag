@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { VaultAdapter } from "./index";
+import { ensureDir } from "../../../kit/ensure-dir";
 
 export class PendingQueue {
   private pending = new Set<string>();
@@ -42,12 +43,21 @@ export class PendingQueue {
 
   async clear(): Promise<void> {
     this.pending.clear();
-    await this.adapter.write(`${this.dir}/pending.json`, "[]");
+    await this.write("[]");
   }
 
   get size(): number { return this.pending.size; }
 
   private async save(): Promise<void> {
-    await this.adapter.write(`${this.dir}/pending.json`, JSON.stringify([...this.pending]));
+    await this.write(JSON.stringify([...this.pending]));
+  }
+
+  /** Den Index-Ordner legt sonst erst der erste Indexlauf an; bis dahin scheiterte jedes Vormerken. Ein Schreibfehler wird gemeldet, nicht geworfen:
+   *  die Pfade stehen weiter im Speicher, und die Aufrufer sind Datei-Ereignisse, bei denen niemand eine Ausnahme fängt. */
+  private async write(data: string): Promise<void> {
+    try {
+      await ensureDir(this.adapter, this.dir);
+      await this.adapter.write(`${this.dir}/pending.json`, data);
+    } catch (e) { console.warn("vault-rag: pending.json nicht geschrieben", e); }
   }
 }

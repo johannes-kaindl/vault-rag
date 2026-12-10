@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
 import type { Embedder } from "../../../kit/embeddings-client";
 import { throttleEmbedder } from "../../../kit/throttle-embedder";
-import { Component, MarkdownRenderer, Plugin, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, requestUrl, App, PluginManifest, PluginSettingTab, Command, EventRef, View } from "obsidian";
+import { Component, MarkdownRenderer, Plugin, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, App, PluginManifest, PluginSettingTab, Command, EventRef, View } from "obsidian";
 import "../strings";
 import { errorMessage } from "../../../kit/error-message";
 import { getLang, t } from "../../../kit/i18n";
@@ -41,7 +41,7 @@ import { mergeSettings } from "../../../kit/settings";
 import { loadSecretValue, persistSecretValue } from "../../../kit/secret-value";
 import { secretIdFor } from "../../../kit/secrets";
 import { obsidianSecretStore, secretStorageAvailable } from "../../../kit-obsidian/secrets";
-import { withTimeout } from "../../../kit/timeout";
+import { requestWithTimeout } from "../../../kit-obsidian/request";
 import { LiveIndexer, type ReindexReport } from "../../../kit/live-indexer";
 import { createRunSlot, type Run } from "../../../kit/run-slot";
 import { REINDEX_NOT_STARTED, type ReindexEnd, type ReindexPlan, type ReindexStart, type ReindexState } from "../core/reindex_run";
@@ -73,7 +73,8 @@ import { loadIndexStore, loadBackupCandidate } from "../core/index_store";
 import { CONTAINER_FILE, decodeContainer, type FileStamp } from "../../../kit/index-container";
 import { McpTools } from "../core/mcp/tools";
 import { generateToken } from "../../../kit/mcp-auth";
-import { debounced, debouncedByKey, type DebouncedByKey } from "../../../kit/debounce";
+import { debouncedByKey, type DebouncedByKey } from "../../../kit/debounce";
+import { watchSelection } from "../../../kit-obsidian/watch-selection";
 import { MCP_SELF_HEADER, type McpHost, type McpTokenRotation } from "../../../kit-obsidian/mcp-host";
 import { pickTransform, promptInstruction } from "./reformat_picker";
 import { buildTransforms, transformLabel, type TransformDef } from "../core/reformat_transforms";
@@ -115,7 +116,6 @@ export interface EmbeddingProgress {
 
 /** Entprellung des selectionchange-Listeners: hoch genug gegen Tipp-Rauschen,
  *  niedrig genug, dass das Panel dem Markieren unmittelbar folgt. */
-const SELECTION_DEBOUNCE_MS = 150;
 
 /** Das Angebot nach einem gehaltenen Voll-Reindex aus Obsidian: den Lauf trotzdem schreiben. Außer ihm hält niemand den Indexer des Laufs; mit dem Angebot ist er frei. */
 interface HeldOffer {
@@ -229,6 +229,10 @@ export class VaultRetrievalApp {
   private heldOffer: HeldOffer | null = null;
   private heldOfferCount = 0;
   private heldWindowOpen = false;
+  /** Die Sicherung des Stands, den ein Ja zum gehaltenen Lauf ersetzt hat: die Rotation lässt sie in dieser Sitzung stehen. */
+  private replacedBackup: string | null = null;
+  /** `onunload` lief. Eine losgelöste Heil-Kaskade, die noch auf Ping oder Backup-Suche wartet, beginnt dann keinen Lauf mehr. */
+  private unloaded = false;
   /** Der Platz für höchstens einen Nachzug fehlender Notizen (`healVault`, Auto-Heal). Nachzug und Voll-Reindex weisen einander ab: beide rechnen auf demselben Indexer. */
   private readonly healSlot = createRunSlot();
   /** Der manuelle Nachzug, damit ein Abbruch ihn auch erreicht, bevor er rechnet (der Indexer kennt einen Abbruch erst ab `healMissing`). */
@@ -240,6 +244,8 @@ export class VaultRetrievalApp {
   private drainBlock: { kind: string; count: number; until: number } | null = null;
   private pendingQueue!: PendingQueue;
   private embedAfterQuiet: DebouncedByKey<string, []> | null = null;
+  private createdAfterQuiet: DebouncedByKey<"created", []> | null = null;
+  private createdPaths = new Set<string>();
   /** Nur während des Entladens gesetzt: dorthin sammelt die Einbettungs-Ruhe die noch ausstehenden Pfade. */
   private unloadLeftovers: string[] | null = null;
   embeddingProgress: EmbeddingProgress = {
@@ -293,7 +299,8 @@ export class VaultRetrievalApp {
    *  liveIndexer-Instanz-Swap mitten in einer Operation passiert. */
   /** Umhüllt die Embedding-Fassade: jeder `embed`-Aufruf wird unter `label()` gezählt, sonst unverändert. */
   private countedEmbedder(label: () => string, whenPaused: "wait" | "throw", throttled = false): Embedder {
-    return this.pause.gate(() => throttled ? this.throttledEmbedder() : this.emb.embedder(), whenPaused, (n) => this.embedCounter.count(label(), n));
+    return this.pause.gate(() => throttled ? this.throttledEmbedder() : this.emb.embedder(), whenPaused, (n) => this.embedCounter.count(label(), n),
+      () => this.reindexRun?.signal ?? this.healRun?.signal);   // ein Abbruch weckt den an der Pause wartenden Lauf
   }
   /** Der Embedder des Indexers hinter der Drossel (code-kit `throttleEmbedder`): ein Batch nach dem anderen, danach eine Pause von Faktor × Dauer des Batches,
    *  damit ein geteilter Ollama (ein Slot für das Embedding-Modell) Raum für kurze Anfragen anderer Geräte lässt. Der Faktor wird je Aufruf gelesen; ändert er sich,
@@ -316,7 +323,9 @@ export class VaultRetrievalApp {
     const made = new RetrievalFacade({
       getIndex: () => this.index,
       embedderReady: () => this.embedderReady(),
-      embed: (texts) => this.countedEmbedder(() => label, "throw").embed(texts),
+      embed: (texts, opts) => this.countedEmbedder(() => label, "throw").embed(texts, opts),
+      queryModel: () => this.embeddingModelInUse,
+      timers: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (id) => { window.clearTimeout(id); } },
       isPaused: () => this.pause.isPaused(),
       settings: () => ({ k: this.settings.k, minSim: this.settings.minSim, exclude: this.settings.exclude }),
       readVault: (rel) => this.guardedRead(rel),
@@ -444,6 +453,8 @@ export class VaultRetrievalApp {
     // Schemagrenze) — ohne diesen Schritt liefe die Migration bei JEDEM Start erneut (Docblock).
     const hadLegacyGlobalModels = LEGACY_GLOBAL_MODEL_KEYS.some((k) => k in this.settings);
     stripLegacyGlobalModels(this.settings);
+    // Das frühere `uiCollapsed` (Auf-/Zu-Zustand der Settings-Sektionen, ohne Leser seit der deklarativen Seite) bleibt sonst bis zum nächsten Speichern in data.json.
+    delete (this.settings as { uiCollapsed?: unknown }).uiCollapsed;
     // sonst bleiben die Alt-Schlüssel bis zum nächsten beliebigen Speichern in data.json — die
     // Migration ist idempotent, aber die CHANGELOG-Zusage "entfernt" wäre bis dahin unwahr.
     if (hadLegacyGlobalModels) await this.saveSettings();
@@ -540,7 +551,7 @@ export class VaultRetrievalApp {
           try { text = await this.app.vault.adapter.read(p); } catch { return { kind: "not-indexed" }; }
           return proposeLinks(p, text, this.proposeDeps());
         },
-        apply: (p, tgt) => this.applyLinkNow(p, tgt),
+        apply: (p, tgt, noteHash) => this.applyLinkNow(p, tgt, noteHash),
       },
       () => this.pause.isPaused(),
     );
@@ -554,6 +565,15 @@ export class VaultRetrievalApp {
       if (file.extension !== "md") return;
       this.scheduleEmbed(file.path);
     }));
+    // `create` erst nach dem Layout: beim Öffnen des Vaults meldet Obsidian jede vorhandene Datei als neu angelegt. Ohne diesen Hörer kam eine Notiz, die ein anderes
+    // Programm löscht und neu anlegt (Spiegel, git, Sync), nie in den Index zurück: `delete` nahm die Zeile, und für die neue Datei kommt kein `modify`.
+    this.app.workspace.onLayoutReady(() => {
+      this.registerEvent(this.app.vault.on("create", (file: TAbstractFile) => {
+        if (!(file instanceof TFile)) return;
+        if (file.extension !== "md") return;
+        this.scheduleCreated(file.path);
+      }));
+    });
     this.registerEvent(this.app.vault.on("delete", (file: TAbstractFile) => {
       if (!(file instanceof TFile)) return;
       if (file.extension !== "md") return;
@@ -595,9 +615,9 @@ export class VaultRetrievalApp {
           // Weiterhin gebraucht: detectType() (template_matcher.ts) ruft deps.search() für den
           // RAG-Typ-Vote auf — entgegen der Planannahme kein toter Code (SEAM-VERTRAG 3, auto-detect
           // im leeren-templatePath-Pfad von proposeSmartApply). Läuft über die Fassade (searchVector,
-          // der einzige interne Low-Level-Pfad mit exclude-Override); opts (inkl. hart gesetztem
-          // exclude:["Templates/"] aus template_matcher.ts) wird vollständig durchgereicht — siehe
-          // Task-3-Report + Fix-Wave-Report.
+          // der einzige interne Low-Level-Pfad mit exclude-Override); opts (inkl. `exclude` mit dem
+          // wirksamen Vorlagenordner) wird vollständig durchgereicht.
+          templateDir: () => this.templateFolder(),
           search: (vec, opts) => {
             const r = this.facadeFor("smart-apply").searchVector(vec, opts);
             return r.kind === "hits" ? r.hits : [];
@@ -777,7 +797,7 @@ export class VaultRetrievalApp {
         .onClick(() => void this.reformatFromCommand()));
     }));
 
-    this.watchSelection();
+    this.watchReformatSelection();
 
     // Notiz-/Pane-Wechsel bewegt die DOM-Selektion nicht zwingend — ohne dieses Event
     // zeigte das Panel nach einem Wechsel weiter die alte Auswahl als „bereit" an.
@@ -832,7 +852,7 @@ export class VaultRetrievalApp {
         inputPosition: () => this.settings.chatInputPosition,
         getActivePath: () => this.app.workspace.getActiveFile()?.path ?? null,
         embed: async (q) => {
-          const e = await this.facadeFor("chat-context").embedQuery(q);
+          const e = await this.facadeFor("chat-context").embedQuery(q, { role: "document" }); // die „Anfrage“ des Chats ist eine Passage: der Anfrage-Präfix brachte dort nichts (Messlauf 2026-11-26)
           if (e.kind !== "vec") throw new Error("Embedder nicht erreichbar.");  // context_panel fängt → []
           return e.vec;
         },
@@ -1277,7 +1297,12 @@ export class VaultRetrievalApp {
    *  (fire-and-forget) bleiben, nie von innerhalb eines runIndexOp-Callbacks awaiten (Deadlock). */
   async snapshotIndex(): Promise<void> {
     if (!this.index || !this.indexHealthy) return; // nur bekannt-guten Zustand sichern
-    return this.runIndexOp(async () => {
+    return this.runIndexOp(async () => { await this.writeSnapshot(); });
+  }
+
+  /** Der Rumpf von `snapshotIndex`, ohne Zustandsprüfung und ohne `runIndexOp` (für Aufrufer, die schon darin sind). Sichert, was auf der Platte liegt.
+   *  Gibt den Namen der Sicherung zurück, die diesen Stand trägt; `null`: es gibt keine. */
+  private async writeSnapshot(): Promise<string | null> {
       try {
         const root = this.backupsRoot();
         // Zeitstempel aus dem Container-Header (fällt sonst auf die zuletzt gesehene mtime zurück).
@@ -1289,21 +1314,22 @@ export class VaultRetrievalApp {
         if (!builtAt) builtAt = new Date(this.reloadWatch.lastSeen || Date.now()).toISOString();
         const name = backupDirName(builtAt);
         const dest = `${root}/${name}`;
-        if (await this.app.vault.adapter.exists(`${dest}/${CONTAINER_FILE}`)) return; // schon gesichert
+        if (await this.app.vault.adapter.exists(`${dest}/${CONTAINER_FILE}`)) return name; // schon gesichert
         await migrateIndex(this.app.vault.adapter, this.settings.indexDir, dest);
         if (!(await this.backupComplete(dest))) {
           // Race (z. B. Quelldatei wurde währenddessen von Sync überschrieben) — keine
           // Ordner-Leiche stehen lassen. Der nächste reguläre Snapshot-Versuch holt es nach.
           await this.removeBackupDir(root, name);
-          return;
+          return null;
         }
         // Rotation (Großvater-Vater-Sohn): das gerade angelegte Backup fällt nie heraus.
         const existing = await this.backupNames();
-        for (const del of selectBackupsToDelete(existing, Date.now(), { protect: [name] })) {
+        const protect = this.replacedBackup ? [name, this.replacedBackup] : [name];
+        for (const del of selectBackupsToDelete(existing, Date.now(), { protect })) {
           await this.removeBackupDir(root, del);
         }
-      } catch (e) { console.warn("vault-rag: snapshotIndex failed", e); }
-    });
+        return name;
+      } catch (e) { console.warn("vault-rag: snapshotIndex failed", e); return null; }
   }
 
   private async backupComplete(dest: string): Promise<boolean> {
@@ -1668,8 +1694,9 @@ export class VaultRetrievalApp {
         // Re-Check (2/2): zwischen Kaskadenstart und dem Zug an der runIndexOp-Kette kann der
         // gute Index zurück sein — dann nichts anfassen (auch kein markUnready). Ebenso, wenn
         // inzwischen ein Voll-Reindex oder ein Nachzug auf demselben Indexer rechnet.
-        const heal = this.indexHealthy || this.reindexSlot.running() ? null : this.healSlot.begin();
+        const heal = this.unloaded || this.indexHealthy || this.reindexSlot.running() ? null : this.healSlot.begin();
         if (!heal) { aborted = true; return; }
+        this.healRun = heal;   // „Stop reindexing“ und das Entladen erreichen so auch diesen Lauf, auch während der Pause
         try {
           li.init(base, candidateStamps);   // die Stempel des Backups gehen mit (siehe resolveAndReconnectEmbedder)
           this.stampGap.load(base.paths, candidateStamps);
@@ -1692,7 +1719,7 @@ export class VaultRetrievalApp {
           // Modelle im selben Index zusammenlaufen (Fall: Backup ohne Modell im Manifest).
           await li.persist("heal", plan.kind === "restore-only" ? base.manifest.embedding_model : undefined);
           healed = true;
-        } finally { heal.finish(); }
+        } finally { this.healRun = null; heal.finish(); }
       });
     } catch (e) {
       // persist/read können werfen (Disk, mkdir, writeBinary). Unbehandelt bliebe der Nutzer
@@ -1884,15 +1911,15 @@ export class VaultRetrievalApp {
     return { kind: r.kind };
   }
 
-  /** Sofort schreiben, ohne Inbox und ohne Hash-Guard — die Plugin-API-Flaeche (Spec §8). Gleicher atomarer Weg wie `acceptLink`. */
-  async applyLinkNow(path: string, target: string): Promise<ApiApplyResult> {
+  /** Sofort schreiben, ohne Inbox — die Plugin-API-Flaeche (Spec §8). Gleicher atomarer Weg wie `acceptLink`; der Hash-Guard greift, wenn der Aufrufer den Stand seiner Berechnung mitgibt (`noteHash` aus `proposeLinks`). */
+  async applyLinkNow(path: string, target: string, noteHash?: number): Promise<ApiApplyResult> {
     if (!this.settings.integratorEnabled) return { ok: false, reason: "disabled" };
     if (this.settings.exclude.some(e => path.startsWith(e))) return { ok: false, reason: "excluded" };
     const r = await applyLinkAtomic(obsidianWritePorts(this.app), {
-      path, expectHash: null, hash: hashText, compute: (text) => this.writeLinkInto(text, target),
+      path, expectHash: noteHash ?? null, hash: hashText, compute: (text) => this.writeLinkInto(text, target),
     });
     if (r.kind === "error") return { ok: false, reason: r.reason };
-    if (r.kind === "stale") return { ok: false, reason: "write-failed" };   // ohne Guard unerreichbar; nur der Typ verlangt den Zweig
+    if (r.kind === "stale") return { ok: false, reason: "stale" };
     return { ok: true, changed: r.kind === "written" };
   }
 
@@ -1922,17 +1949,48 @@ export class VaultRetrievalApp {
     await this.saveIntegratorStore();
   }
 
-  /** Auswahl-Mitschrift für das Umformatieren-Panel, nach kurzer Ruhe. Nur Anzeige: beim Entladen verworfen. */
-  private watchSelection(): void {
-    const refresh = debounced(() => { this.captureSelection(); this.reformatPanel?.refresh(); }, SELECTION_DEBOUNCE_MS, window);
-    // Bindet nur das beim Laden aktive Dokument: Auswahlen in einem Obsidian-Pop-out-Fenster
-    // aktualisieren die Mitschrift nicht. Ungefährlich — die Guards verweigern dann.
-    this.registerDomEvent(activeDocument, "selectionchange", () => { refresh.schedule(); });
-    this.register(() => { refresh.dispose(); });
+  /** Auswahl-Mitschrift für das Umformatieren-Panel (Kit `watchSelection`, 150 ms Ruhe). Nur Anzeige: beim Entladen verworfen. */
+  private watchReformatSelection(): void {
+    watchSelection(this.plugin, () => { this.captureSelection(); this.reformatPanel?.refresh(); });
   }
 
   private scheduleEmbed(path: string): void {
+    // Noch gesammelte neue Datei (ein Sync meldet oft `create` und gleich `modify`): sie läuft im Bündel mit, das ihren Inhalt erst beim Einbetten liest.
+    if (this.createdPaths?.has(path)) { this.scheduleCreated(path); return; }
     (this.embedAfterQuiet ??= this.createEmbedQueue()).schedule(path);
+  }
+
+  /** Neue Dateien sammeln, bis Ruhe ist: ein Sync legt Hunderte auf einmal an, und jede einzeln eingebettet wäre ein voller Index-Schreibvorgang. */
+  private scheduleCreated(path: string): void {
+    (this.createdPaths ??= new Set()).add(path);
+    (this.createdAfterQuiet ??= this.createCreatedQueue()).schedule("created");
+  }
+
+  private createCreatedQueue(): DebouncedByKey<"created", []> {
+    return debouncedByKey<"created", [], void, number>(
+      () => { void this.embedCreated(); },
+      0,
+      { setTimeout: (fn) => window.setTimeout(fn, this.settings.debounceMs), clearTimeout: (id) => { window.clearTimeout(id); } },
+    );
+  }
+
+  /** Eine einzelne Datei geht den gewohnten Weg; mehrere gehen in die Warteschlange, und ein Drain schreibt Index und `pending.json` einmal für alle. */
+  private async embedCreated(): Promise<void> {
+    const paths = [...(this.createdPaths ?? [])].filter((p) => this.mayEmbed(p));
+    this.createdPaths?.clear();
+    if (this.isSwitchingIndexDir || paths.length === 0) return;
+    if (paths.length === 1) { await this.handleModify(paths[0]!); return; }
+    await this.pendingQueue.addMany(paths);
+    this.syncProgress();
+    await this.maybeDrainPending();
+    // Wie in `handleModify`: in der Pause ruht der automatische Integrator, ohne neuen Vektor schlüge er auf altem Stand vor.
+    const scoped = this.settings.integratorEnabled && this.indexHealthy && !this.pause.isPaused() ? paths.filter((p) => inScope(p, this.settings.integratorFolders)) : [];
+    if (scoped.length === 0) return;
+    try {
+      for (const p of scoped) await this.proposeFor(p, false);
+      await this.saveIntegratorStore();
+      this.integratorPanel?.refresh();
+    } catch (e) { console.error("[vault-rag] integrator", e); }
   }
 
   /** Eine Einbettung je Pfad nach Ruhe. Die Ruhezeit steht in den Einstellungen und darf sich zur Laufzeit ändern: der Zeitgeber-Port liest sie beim Planen, das feste `ms` des Bausteins bleibt ungenutzt. */
@@ -1950,7 +2008,10 @@ export class VaultRetrievalApp {
     this.unloadLeftovers = left;
     this.embedAfterQuiet?.flush();
     (this.embedAfterQuiet ??= this.createEmbedQueue()).dispose();
-    const paths = this.isSwitchingIndexDir ? [] : left.filter((p) => this.mayEmbed(p));
+    this.createdAfterQuiet?.dispose();
+    const created = [...(this.createdPaths ?? [])];
+    this.createdPaths?.clear();
+    const paths = this.isSwitchingIndexDir ? [] : [...new Set([...left, ...created])].filter((p) => this.mayEmbed(p));
     if (paths.length > 0) void this.pendingQueue.addMany(paths).catch((e) => { console.error("vault-rag: ausstehende Änderungen konnten nicht vorgemerkt werden", e); });
   }
 
@@ -2058,6 +2119,9 @@ export class VaultRetrievalApp {
   }
 
   private async handleRename(newPath: string, oldPath: string): Promise<void> {
+    // Noch gesammelte neue Datei, vor dem Bündel umbenannt (neue Notiz bekommt ihren Titel, Sync legt an und benennt um): ohne Umzug läse das Bündel den alten Pfad ins Leere,
+    // und unter dem neuen gäbe es keine Zeile, die `rename` mitnehmen könnte. Die Notiz käme nie in den Index.
+    if (this.createdPaths?.delete(oldPath) === true) this.scheduleCreated(newPath);
     if (newPath.startsWith(".") || oldPath.startsWith(".")) return;
     // Vor jedem Early-Return: die Inbox muss dem Vault folgen, auch waehrend eines Index-Ordner-Wechsels.
     if (this.integratorStore.rename(oldPath, newPath)) void this.saveIntegratorStore();
@@ -2114,6 +2178,9 @@ export class VaultRetrievalApp {
     await this.runIndexOp(async () => {
       try {
         this.embeddingProgress.isEmbedding = true;
+        // Vor dem Einbetten fragen wie `runHeal`: sperrt der Guard das Schreiben ohnehin (anderes Modell, Container unlesbar), wäre jede Anfrage vergeblich.
+        const gate = await li.checkModelAgainstDisk("heal");
+        if (!gate.allowed) throw new PersistBlockedError(gate.kind ?? "model-mismatch", gate.message ?? "Persist verweigert.");
         const failed: string[] = [];
         for (const path of paths) {
           let content: string;
@@ -2214,6 +2281,7 @@ export class VaultRetrievalApp {
    * und wird geschrieben.
    */
   onunload(): void {
+    this.unloaded = true;
     this.stopIndexRuns();
     this.expireHeldOffer();
   }
@@ -2322,11 +2390,15 @@ export class VaultRetrievalApp {
     const dir = this.settings.indexDir;
     this.reindexingIndexer = li;
     const vorher = { stamps: li.stampsSnapshot(), ready: li.isReady() };   // für den gehaltenen Lauf: dann steht im Indexer nur der frische Teil
+    let altBis = 0;   // so viele Notizen waren fertig, solange noch das Modell des Plans aufgelöst war
+    let erreicht = 0;   // so viele Notizen hat der Lauf entschieden; nach einem Abbruch tragen die übrigen ihre alte Zeile
     try {
       const report = await this.underEmbedOp("reindex", () => this.whileRunning(li, () => li.reindexAll(
         allPaths,
         (p) => this.app.vault.adapter.read(p),
         (done, _indexed, tot) => {
+          if (this.embeddingModelInUse === plan.model) altBis = done;
+          erreicht = done;
           this.embeddingProgress.reindex = { done, total: tot };
           this.updateStatusBar();
           notice.setMessage(t("main.indexingProgress", done, tot));
@@ -2352,6 +2424,9 @@ export class VaultRetrievalApp {
       // geschrieben wurde nichts darüber, und `persist` verweigert es. Nach einem Abbruch zusätzlich die eigene Frage an die Platte: die Sperre des Kits greift nicht, wenn der
       // Bestand im Speicher vollständig ist, `persist("reindex")` prüft kein Modell und schriebe ihn dann über einen unlesbaren oder fremden Container.
       const platte = report.cancelled ? await li.checkModelAgainstDisk("heal") : null;
+      // Der Indexer sieht einen Abbruch nur an der Gruppengrenze. Kam er während der Pause in der letzten Gruppe, scheitert deren Anfrage (`EmbeddingPausedError`) und der Lauf endet
+      // ohne weitere Grenze: der Bericht sagt dann „gescheitert“, gemeint war „abgebrochen“.
+      const abgebrochen = report.cancelled || run.signal.aborted;
       if (report.held || (platte !== null && !platte.allowed)) {
         if (report.held) {
           if (offerWhenHeld && !report.cancelled && report.added > 0) {   // ohne eine eingebettete Notiz schriebe ein Ja nur Verlust
@@ -2361,7 +2436,7 @@ export class VaultRetrievalApp {
           this.reseedFromSearchIndex(vorher);
           await this.queueFailedNotes(report.failed);
         }
-        this.lastReindex = report.cancelled ? "cancelled" : report.added === 0 ? "failed" : "incomplete";
+        this.lastReindex = abgebrochen ? "cancelled" : report.added === 0 ? "failed" : "incomplete";
         notice.setMessage(report.held
           ? this.blockedMessage("incomplete", t("main.indexingFailed"))
           : t(platte?.kind === "unreadable" ? "main.indexingCancelledUnreadable" : "main.indexingCancelledUnchanged", report.added, total));
@@ -2370,10 +2445,21 @@ export class VaultRetrievalApp {
       this.index = li.buildIndex();
       // Ein Voll-Reindex stempelt jede Zeile; eine behaltene trägt ihren alten Stempel oder keinen (ein Abbruch mischt, dann bleibt die Zahl wie sie war).
       if (!report.cancelled) this.adoptRunStamps(li, this.index, report.kept.length);
-      await li.persist("reindex");
+      // Löste der Endpunkt im Lauf ein anderes Modell auf, stammen die Vektoren von ihm, `li` trägt aber noch den alten Namen: mit dem neuen stempeln, sonst sperrt der
+      // Modell-Guard jedes spätere Live-Schreiben. Was vor dem Wechsel gerechnet oder aus dem alten Bestand behalten wurde, geht in die Warteschlange.
+      // Auch nach einem Abbruch: der Indexer hat die Mischung schon unter dem alten Namen geschrieben, die Zeilen nach dem Wechsel stammen aber vom neuen Modell. Dann gehen
+      // zusätzlich die nicht erreichten Notizen (alte Zeilen) in die Warteschlange.
+      const stempel = report.added > 0 && this.liveIndexer !== li && this.activeEmbeddingEndpoint !== null && this.embeddingModelInUse !== plan.model
+        ? this.embeddingModelInUse || undefined : undefined;
+      if (stempel) this.index.manifest.embedding_model = stempel;
+      const nachzubetten = stempel ? [...new Set([...allPaths.slice(0, altBis), ...(report.cancelled ? allPaths.slice(erreicht) : []), ...report.kept])] : [];
+      // Totalausfall: keine Notiz neu gerechnet. Ein Schreiben gäbe dem alten Stand ein neues `built_at`, und das ist das Alter, nach dem die Auto-Heilung eine Sicherung
+      // beurteilt (`decideHealWrite`); dazu entstünde eine Sicherung ohne neuen Inhalt. Ist die Platte unlesbar oder fremd, wird wie bisher geschrieben.
+      const nichtsNeues = !report.cancelled && report.added === 0 && report.failed.length > 0 && (await li.checkModelAgainstDisk("heal")).allowed;
+      if (!nichtsNeues) await li.persist("reindex", stempel);
       this.indexHealthy = true;
       this.refresh();
-      void this.snapshotIndex();
+      if (!nichtsNeues) void this.snapshotIndex();
       // Notizen, deren Embedding im Lauf scheiterte (Anfrage zu lang, Frist, Endpunkt gestört), tragen ihre alte Zeile oder fehlen: sie in die Warteschlange legen (der 60-s-Drain
       // holt sie) und es sagen, statt „Vault indiziert“ zu melden (Doku-Vault, 2026-11-21: eine 76-KB-Notiz fehlte still).
       // Ersetzte `applyEmbeddingResolution` den Indexer im Lauf, trägt `this.liveIndexer` noch den Stand von vor dem Lauf: das nächste Live-Ereignis schriebe ihn über den Endstand
@@ -2384,9 +2470,9 @@ export class VaultRetrievalApp {
         gesaet.init(this.index, li.stampsSnapshot());
         this.liveIndexer = gesaet;
       }
-      await this.queueFailedNotes(report.failed);
-      this.lastReindex = report.cancelled ? "cancelled" : report.failed.length === 0 ? "ok" : report.added === 0 ? "failed" : "incomplete";
-      notice.setMessage(report.cancelled
+      await this.queueFailedNotes([...report.failed, ...nachzubetten]);
+      this.lastReindex = abgebrochen ? "cancelled" : report.failed.length === 0 ? "ok" : report.added === 0 ? "failed" : "incomplete";
+      notice.setMessage(abgebrochen
         ? t("main.indexingCancelled", report.added, total)
         : report.failed.length > 0
           ? t("main.indexingCompleteWithFailures", report.added, report.failed.length) + (report.kept.length > 0 ? t("main.indexingKeptSuffix", report.kept.length) : "")
@@ -2476,6 +2562,14 @@ export class VaultRetrievalApp {
     if (this.heldOffer !== offer) { new Notice(t("main.heldExpired"), 10000); return; }   // während der Prüfung verfallen
     this.expireHeldOffer();
     if (refusal !== null) { new Notice(refusal, 10000); return; }
+    // Das Ja ersetzt den Stand auf der Platte. Die letzte Sicherung stammt vom Laden oder vom letzten Lauf, nicht von den Änderungen seither: erst sichern, sonst nicht schreiben.
+    // Direkt `writeSnapshot`: `snapshotIndex` überspringt einen als ungesund markierten Index (so steht er nach einem geblockten Drain) und ist hier nicht wiedereintrittsfähig.
+    // Bei unlesbarer Datei (`atRisk === null`) gibt es nichts zu sichern.
+    if (offer.atRisk !== null) {
+      const saved = await this.writeSnapshot();
+      if (saved === null) { new Notice(t("main.heldNoBackup"), 10000); return; }
+      this.replacedBackup = saved;   // die Rotation nach dem Schreiben darf sie nicht entfernen
+    }
     try {
       await offer.li.persist("reindex", undefined, { acceptIncomplete: true });
     } catch (e) {
@@ -2844,27 +2938,21 @@ export class VaultRetrievalApp {
       jsonrpc: "2.0", id: 1, method: "initialize",
       params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vault-retrieval-selfcheck", version: this.manifest.version } },   // i18n-exempt: JSON-RPC-Client-Kennung (Protokoll, kein UI-Text)
     });
-    try {
-      const raced = await withTimeout(
-        requestUrl({
-          url, method: "POST", throw: false,
-          headers: {
-            "Authorization": `Bearer ${this.settings.mcpToken}`,
-            [MCP_SELF_HEADER]: "1",   // der Selbsttest ist kein verbundener Client (Hinweis beim Token-Wechsel)
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-          },
-          body,
-        }),
-        5000,
-        window,
-      );
-      if (raced.timedOut) return classifySelfCheck({ networkError: true, status: 0, bodyText: "" });
-      return classifySelfCheck({ networkError: false, status: raced.value.status, bodyText: raced.value.text });
-    } catch (e) {
-      console.warn("vault-rag: MCP-Selbsttest fehlgeschlagen", e);
+    const r = await requestWithTimeout({
+      url, method: "POST",
+      headers: {
+        "Authorization": `Bearer ${this.settings.mcpToken}`,
+        [MCP_SELF_HEADER]: "1",   // der Selbsttest ist kein verbundener Client (Hinweis beim Token-Wechsel)
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+      },
+      body,
+    }, { timeoutMs: 5000 });
+    if (!r.ok && r.kind !== "http") {
+      console.warn("vault-rag: MCP-Selbsttest fehlgeschlagen", r.message);
       return classifySelfCheck({ networkError: true, status: 0, bodyText: "" });
     }
+    return classifySelfCheck({ networkError: false, status: r.status, bodyText: r.text });
   }
 
   /** Startet den Server, wenn aktiviert und Desktop. Idempotent (stoppt vorher).

@@ -1,11 +1,13 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/integrator.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/integrator.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Vorschlagslogik des Integrators (Spec §3): Kandidaten aus dem Index, deterministisch
 // gefiltert, kein LLM, kein Netz. Obsidian-frei; die Ports kommen aus main.ts.
 import type { RelatedResult } from "./retrieval_facade";
 import type { LinkProposal } from "./integrator_store";
 import { wikilinkOf } from "../../../kit/frontmatter";
 
-/** djb2 des Notiztexts (Stale-Guard des Integrators; Smart Apply vergleicht seit Welle 34 den Text selbst, `swapNote`). */
+/** djb2 des Notiztexts (Stale-Guard des Integrators; Smart Apply vergleicht seit Welle 34 den Text selbst, `swapNote`).
+ *  Bewusst nicht `fnv1a32Hex`: der Wert steht mit jedem Vorschlag in `integrator.json` und gilt über `proposeLinks`/`applyLink` der Plugin-API als `noteHash`;
+ *  ein anderer Hash machte alle gespeicherten Vorschläge „veraltet“. */
 export function hashText(s: string): number {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;

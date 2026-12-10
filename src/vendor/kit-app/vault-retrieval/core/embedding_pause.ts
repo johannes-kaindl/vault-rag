@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/embedding_pause.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/embedding_pause.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Pause-Schalter für Embeddings (Spec 2026-09-17/18, Entscheidungen E2–E7): gilt pro Rechner (localStorage, alle Vaults),
  *  überlebt Neustarts und hält JEDEN Embedding-Aufruf an. Obsidian-frei; der Speicher wird injiziert, damit der Kern in Node
  *  testbar bleibt. Pause ist eine Entscheidung, kein Fehler: Aufrufer zeigen `paused`, nie `offline`. */
@@ -68,10 +68,12 @@ export class EmbeddingPause {
   }
 
   /** Löst sich auf, sobald nicht (mehr) pausiert ist — sofort, wenn es nicht pausiert ist. */
-  whenResumed(): Promise<void> {
-    if (!this.read()) return Promise.resolve();
+  whenResumed(signal?: AbortSignal): Promise<void> {
+    if (!this.read() || signal?.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      const off = this.subscribe((paused) => { if (!paused) { off(); resolve(); } });
+      const done = (): void => { off(); signal?.removeEventListener("abort", done); resolve(); };
+      const off = this.subscribe((paused) => { if (!paused) done(); });
+      signal?.addEventListener("abort", done, { once: true });
     });
   }
 
@@ -79,12 +81,15 @@ export class EmbeddingPause {
    *  weitergeht (Indexer: ein Reindex steht an der Gruppengrenze, das Ergebnis ist danach Zeile für Zeile dasselbe wie ohne Pause);
    *  `throw` scheitert sofort mit `EmbeddingPausedError` (Abfragen, die eine Antwort brauchen). `beforeCall` läuft erst, wenn der
    *  Aufruf wirklich hinausgeht (Zähler). Methode statt freier Funktion: das Gate gehört zum Pause-Zustand, kein anderes Plugin hat einen. */
-  gate(inner: () => Embedder, whenPaused: "wait" | "throw", beforeCall?: (texts: number) => void): Embedder {
+  gate(inner: () => Embedder, whenPaused: "wait" | "throw", beforeCall?: (texts: number) => void, abortSignal?: () => AbortSignal | undefined): Embedder {
     return {
       embed: async (texts, opts) => {
         if (this.isPaused()) {
           if (whenPaused === "throw") throw new EmbeddingPausedError();
-          await this.whenResumed();
+          const signal = abortSignal?.();
+          await this.whenResumed(signal);
+          // Abgebrochen statt fortgesetzt: die Pause gilt weiter, also geht auch jetzt keine Anfrage hinaus.
+          if (signal?.aborted) throw new EmbeddingPausedError();
         }
         beforeCall?.(texts.length);
         return inner().embed(texts, opts);

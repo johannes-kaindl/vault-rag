@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/request_text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/request_text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus lingotuner/src/core/request-text.ts, 2026-09-30 (nur `requestText`; die Abweichungs-Texte liefert seit der Verbindung das Kit)
 import { t } from "../../../kit/i18n";
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/index_notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/index_notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Die Meldungen nach dem Laden des Index (obsidian-frei, in Node getestet): wann das Fenster „Index vervollständigen“
  * erscheint, und wann ein immer wiederkehrender Pfad nur noch einmal als Befund steht. Den Schnitt der Pfadliste (`MAX_PATHS_IN_NOTICE`) macht

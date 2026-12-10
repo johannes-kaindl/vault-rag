@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vault Retrieval als App im Kit (Welle 42): Index über den Vault (Embeddings über den konfigurierten Endpunkt), verwandte Notizen, semantische Suche, Chat mit Kontext, Smart Apply, Umformatieren,
  *  Verlinkungs-Vorschläge, Einstellungs-Tab, Befehle, Obsidian-CLI, MCP-Server und die Plugin-API (Kit-Vertrag `tool-provider`). Das Plugin trägt nur noch Manifest, `main.ts` (`extends Plugin`, ruft
  *  `mountVaultRetrieval`), `styles.css` (Kopie von `VAULT_RETRIEVAL_CSS` aus `./css`, nicht aus diesem Index), Doku, den GUI-Smoke und den Messrahmen; vendort wird `src/apps/vault-retrieval/` über

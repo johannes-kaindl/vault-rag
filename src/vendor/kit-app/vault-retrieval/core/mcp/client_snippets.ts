@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/mcp/client_snippets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/mcp/client_snippets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Setup-Snippets für externe MCP-Clients. Rein datengetrieben (URL + Token rein, String raus),
  *  obsidian-frei → in Node testbar. Servername überall "vault-retrieval".
  *  `label` trägt einen `labelKey` statt des fertigen Textes (wie `reformat_transforms.ts`) —

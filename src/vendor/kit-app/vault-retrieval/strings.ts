@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -125,6 +125,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "main.indexingCompleteWithFailures": "Vault indexed: {0} notes. {1} could not be embedded and are queued for a retry.",
   "main.indexingKeptSuffix": " {0} of them keep their previous entry.",
   "main.heldExpired": "Vault Retrieval: This question is out of date, nothing was written. Run \"Reindex vault\" again if needed.",
+  "main.heldNoBackup": "⚠ Vault Retrieval: Could not back up the current index, nothing was written. Run \"Reindex vault\" again.",
   "main.heldIndexChanged": "⚠ Vault Retrieval: The index file has changed since the run, nothing was written. Run \"Reindex vault\" again.",
   "main.heldIndexUnreadable": "⚠ Vault Retrieval: The index file cannot be read right now, nothing was written. Wait for sync to finish, then run \"Reindex vault\" again.",
   "main.heldWritten": "Vault Retrieval: Index written with {0} notes. The missing ones are queued for a retry.",
@@ -376,7 +377,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.robustness.restoreBackup.desc": "Device-local backups of the index (recent ones dense, older ones thinned out). Replaces the current index.",
   "settings.robustness.reindex.desc": "Rebuilds the complete index from scratch — the last resort.",
   "settings.robustness.reindexConfirm.title": "Reindex vault?",
-  "settings.robustness.reindexConfirm.message": "All notes will be re-embedded — this can take a while. Your existing index remains intact until indexing completes fully.",
+  "settings.robustness.reindexConfirm.message": "All notes will be re-embedded — this can take a while. The index file is updated while the run is going (an intermediate save every 250 notes); notes not yet reached keep their previous entry.",
   "settings.robustness.reindexConfirm.confirmLabel": "Reindex",
   "settings.robustness.reindexConfirm.cancelLabel": "Cancel",
   "settings.mcp.group": "MCP server",
@@ -680,6 +681,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "main.indexingCompleteWithFailures": "Vault indiziert: {0} Notizen. {1} ließen sich nicht einbetten und stehen für einen neuen Versuch in der Warteschlange.",
   "main.indexingKeptSuffix": " {0} davon behalten ihren bisherigen Eintrag.",
   "main.heldExpired": "Vault Retrieval: Diese Frage ist überholt, es wurde nichts geschrieben. Bei Bedarf „Vault neu indizieren“ erneut ausführen.",
+  "main.heldNoBackup": "⚠ Vault Retrieval: Der jetzige Index ließ sich nicht sichern, es wurde nichts geschrieben. „Vault neu indizieren“ erneut ausführen.",
   "main.heldIndexChanged": "⚠ Vault Retrieval: Die Index-Datei hat sich seit dem Lauf geändert, es wurde nichts geschrieben. „Vault neu indizieren“ erneut ausführen.",
   "main.heldIndexUnreadable": "⚠ Vault Retrieval: Die Index-Datei ist gerade nicht lesbar, es wurde nichts geschrieben. Das Ende der Synchronisation abwarten, dann „Vault neu indizieren“ erneut ausführen.",
   "main.heldWritten": "Vault Retrieval: Index mit {0} Notizen geschrieben. Die fehlenden stehen für einen neuen Versuch in der Warteschlange.",
@@ -927,7 +929,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.robustness.restoreBackup.desc": "Geräte-lokale Sicherungen des Index (neuere dicht, ältere ausgedünnt). Ersetzt den aktuellen Index.",
   "settings.robustness.reindex.desc": "Baut den kompletten Index von Grund auf neu — der letzte Ausweg.",
   "settings.robustness.reindexConfirm.title": "Vault neu indizieren?",
-  "settings.robustness.reindexConfirm.message": "Alle Notizen werden neu eingebettet — das kann dauern. Dein bestehender Index bleibt erhalten, bis die Indizierung vollständig durchläuft.",
+  "settings.robustness.reindexConfirm.message": "Alle Notizen werden neu eingebettet — das kann dauern. Die Index-Datei wird schon während des Laufs geschrieben (alle 250 Notizen ein Zwischenstand); noch nicht erreichte Notizen behalten ihren bisherigen Eintrag.",
   "settings.robustness.reindexConfirm.confirmLabel": "Neu indizieren",
   "settings.robustness.reindexConfirm.cancelLabel": "Abbrechen",
   "settings.mcp.group": "MCP-Server",

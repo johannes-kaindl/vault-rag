@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/index_store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/index_store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Pure-core (obsidian-frei): Lade-/Migrations-Wahrheit für den Container-Index.
 // Container-first; Legacy-Tripel (Prä-0.18) wird byte-level in den Container repackt
 // (kein Umweg über Float — keine Re-Quantisierung) und erst nach parseIndex-Beweis

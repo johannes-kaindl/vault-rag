@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/lab_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/lab_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Lab-Client selbst kommt aus dem Kit (src/vendor/kit-obsidian/lab-client.ts, obsidian-kit 0.42.0+).
 // Lokal bleibt genau eine Funktion — das Rezept (obsidian-kit/MIGRATION.md § 0.42.0 lab-client) nennt sie ausdruecklich.
 

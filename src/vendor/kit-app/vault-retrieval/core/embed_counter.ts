@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/embed_counter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/embed_counter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Zähler je Aufrufer für Embedding-Anfragen (Task „Woher kommen 10–18 Embedding-Anfragen pro Minute“, Welle 22).
  *  Reine Instrumentierung: sie zählt Texte je Etikett mit Zeitstempel und rechnet daraus Summen und Rate im Fenster.
  *  Obsidian-frei. Gemessen wird später am echten Modell (Modell-Runde); hier steht nur das Werkzeug. */

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Aktionen des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, angemeldet über obsidian-kit `registerCliActions`).
  *
  *  Die Handler übersetzen nur: Parameter hinein, `CliOutcome` heraus. Gelesen wird über die Plugin-API v1 (`related`, `search`, `status`),
@@ -114,7 +114,7 @@ function related(host: CliHost): CliAction {
 function search(host: CliHost): CliAction {
   return {
     name: "search",
-    description: "Semantic search over the index. Sends the query to the embedding endpoint and waits for its answer; that request has no deadline of its own.",
+    description: "Semantic search over the index. Sends the query to the embedding endpoint and gives up if it has not answered after 30 seconds.",
     writes: false,
     params: [{ name: "query", value: "<text>", required: true, description: "What to search for." }, ...LIST_PARAMS],
     run: async (call) => {
@@ -239,7 +239,7 @@ function reindex(host: CliHost): CliAction {
     writes: true,
     dryRun: true,
     confirm: "overwrite",
-    writesTo: { description: "The index folder of the plugin settings; a finished run also keeps a backup in the plugin folder.", state: "index_folder" },
+    writesTo: { description: "The index folder of the plugin settings; a run that writes the index also keeps a backup in the plugin folder.", state: "index_folder" },
     runs: { state: "reindexing", cancel: "reindex-cancel", last: "last_reindex" },
     preview: () => {
       checkReindexPossible(host);

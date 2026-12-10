@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // smart_apply.ts — Orchestrator for the Smart Apply feature. Pure-core, no obsidian import.
 import {
   parseFrontmatter,
@@ -56,6 +56,8 @@ export interface SmartApplyDeps {
   embed: (text: string) => Promise<Float32Array>;
   search: (vec: Float32Array, opts: { k: number; minSim: number; exclude: string[] }) => { path: string; score: number }[];
   typeOf: (path: string) => Promise<string | null>;
+  /** Der wirksame Vorlagenordner, vom RAG-Vote ausgeschlossen (`DetectDeps.templateDir`). */
+  templateDir: () => Promise<string>;
   /** `app`-Referenz nur für das llm-lab-Tracing (`readLabApi`) — obsidian-frei gehalten,
    *  deshalb `unknown` statt eines `App`-Imports (siehe `lab_client.ts`). */
   app: () => unknown;

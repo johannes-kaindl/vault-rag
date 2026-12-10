@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/reformat_prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/reformat_prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ChatMessage } from "../obsidian/chat_client";
 
 export type LlmFormat = "to-list" | "to-prose" | "to-table" | "to-mermaid" | "freetext";

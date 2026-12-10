@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/chat-archive-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/chat-archive-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The store of the chat history: one `.json` per chat in a vault folder, through a narrow adapter (`app.vault.adapter` satisfies it).
  *  **No `obsidian` import** (decision of the master F-G2, 2026-10-27): adapter, clock and `normalizePath` come as parameters, so that
  *  Koda uses the same store with `payloadType: "koda-log/1"`. The dialog (`SuggestModal`) and the settings rows live in their own files
@@ -320,7 +320,7 @@ function renderChatNote(record: ChatRecord, strings: ChatArchiveStrings): string
     for (const e of round.entries) {
       if (e.kind !== "assistant") continue;
       if (e.reasoning.trim() !== "") {
-        const lines = neutralizeModelMarkdown(e.reasoning).split(/\r?\n/).map((l) => `> ${l}`);
+        const lines = neutralizeModelMarkdown(e.reasoning).split(/\r\n|\r|\n/).map((l) => `> ${l}`);
         parts.push([`> [!note]- ${strings.exportThinking}`, ...lines].join("\n"));
       }
       if (e.text.trim() !== "") parts.push(`## ${strings.exportAnswer}\n\n${neutralizeModelMarkdown(e.text)}`);

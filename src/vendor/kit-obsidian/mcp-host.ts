@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/mcp-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/obsidian/mcp-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Platform } from "obsidian";
 import { isAuthorized } from "../kit/mcp-auth";
 import { errorMessage } from "../kit/error-message";
@@ -19,8 +19,8 @@ import { errorMessage } from "../kit/error-message";
  *  - **Pfad genau `/mcp`** statt `startsWith("/mcp")` (vault-rag nahm auch `/mcpx`).
  *  - **413 und 400** sind neu (vault-rag las jeden Body unbegrenzt und beantwortete kaputtes JSON mit 500 und der Fehlermeldung).
  *  - **Das SDK ist nicht im Kit.** Der Wirt kennt nur die zwei Formen, die er braucht (`McpServerLike`, `McpTransportLike`); `createServer` und `createTransport` reichen das Plugin mit seinem SDK herein, in der
- *    Regel `() => registerTools(new McpServer({ name, version }))` und `(o) => new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableDnsRebindingProtection: true, allowedHosts: o.allowedHosts })`.
- *    Grund: Die Werkzeuge brauchen das SDK im Plugin ohnehin (Schemata mit `zod`), und das Kit bleibt ohne Laufzeit-Abhängigkeit; der Wirt prüft `Host` zusätzlich selbst, ohne sich auf die Option des SDK zu verlassen.
+ *    Regel `() => registerTools(new McpServer({ name, version }))` und `() => new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })`.
+ *    Grund: Die Werkzeuge brauchen das SDK im Plugin ohnehin (Schemata mit `zod`), und das Kit bleibt ohne Laufzeit-Abhängigkeit. Den `Host` prüft der Wirt selbst, bevor es einen Transport gibt; die SDK-Optionen `enableDnsRebindingProtection`/`allowedHosts` sind dort als veraltet markiert und unnötig.
  *
  *  **Der Start ist ein Wert, keine Ausnahme** (`McpHostStartResult`, wie die Nachbar-Verträge): ein belegter Port ist `{ ok: false, reason: "port-in-use", port, tried }`, damit die Statuszeile der Einstellungen den
  *  Konflikt und den Port zeigen kann (eine Notice von 8 Sekunden verschwindet, der Client bekommt den 401 des fremden Servers; gemessen 2026-12-01, drei Vaults auf Port 8123). Mit `searchPorts: n` versucht der
@@ -63,7 +63,7 @@ export interface McpHostOptions<T extends McpTransportLike> {
   token: string;
   /** Ein frischer MCP-Server je Anfrage, mit den Werkzeugen des Plugins. */
   createServer(): McpServerLike<T> | Promise<McpServerLike<T>>;
-  /** Ein frischer zustandsloser Transport je Anfrage; `allowedHosts` ist die Liste, die der Wirt selbst prüft, für `allowedHosts` des SDK. */
+  /** Ein frischer zustandsloser Transport je Anfrage. `allowedHosts` ist die Liste, die der Wirt selbst schon geprüft hat; der Transport muss sie nicht beachten (die SDK-Option dafür ist veraltet). */
   createTransport(o: { allowedHosts: string[] }): T;
   /** Größtes erlaubtes Body-Maß in Bytes (Standard 1 MiB). */
   maxBodyBytes?: number;

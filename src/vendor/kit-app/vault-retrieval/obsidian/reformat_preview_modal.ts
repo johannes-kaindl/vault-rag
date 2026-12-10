@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/reformat_preview_modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/reformat_preview_modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, ButtonComponent, Notice } from "obsidian";
 import { waitingMessage, truncationKey, canApplyWithoutReview } from "../core/reformat_progress";
 import { t } from "../../../kit/i18n";

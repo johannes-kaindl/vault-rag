@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/protect_markup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/protect_markup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus wikijs-maintainer/src/core/links.ts, 2026-09-30 (Wikilink-/Embed-Regex, Embed zuerst)
 //
 // Schutz geschuetzter Markdown-Stellen beim LLM-Umformulieren (Welle 14).

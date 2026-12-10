@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/mcp/tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/mcp/tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Hit } from "../../../../kit/vector-index";
+import { machineReadText } from "../../../../kit/machine-read";
 import { RetrievalFacade } from "../retrieval_facade";
 
 export interface HitList { hits: { path: string; score: number }[] }
@@ -32,6 +33,7 @@ export class McpTools {
     const r = await this.facade.readNote(a.path);
     if (r.kind === "invalid") throw new Error(r.reason);
     if (r.kind === "not-found") throw new Error(`Note not found: "${a.path}"`);
-    return { path: a.path, content: r.text };
+    // Ein Client ist ein maschineller Leser: offene Änderungsmarken liest er in abgelehnter Form (ein nicht angenommener Vorschlag steuert nichts). Es gibt kein Schreib-Werkzeug, das den rohen Stand bräuchte.
+    return { path: a.path, content: machineReadText(r.text) };
   }
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/obsidian/mcp/host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/mcp/host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der MCP-Server des Plugins: Sicherheit (Loopback, Bearer, Host-Prüfung, Größenlimit) und Lebenslauf trägt der Kit-Wirt `startMcpHost`; hier stehen nur das SDK und die Werkzeuge.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -30,6 +30,7 @@ export function startVaultMcpHost(o: VaultMcpHostOptions): Promise<McpHostStartR
       registerTools(server, o.tools);
       return server;
     },
-    createTransport: ({ allowedHosts }) => new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableDnsRebindingProtection: true, allowedHosts }),
+    // Den DNS-Rebinding-Schutz (Host-Kopfzeile) prüft der Kit-Wirt selbst, vor Token und Body; die gleichnamigen Optionen des SDK-Transports sind veraltet und hätten dasselbe ein zweites Mal geprüft.
+    createTransport: () => new StreamableHTTPServerTransport({ sessionIdGenerator: undefined }),
   });
 }

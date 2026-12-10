@@ -1,4 +1,6 @@
-// vendored from code-kit@0.115.0, src/ts/pure/mcp-auth.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/mcp-auth.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { bytesToHex } from "./bytes-hex";
+
 /** Source of random bytes: fills the whole array it is given. The default of {@link generateToken} is `crypto.getRandomValues`; a caller
  *  injects its own (a fixed one in a test, a host-specific one where no global `crypto` exists). */
 export type FillRandomBytes = (bytes: Uint8Array) => void;
@@ -24,7 +26,7 @@ export function generateToken(fill?: FillRandomBytes): string {
   if (bytes.every((b) => b === 0)) {
     throw new Error("generateToken: the random source left the buffer empty");
   }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(bytes);
 }
 
 /** Whether a request carries the right bearer token: `authHeader` must be exactly `Bearer <token>` (that case, one space).

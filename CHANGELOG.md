@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.58.0] — 2026-12-10
+
+### Added
+
+- Plugin API: `proposeLinks` also returns a `noteHash`, and `applyLink(path, target, { noteHash })` writes only if the note is still in that state (otherwise it answers `stale`). Callers have to let the user confirm a link before applying it.
+
+### Changed
+
+- Search queries now carry the query prefix of the embedding model's family, which finds more relevant notes with models such as Qwen3-Embedding. Your existing index stays valid.
+- A search gives up after 30 seconds when the embedding endpoint does not answer, and reports it as offline. Indexing has no such limit.
+- Many new files arriving at once (sync, git) are embedded as one batch and the index is written once.
+- Internal: shared library updated to obsidian-kit 0.145.0 and code-kit 0.120.0.
+
+### Fixed
+
+- Newly created notes are indexed, and notes re-created by sync, git or a mirror no longer drop out of the index.
+- Reindexing is safer: you can cancel while it is paused; **Write anyway** after an incomplete rebuild first backs up the index it replaces; a rebuild in which no note could be embedded leaves the index file untouched; and the index carries the name of the model that actually computed it, even if you switch models during the run.
+- Unaccepted suggestions (open change marks in a note) are no longer sent to MCP clients or to the chat model.
+- Marking a changed note for indexing no longer fails in a vault that has no index folder yet, and nothing is embedded while writing to the index is blocked.
+- Unloading the plugin before an automatic index recovery has started no longer starts it.
+- Smart Apply skips your configured templates folder when detecting the note type, and `type: meeting` selects the "Meeting note" template.
+- Inserting in the middle of a table row, quote, callout or unclosed frontmatter line puts the text at the end of that line instead of splitting it.
+- The placeholder of the API key field in the endpoint list has more room.
+
 ## [0.57.0] — 2026-12-06
 
 ### Added

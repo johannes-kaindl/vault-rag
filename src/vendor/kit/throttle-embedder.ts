@@ -1,8 +1,9 @@
-// vendored from code-kit@0.115.0, src/ts/pure/throttle-embedder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/throttle-embedder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: vault-rag task "Reindex drosseln — kurze Embedding-Anfragen warten hinter Batches bis zu 30 s auf dem geteilten Ollama" (2026-11-06; decision
 // Breite-Master 2026-11-15, confirmed 2026-11-18: a kit wrapper, no local build in vault-rag). Sits next to `embeddings-client` (the `Embedder` interface).
 
-import type { Embedder } from "./embeddings-client";
+import type { EmbedCallOptions, Embedder } from "./embeddings-client";
+import type { EmbedRole } from "./embed-prefix";
 import { abortError } from "./race-abort";
 
 /** `throttleEmbedder(embedder, opts)`: the same `Embedder`, but with one call at a time and a rest after each call, so a runner that serves several clients
@@ -45,6 +46,7 @@ interface Entry {
   offset: number;
   piece: string[];
   signal: AbortSignal | undefined;
+  role: EmbedRole | undefined;
   results: Float32Array[];
   resolve(r: Float32Array[]): void;
   reject(e: unknown): void;
@@ -106,7 +108,7 @@ export function throttleEmbedder(embedder: Embedder, opts: ThrottleOptions): Emb
         let failed = false;
         let got: Float32Array[] = [];
         try {
-          got = await embedder.embed(entry.piece, entry.signal ? { signal: entry.signal } : undefined);
+          got = await embedder.embed(entry.piece, entry.signal || entry.role ? { ...(entry.signal ? { signal: entry.signal } : {}), ...(entry.role ? { role: entry.role } : {}) } : undefined);
         } catch (e) {
           failed = true;
           detach(entry);
@@ -140,12 +142,12 @@ export function throttleEmbedder(embedder: Embedder, opts: ThrottleOptions): Emb
   }
 
   return {
-    embed(texts: string[], callOpts?: { signal?: AbortSignal }): Promise<Float32Array[]> {
+    embed(texts: string[], callOpts?: EmbedCallOptions): Promise<Float32Array[]> {
       const signal = callOpts?.signal;
       if (signal?.aborted) return Promise.reject(abortError(WAIT_ABORTED));
       if (texts.length === 0) return Promise.resolve([]);
       return new Promise<Float32Array[]>((resolve, reject) => {
-        enqueue({ texts, offset: 0, piece: pieceOf(texts, 0), signal, results: [], resolve, reject });
+        enqueue({ texts, offset: 0, piece: pieceOf(texts, 0), signal, role: callOpts?.role, results: [], resolve, reject });
       });
     },
   };

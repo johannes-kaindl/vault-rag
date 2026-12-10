@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isFolderNote } from "../../../kit/vault-path";
 import { parseFrontmatter } from "./frontmatter";
 import { locateFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
@@ -97,15 +97,29 @@ export function templateFilesUnder(mdPaths: string[], dir: string): string[] {
   return mdPaths.filter(p => p.startsWith(prefix) && !isFolderNote(p));
 }
 
-/** Findet das Template, dessen Basename (ohne Verzeichnis/.md) zum Typ passt — emoji/case-normalisiert. */
+/** Wie `normalizeType`, aber die Wortgrenzen bleiben stehen. */
+function typeWords(s: string): string {
+  return s
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+/** Findet das Template, dessen Basename (ohne Verzeichnis/.md) zum Typ passt — emoji/case-normalisiert. Ohne genauen Treffer zählt der Name, der mit dem Typ beginnt
+ *  (`meeting` → „Meeting note“), nur an der Wortgrenze und nur, wenn es genau einer ist; sonst entscheidet die Rangliste. */
 export function resolveTemplateForType(type: string, templates: string[]): string | null {
   const want = normalizeType(type);
   if (!want) return null;
-  for (const path of templates) {
-    const base = path.replace(/^.*\//, "").replace(/\.md$/i, "");
-    if (normalizeType(base) === want) return path;
-  }
-  return null;
+  const baseOf = (path: string): string => path.replace(/^.*\//, "").replace(/\.md$/i, "");
+  const exact = templates.find(path => normalizeType(baseOf(path)) === want);
+  if (exact !== undefined) return exact;
+  const lead = typeWords(type);
+  const starting = templates.filter(path => {
+    const base = typeWords(baseOf(path));
+    return base.startsWith(lead) && /^[ \-_.(]/.test(base.slice(lead.length));
+  });
+  return starting.length === 1 ? starting[0]! : null;
 }
 
 export type SuggestionSource = "frontmatter" | "rag" | "none";
@@ -119,6 +133,8 @@ export interface DetectDeps {
   embed: (text: string) => Promise<Float32Array>;
   search: (vec: Float32Array, opts: { k: number; minSim: number; exclude: string[] }) => { path: string; score: number }[];
   typeOf: (p: string) => Promise<string | null>;
+  /** Der wirksame Vorlagenordner (mit Schrägstrich am Ende): die Vorlagen selbst stimmen beim RAG-Vote nicht mit. */
+  templateDir: () => Promise<string>;
 }
 
 const NONE: TypeSuggestion = { type: null, templatePath: null, source: "none", confidence: "no" };
@@ -141,7 +157,7 @@ export async function detectType(notePath: string, deps: DetectDeps): Promise<Ty
   const { body } = splitFrontmatter(text);
   try {
     const vec = await deps.embed(body);
-    const hits = deps.search(vec, { k: RAG_K, minSim: RAG_MIN_SIM, exclude: ["Templates/"] });
+    const hits = deps.search(vec, { k: RAG_K, minSim: RAG_MIN_SIM, exclude: [await deps.templateDir()] });
     const votes = new Map<string, number>();
     for (const h of hits) {
       let t: string | null;

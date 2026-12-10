@@ -186,8 +186,8 @@ if (api?.apiVersion === 1 && api.status().indexed) {
 | `status()` | `{ apiVersion, indexed, noteCount }` | Synchronous and **network-free** — meant for "can I offer retrieval at all?". Says nothing about endpoint reachability; that would need a request. |
 | `search(query, opts?)` | `Promise<Result>` | Text → semantically similar notes. Needs a reachable embedding endpoint. |
 | `related(path, opts?)` | `Promise<Result>` | Note → related notes. Straight from the index: no network, works offline and on mobile. |
-| `proposeLinks(path)` | `Promise<LinkResult>` | Link candidates for a note (Integrator, opt-in): index only, filtered for already-linked and rejected targets. **Computes only** — nothing lands in the inbox; the caller decides. |
-| `applyLink(path, target)` | `Promise<ApplyResult>` | Writes **one** wikilink into the note in the configured mode (section or frontmatter property), immediately and without the inbox's stale guard — the caller holds the state. Idempotent: `changed: false` if the link is already there. |
+| `proposeLinks(path)` | `Promise<LinkResult>` | Link candidates for a note (Integrator, opt-in): index only, filtered for already-linked and rejected targets. **Computes only** — nothing lands in the inbox; the caller decides. The result carries a `noteHash` of the note it was computed from. |
+| `applyLink(path, target, opts?)` | `Promise<ApplyResult>` | Writes **one** wikilink into the note in the configured mode (section or frontmatter property), immediately. With `{ noteHash }` from `proposeLinks` it writes only if the note is still in that state and answers `stale` otherwise; without it there is no stale guard. The caller has to let the user confirm the link before applying it. Idempotent: `changed: false` if the link is already there. |
 
 `Result` is either `{ ok: true, hits: [{ path, score }] }` or `{ ok: false, reason }` with `reason` one of `"no-index"`, `"offline"` or `"not-indexed"` (the latter carries the `path`). **These calls never throw** — expected states are values, and `reason` is a machine-readable code, never translated prose, so the caller phrases its own message.
 

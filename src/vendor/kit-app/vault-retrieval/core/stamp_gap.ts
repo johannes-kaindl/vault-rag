@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/stamp_gap.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/stamp_gap.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Die Stempel-Lücke des geladenen Index (obsidian-frei, in Node getestet): wie viele Zeilen den Stempel `[0, 0]` tragen und was die
  * Index-Zustand-Zeile in den Einstellungen dazu sagt.

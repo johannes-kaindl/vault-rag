@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/vault-retrieval/core/retrieval_facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/retrieval_facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import {
   RetrievalFacade as KitRetrievalFacade, type RetrievalDeps as KitRetrievalDeps,
   type EmbedResult, type EmptyResult, type SearchResult, type VecSearchResult, type RelatedResult, type RetrieveOverrides,
@@ -6,6 +6,8 @@ import {
 import type { RetrieveOpts } from "../../../kit/vector-index";
 import { normalizeRelPath } from "../../../kit/rel-path";
 import { chunkMarkdown } from "../../../kit/chunker";
+import { embedPrefixesFor, withEmbedPrefix, type EmbedRole } from "../../../kit/embed-prefix";
+import { withTimeout, type TimeoutTimers } from "../../../kit/timeout";
 
 export type {
   RetrieveOverrides, EmbedResult, EmptyResult, SearchResult, VecSearchResult, RelatedResult,
@@ -18,7 +20,15 @@ export interface RetrievalDeps extends KitRetrievalDeps {
   /** Embedding pausiert (Spec 2026-09-17, E3)? Dann antworten `embedQuery` und `search` mit `paused`, BEVOR der Ready-Check
    *  oder ein Embedding-Aufruf läuft. Fehlt der Anschluss: nie pausiert. */
   isPaused?: () => boolean;
+  /** Das Modell, das einbettet: bestimmt den Präfix der Suchanfrage (code-kit `embed-prefix`). Fehlt der Anschluss: kein Präfix. */
+  queryModel?: () => string;
+  /** Zeitgeber der Frist für die Suchanfrage (`SEARCH_EMBED_TIMEOUT_MS`). Fehlt der Anschluss: keine Frist. */
+  timers?: TimeoutTimers;
 }
+
+/** So lange wartet eine Suchanfrage (Panel, Plugin-API, MCP, CLI) auf den Embedding-Endpunkt, danach `offline`. Über den 12 bis 23 s, die ein geteilter Ollama unter Last für eine Einzelanfrage
+ *  brauchte (code-kit `embeddings-client`, 2026-10-10), und unter den mindestens 60 s, die das Obsidian-CLI auf einen Befehl wartet. Gilt nicht für Notiz-Texte (Index, Reindex, Vorlagen-Ranking). */
+export const SEARCH_EMBED_TIMEOUT_MS = 30_000;
 
 /** Pause ist eine Entscheidung des Nutzers, kein Ausfall: ein eigener Zustand neben `offline`, nie dahinein gefaltet. */
 export type PausedResult = { kind: "paused" };
@@ -58,11 +68,26 @@ export function resolveNotePath(rel: string, exclude: string[]): string {
  *  MCP-Kanal. */
 export class RetrievalFacade {
   private readonly core: KitRetrievalFacade;
-  constructor(protected readonly deps: RetrievalDeps) { this.core = new KitRetrievalFacade(deps); }
+  constructor(protected readonly deps: RetrievalDeps) {
+    this.core = new KitRetrievalFacade({ ...deps, embed: (texts, opts) => this.embedForRole(texts, opts) });
+  }
 
-  embedQuery(text: string): Promise<EmbedResult | PausedResult> {
+  /** `role: "document"` für eine „Anfrage“, die eine ganze Passage ist (Chat-Kontext): ohne Präfix und ohne die Frist der Suche. Vorgabe `query`. */
+  embedQuery(text: string, opts: { role?: EmbedRole } = {}): Promise<EmbedResult | PausedResult> {
     if (this.deps.isPaused?.()) return Promise.resolve({ kind: "paused" });
-    return this.core.embedQuery(text);
+    return this.core.embedQuery(text, opts);
+  }
+
+  /** Nur die Anfrage-Seite bekommt Präfix und Frist. Den Präfix bekommen nur Familien OHNE Dokument-Präfix (Qwen3-Embedding, gemessen; mxbai, BGE, Arctic laut Model Card): bei ihnen bleibt der
+   *  bestehende Index gültig. Wer auch die Dokumente mit Präfix will (nomic, E5, EmbeddingGemma), müsste neu indexieren; deren Anfrage geht deshalb unverändert hinaus. */
+  private async embedForRole(texts: string[], opts?: { role?: EmbedRole }): Promise<Float32Array[]> {
+    if (opts?.role !== "query") return this.deps.embed(texts, opts);
+    const prefixes = embedPrefixesFor(this.deps.queryModel?.() ?? "");
+    const work = this.deps.embed(prefixes && prefixes.document === undefined ? withEmbedPrefix(texts, "query", prefixes) : texts, opts);
+    if (!this.deps.timers) return work;
+    const r = await withTimeout(work, SEARCH_EMBED_TIMEOUT_MS, this.deps.timers);
+    if (r.timedOut) throw new Error(`Embedding: no answer after ${SEARCH_EMBED_TIMEOUT_MS} ms`);
+    return r.value;
   }
   /** Eine ganze Notiz (oder Vorlage) → ein Vektor im Index-Raum, auf demselben Weg wie die Zeile im Index: Frontmatter ab, in Chunks von
    *  höchstens 800 Zeichen, jeder Chunk eingebettet, Mittelwert, normalisiert (Kit `RetrievalFacade.embedNote`, die Hülle setzt davor nur die Pause). `embedQuery` schickt den Text als EINEN

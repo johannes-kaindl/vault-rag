@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.58.0] — 2026-12-10
+
 ### Added
 
 - Plugin API: `proposeLinks` also returns a `noteHash`, and `applyLink(path, target, { noteHash })` writes only if the note is still in that state (otherwise it answers `stale`). Callers have to let the user confirm a link before applying it.

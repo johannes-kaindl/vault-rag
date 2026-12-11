@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- API keys still stored as plain text in `data.json` are moved to secret storage when the plugin loads, also with the LLM Endpoint Manager.
+- A formula in a model answer can no longer make MathJax load a web address.
+
 ### Added
 
 - The help row in the settings has a **Request a feature** button.

@@ -567,9 +567,23 @@ interface SelfFindProbe {
 
 /** Muss im HAUPTfenster laufen — nur dort existiert `app`. */
 async function openSettings(main: Cdp): Promise<void> {
+  // Seit der Kit-Einstellungs-Übersicht (2026-12-06) liegen die Bereiche auf Unterseiten; die Prüfpunkte lesen eine Seite. Nur in der laufenden Testinstanz legt der
+  // Treiber die Unterseiten flach hintereinander (dieselben Zeilen und render-Hatches). `status` wird dabei gelesen, weil das Plugin damit die Endpunkte auflöst.
   await main.evaluate(`
     app.setting.open();
     app.setting.openTabById(${JSON.stringify(PLUGIN_ID)});
+    const tab = app.setting.activeTab;
+    if (tab && !tab.smokeFlach) {
+      const orig = tab.getSettingDefinitions.bind(tab);
+      const flach = (items) => items.flatMap((it) => {
+        if (it.type === "page" && it.items) { if (typeof it.status === "function") it.status(); return flach(it.items); }
+        if (it.type === "group" && (it.items ?? []).some((x) => x.type === "page")) return flach(it.items);
+        return [it];
+      });
+      tab.getSettingDefinitions = () => flach(orig());
+      tab.smokeFlach = true;
+      tab.update();
+    }
     await new Promise(r => setTimeout(r, 1500));
   `);
 }

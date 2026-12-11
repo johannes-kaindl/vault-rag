@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/watch-selection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/watch-selection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** watch-selection — die Markierung im Editor mitschreiben, solange der Fokus nicht im eigenen Panel liegt (Welle 41, aus lingotuner `src/main.ts` und vault-rag `src/main.ts`, die den Rumpf getrennt trugen).
  *
  *  Vertrag: hört auf `selectionchange` von `activeDocument` und ruft `onChange` erst nach einer Pause von `delayMs` (Standard 150, code-kit `debounced`, Zeitgeber über `window`). Liegt das aktive Element in `ignoreInside`

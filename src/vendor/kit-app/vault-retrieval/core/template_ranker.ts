@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/template_ranker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/core/template_ranker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseFrontmatter } from "./frontmatter";
 import { extractType, resolveTemplateForType } from "./template_matcher";
 import { baseName, splitFileName } from "../../../kit/rel-path";

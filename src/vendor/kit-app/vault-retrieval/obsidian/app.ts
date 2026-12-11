@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
 import type { Embedder } from "../../../kit/embeddings-client";
@@ -116,6 +117,11 @@ export interface EmbeddingProgress {
 
 /** Entprellung des selectionchange-Listeners: hoch genug gegen Tipp-Rauschen,
  *  niedrig genug, dass das Panel dem Markieren unmittelbar folgt. */
+
+/** Notiztext, wie ihn das Embedding-Modell liest: offene Änderungsmarken in abgelehnter Form, wie MCP `read_note` und der Chat-Kontext. Nur zum Einbetten, nie zum Zurückschreiben oder Vergleichen. */
+async function readForEmbedding(adapter: { read(path: string): Promise<string> }, path: string): Promise<string> {
+  return machineReadText(await adapter.read(path));
+}
 
 /** Das Angebot nach einem gehaltenen Voll-Reindex aus Obsidian: den Lauf trotzdem schreiben. Außer ihm hält niemand den Indexer des Laufs; mit dem Angebot ist er frei. */
 interface HeldOffer {
@@ -608,7 +614,7 @@ export class VaultRetrievalApp {
             templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), await this.templateFolder()),
           typeOf: async (p) => extractType(await this.app.vault.adapter.read(p)),
           embed: async (text) => {
-            const e = await this.facadeFor("smart-apply").embedNote(text); // ganze Notiz in Chunks wie der Index, nicht als ein Text (den der Server still kürzt)
+            const e = await this.facadeFor("smart-apply").embedNote(machineReadText(text)); // ganze Notiz in Chunks wie der Index, nicht als ein Text (den der Server still kürzt)
             if (e.kind !== "vec") throw new Error(e.kind === "empty" ? "empty note" : t(e.kind === "paused" ? "main.embedderPaused" : "main.embedderOffline"));
             return e.vec;
           },
@@ -636,7 +642,7 @@ export class VaultRetrievalApp {
         // indexierter Vorlagen/Notizen komplett.
         indexVector: (p) => this.index?.vectorFor(p) ?? null,
         embed: async (text) => {
-          const e = await this.facadeFor("template-ranker").embedNote(text); // ganze Notiz in Chunks wie der Index, nicht als ein Text (den der Server still kürzt)
+          const e = await this.facadeFor("template-ranker").embedNote(machineReadText(text)); // ganze Notiz in Chunks wie der Index, nicht als ein Text (den der Server still kürzt)
           if (e.kind !== "vec") throw new Error(e.kind === "empty" ? "empty note" : t(e.kind === "paused" ? "main.embedderPaused" : "main.embedderOffline"));
           return e.vec;
         },
@@ -808,6 +814,7 @@ export class VaultRetrievalApp {
     }));
 
     this.app.workspace.onLayoutReady(() => this.migrateOldLeaves());
+    this.app.workspace.onLayoutReady(() => void this.queueNotesMissingFromIndex().catch((e) => { console.error("vault-rag: fehlende Notizen nicht vorgemerkt", e); }));
     // Tote Zeilen (Notiz nicht mehr im Vault): eine erste Beobachtung kurz nach dem Start, danach stündlich; entfernt wird erst nach der Frist (`dead_rows.ts`), nur am Desktop.
     this.app.workspace.onLayoutReady(() => {
       const first = window.setTimeout(() => void this.sweepDeadRows(), 120000);
@@ -1516,7 +1523,7 @@ export class VaultRetrievalApp {
       const { missing } = diffIndexVsVault([...this.index.paths], vaultPaths);
       // Chunk-lose Notizen frisch klassifizieren (billig: nur die missing-Pfade lesen) —
       // sie sind nie indexierbar und dürfen weder Auto-Heal noch das Delta triggern.
-      this.emptyNotePaths = new Set(await classifyChunkless(missing, (p) => this.app.vault.adapter.read(p)));
+      this.emptyNotePaths = new Set(await classifyChunkless(missing, (p) => readForEmbedding(this.app.vault.adapter, p)));
       const embeddable = missing.filter(p => !this.emptyNotePaths.has(p));
       // Tote Zeilen: im Index gelistet, aber mit Nullvektor — von diffIndexVsVault/computeIndexDelta
       // per Definition nicht erfassbar (der Pfad IST vorhanden), und per Cosinus nie auffindbar.
@@ -1702,7 +1709,7 @@ export class VaultRetrievalApp {
           this.stampGap.load(base.paths, candidateStamps);
           if (plan.kind === "restore-and-reindex") {
             const { missing } = diffIndexVsVault([...base.paths], this.vaultMarkdownPaths());
-            const report = await this.underEmbedOp("auto-heal", () => this.whileRunning(li, () => li.healMissing(missing, (p) => this.app.vault.adapter.read(p),
+            const report = await this.underEmbedOp("auto-heal", () => this.whileRunning(li, () => li.healMissing(missing, (p) => readForEmbedding(this.app.vault.adapter, p),
               undefined, (p) => this.stampOf(p))));
             // Ein Abbruch (Befehl, Entladen) endet mit leerem `failed`: ohne die zweite Frage ginge ein halb geheilter Index an alle Geräte.
             if (report.cancelled || !canPersistHealedIndex(report.failed.length)) {
@@ -1974,6 +1981,19 @@ export class VaultRetrievalApp {
     );
   }
 
+  /** Notizen, die bei geschlossener App entstanden sind (anderes Programm, git, Sync): für sie kommt weder `create` noch `modify`. Beim Start einmal Index gegen Dateiliste halten und
+   *  das Fehlende in einem Schreibvorgang vormerken; eingebettet wird es vom Drain, ohne erreichbaren Embedder bleibt die Liste stehen. Eine große Lücke bleibt Sache des Fensters
+   *  „Index vervollständigen“ (der Drain schreibt den Index erst am Ende, Tausende Notizen liefen sonst ungefragt). Nur am Desktop: am Handy kann der gesyncte Index hinter den
+   *  Notizen liegen. Ohne geladenen Index passiert nichts, den ersten Aufbau stößt der Nutzer an. */
+  private async queueNotesMissingFromIndex(): Promise<void> {
+    if (Platform.isMobile || !this.index || !this.indexHealthy) return;
+    const vaultPaths = this.vaultMarkdownPaths();
+    const open = diffIndexVsVault([...this.index.paths], vaultPaths).missing.filter((p) => this.mayEmbed(p) && !this.emptyNotePaths.has(p) && !this.pendingQueue.has(p));
+    if (shouldOfferCompletion({ missing: open, total: vaultPaths.length, running: false, paused: false, offered: false, queued: () => false })) return;
+    await this.pendingQueue.addMany(open);
+    this.syncProgress();
+  }
+
   /** Eine einzelne Datei geht den gewohnten Weg; mehrere gehen in die Warteschlange, und ein Drain schreibt Index und `pending.json` einmal für alle. */
   private async embedCreated(): Promise<void> {
     const paths = [...(this.createdPaths ?? [])].filter((p) => this.mayEmbed(p));
@@ -2023,7 +2043,7 @@ export class VaultRetrievalApp {
   private async handleModify(path: string): Promise<void> {
     if (this.isSwitchingIndexDir || !this.mayEmbed(path)) return;
     let content: string;
-    try { content = await this.app.vault.adapter.read(path); } catch { return; }
+    try { content = await readForEmbedding(this.app.vault.adapter, path); } catch { return; }
 
     // Pause VOR dem Ready-Check (kein Ping-Umweg): die Änderung wartet in der Queue wie im Offline-Zweig und wird beim
     // Fortsetzen nachgezogen. Der automatische Integrator-Auslöser ruht, denn ohne neuen Vektor schlüge er auf altem Stand vor.
@@ -2184,7 +2204,7 @@ export class VaultRetrievalApp {
         const failed: string[] = [];
         for (const path of paths) {
           let content: string;
-          try { content = await this.app.vault.adapter.read(path); }
+          try { content = await readForEmbedding(this.app.vault.adapter, path); }
           catch { continue; /* Datei gelöscht oder unlesbar — überspringen */ }
           try {
             const updated = await this.underEmbedOp("drain", () => li.update(path, content, this.stampOf(path)));
@@ -2395,7 +2415,7 @@ export class VaultRetrievalApp {
     try {
       const report = await this.underEmbedOp("reindex", () => this.whileRunning(li, () => li.reindexAll(
         allPaths,
-        (p) => this.app.vault.adapter.read(p),
+        (p) => readForEmbedding(this.app.vault.adapter, p),
         (done, _indexed, tot) => {
           if (this.embeddingModelInUse === plan.model) altBis = done;
           erreicht = done;
@@ -2706,7 +2726,7 @@ export class VaultRetrievalApp {
     try {
       const report = await this.underEmbedOp("heal", () => this.whileRunning(li, () => li.healMissing(
         embeddable,
-        (p) => this.app.vault.adapter.read(p),
+        (p) => readForEmbedding(this.app.vault.adapter, p),
         (done, _indexed, tot) => {
           this.embeddingProgress.reindex = { done, total: tot };
           this.updateStatusBar();

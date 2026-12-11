@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest } from "obsidian";
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform } from "obsidian";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
 import { resolveCapabilities } from "./capabilities";
@@ -293,8 +293,9 @@ export class VaultRagSettingTab extends PluginSettingTab {
       { kind: "fach", name: t("settings.smartApply.group"), desc: t("settings.area.smartApply.desc"), items: this.smartApplyItems() },
       { kind: "fach", name: t("settings.integrator.group"), desc: t("settings.area.integrator.desc"), items: this.integratorItems() },
       { kind: "fach", name: t("settings.mcp.group"), desc: t("settings.area.mcp.desc"), items: this.mcpItems(),
-        displayValue: () => (running() ? this.plugin.mcpServerAddress() ?? "" : s.mcpEnabled ? t("settings.mcp.startFailed") : t("settings.mcp.off")),
-        status: () => (s.mcpEnabled && !running() ? "warning" : null) },
+        // Am Mobilgerät startet der Server nie (`doStartMcpServer`): „läuft nicht“ ist dort kein Startfehler.
+        displayValue: () => (running() ? this.plugin.mcpServerAddress() ?? "" : !s.mcpEnabled ? t("settings.mcp.off") : t(Platform.isMobile ? "settings.mcp.desktopOnly" : "settings.mcp.startFailed")),
+        status: () => (s.mcpEnabled && !running() && !Platform.isMobile ? "warning" : null) },
       { kind: "storage", items: this.storageItems() },
       { kind: "appearance", items: this.appearanceItems() },
       { kind: "connection", items: this.connectionItems(),
@@ -675,7 +676,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
     const detail = startError ? describeStartError(startError) : null;
     const status = this.plugin.mcpServerRunning()
       ? t("settings.mcp.running", this.plugin.mcpServerAddress() ?? "")
-      : (this.plugin.settings.mcpEnabled ? t("settings.mcp.offWithDetail", detail ?? t("settings.mcp.startFailed")) : t("settings.mcp.off"));
+      : !this.plugin.settings.mcpEnabled ? t("settings.mcp.off")
+      : Platform.isMobile ? t("settings.mcp.desktopOnlyDetail") : t("settings.mcp.offWithDetail", detail ?? t("settings.mcp.startFailed"));
     setting.setName(t("settings.mcpStatus.name")).setDesc(status);
     if (!this.plugin.mcpServerRunning() && startError?.kind === "port-in-use") {
       setting.addButton(b => b.setButtonText(t("settings.button.nextFreePort"))

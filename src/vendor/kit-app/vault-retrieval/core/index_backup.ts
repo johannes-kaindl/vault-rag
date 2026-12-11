@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/index_backup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/core/index_backup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Pure-core (obsidian-frei): Namens-/Rotations-/Sortier-Logik für geräte-lokale Index-Backups.
 // Die eigentliche Datei-I/O passiert in der Obsidian-Schicht (main.ts) via migrateIndex.
 

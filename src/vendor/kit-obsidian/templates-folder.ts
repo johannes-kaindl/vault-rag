@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/templates-folder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/templates-folder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { isRecord } from "../kit/is-record";
 import { normalizeVaultDir } from "../kit/vault-path";

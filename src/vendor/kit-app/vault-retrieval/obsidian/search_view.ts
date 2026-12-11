@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/search_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/search_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Hit } from "../../../kit/vector-index";
 import { debounced } from "../../../kit/debounce";
 import { renderHitList } from "../../../kit-obsidian/hit-list";

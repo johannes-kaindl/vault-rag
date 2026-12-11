@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/note_restructurer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/core/note_restructurer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmAssignedValue, Confidence } from "./frontmatter";
 import type { ChatMessage } from "../obsidian/chat_client";
 import type { TemplateSpec } from "./template_matcher";
 import { t } from "../../../kit/i18n";
+import { extractJsonCandidates } from "../../../kit/llm-json";
 
 export type { Confidence } from "./frontmatter";
 export type ApplyMode = "deterministisch" | "additiv" | "transformativ";
@@ -192,42 +193,11 @@ function coerceAdditions(v: unknown): Addition[] {
   return out;
 }
 
-/** Erstes balanciert geklammertes {...}-Objekt aus einem Text ziehen (Fences/Prosa-tolerant). */
-function extractFirstObject(text: string): string | null {
-  const start = text.indexOf("{");
-  if (start === -1) return null;
-  let depth = 0;
-  let inStr = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const c = text[i];
-    if (inStr) {
-      if (escaped) escaped = false;
-      else if (c === "\\") escaped = true;
-      else if (c === '"') inStr = false;
-      continue;
-    }
-    if (c === '"') inStr = true;
-    else if (c === "{") depth++;
-    else if (c === "}") {
-      depth--;
-      if (depth === 0) return text.slice(start, i + 1);
-    }
-  }
-  return null;
-}
-
 export function parseAssignment(raw: string): Assignment | null {
-  const candidate = extractFirstObject(raw);
-  if (!candidate) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(candidate);
-  } catch {
-    return null;
-  }
-  if (!isAssignmentShape(parsed)) return null;
-  const shaped = parsed;
+  // Das erste Objekt in der verlangten Form (code-kit `llm-json`: Denkblöcke weg, Codezäune zuerst, Klammern in der Prosa überlesen).
+  const found = extractJsonCandidates(raw, { allowArray: false });
+  const shaped = found.ok ? found.values.find(isAssignmentShape) : undefined;
+  if (!shaped) return null;
   const additions = coerceAdditions(shaped.additions);
   // inferred-confidence normalisieren (source darf jetzt "inferred" sein)
   const fm: Record<string, FmAssignedValue> = {};

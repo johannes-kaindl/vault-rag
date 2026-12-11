@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { requestUrl } from "obsidian";
 import { classifyEndpointStatus, EndpointStatus } from "../../../kit/endpoint_diagnostics";
 import { requestWithTimeout } from "../../../kit-obsidian/request";

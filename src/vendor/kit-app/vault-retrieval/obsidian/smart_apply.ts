@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // smart_apply.ts — Orchestrator for the Smart Apply feature. Pure-core, no obsidian import.
 import {
   parseFrontmatter,

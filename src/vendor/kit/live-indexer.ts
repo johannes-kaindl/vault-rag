@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/live-indexer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/live-indexer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/src/live_indexer.ts, 2026-10-11 (Änderungen: Dimension als Option statt Konstante INDEX_DIM, Embedder-Interface statt der Klasse EmbeddingClient, IndexStorage statt VaultAdapter, `now` injizierbar, source_dim aus dem beobachteten Vektor, Dimensions-Guard, `noUncheckedIndexedAccess`-clean; Ablauf und Guards sonst unverändert; die Warnungen in der Konsole tragen nicht mehr den Namen des ersten Nutzers)
 /** The indexer: holds one vector per note in memory, keeps them current note by note (`update`, `remove`, `rename`),
  *  rebuilds all (`reindexAll`) or only the missing ones (`healMissing`), and writes the container with the guards of
@@ -77,6 +77,9 @@ export interface ReindexReport extends HealReport {
    *  telling the user before asking. `null`: the container cannot be read, so it is not known. Empty when not `held`, and
    *  after a cancelled run whose own rows were discarded (there is nothing to accept then). */
   atRisk: string[] | null;
+  /** `true`: the run was cancelled and put the earlier holdings back, its own rows are gone and it wrote nothing (the model on disk or in memory is
+   *  another one, or the container cannot be read). The index of the caller is the one from before the run. */
+  rolledBack: boolean;
 }
 
 /** Options of {@link LiveIndexer.persist}. */
@@ -107,6 +110,11 @@ export interface LiveIndexerOptions {
   dim?: number;
   /** Clock for `built_at`; default `new Date()`. For tests. */
   now?: () => Date;
+  /** The model that computed the vectors just returned, where it can differ from the indexer's `embeddingModel` (an endpoint that resolves per call).
+   *  Asked after every successful embed of a full reindex. Once it names another model, that run writes neither a checkpoint nor the state after a
+   *  cancel: either would put two vector spaces into one container, under one name. What is on disk stays. `undefined` or `""`: the indexer's own.
+   *  The caller's `persist` after the run, with its `stampModel`, is its own decision as before. */
+  modelOfLastEmbed?: () => string | undefined;
 }
 
 /** A stamp is a pair of finite numbers — the same test the container applies per entry. `Number.isFinite` does not coerce, so a string or
@@ -180,6 +188,7 @@ export class LiveIndexer {
 
   /** Columns of the index: what `toIndexVector` cuts a note vector to and what the container is written with. */
   readonly dim: number;
+  private readonly modelOfLastEmbed: () => string | undefined;
   private readonly now: () => Date;
   /** Length of the first vector the model returned, before the cut to `dim` (header field `source_dim`). */
   private observedSourceDim: number | null = null;
@@ -196,6 +205,7 @@ export class LiveIndexer {
     this.dim = opts.dim ?? DEFAULT_INDEX_DIM;
     if (!Number.isInteger(this.dim) || this.dim <= 0) throw new Error(`LiveIndexer: dim muss eine positive ganze Zahl sein, war ${String(opts.dim)}`);
     this.now = opts.now ?? ((): Date => new Date());
+    this.modelOfLastEmbed = opts.modelOfLastEmbed ?? ((): undefined => undefined);
   }
 
   /** Takes over a loaded index. Throws `PersistBlockedError("dim-mismatch")` if it has other columns than this indexer
@@ -385,7 +395,12 @@ export class LiveIndexer {
   ): Promise<ReindexReport> {
     let fresh = new Map<string, Float32Array>();
     let freshStamps = new Map<string, FileStamp>();
-    const report: ReindexReport = { added: 0, skippedEmpty: [], failed: [], cancelled: false, kept: [], held: false, atRisk: [] };
+    const report: ReindexReport = { added: 0, skippedEmpty: [], failed: [], cancelled: false, kept: [], held: false, atRisk: [], rolledBack: false };
+    let switched = false; // an embed of this run came from another model: the run's rows and the earlier ones must not be written together
+    const noteModel = (): void => {
+      const used = this.modelOfLastEmbed();
+      if (used && !embeddingModelMatchesIndex(this.embeddingModel, used)) switched = true;
+    };
     let hold: Hold | null = null;
     const mark: RunMark = { cancel: false };
     this.runs.add(mark); // before the first await: a cancel that arrives during the look at the disk is meant for this run
@@ -444,6 +459,7 @@ export class LiveIndexer {
           // Arbeitsvaults betraf und die CRC32 nicht sehen kann. Im Zweifel lieber langsam
           // einzeln als schnell falsch.
           if (vektoren && vektoren.length === chunkZahl) {
+            noteModel();
             let off = 0;
             for (const g of gruppe) {
               const v = this.rowFrom(vektoren.slice(off, off + g.chunks.length));
@@ -458,6 +474,7 @@ export class LiveIndexer {
             for (const g of gruppe) {
               try {
                 const einzeln = await this.embedder.embed(g.chunks);
+                noteModel();
                 fresh.set(g.path, this.rowFrom(einzeln)); report.added++;
                 if (g.stamp) freshStamps.set(g.path, g.stamp);
               } catch { report.failed.push(g.path); }
@@ -467,7 +484,7 @@ export class LiveIndexer {
         }
 
         seitLetztem += gruppe.length + ohneEmbedding;
-        if (etappenErlaubt && seitLetztem >= CHECKPOINT_EVERY && i < paths.length) {
+        if (etappenErlaubt && !switched && seitLetztem >= CHECKPOINT_EVERY && i < paths.length) {
           seitLetztem = 0;
           await this.persistCheckpoint(fresh, freshStamps, paths, [...report.failed, ...paths.slice(i)]);
         }
@@ -479,6 +496,7 @@ export class LiveIndexer {
         // die neu berechneten Zeilen gehen verloren, das ist der Preis; ein Zwischenstand haette
         // aus demselben Grund nie geschrieben.
         // The same holds where the memory carries rows of another model than this indexer's.
+        report.rolledBack = true;
         fresh = this.noteVectors;
         freshStamps = this.noteStamps;
         // The caller's `persist` must not write those earlier holdings over the container either, so the run leaves a hold behind.
@@ -504,7 +522,7 @@ export class LiveIndexer {
           if (refusal === null) hold = null;
           else { report.held = true; report.atRisk = lost; }
         }
-        if (report.cancelled && hold === null) {
+        if (report.cancelled && hold === null && !switched) {
           try {
             await this.persistVectors(fresh, "reindex", undefined, freshStamps);
           } catch (e) {

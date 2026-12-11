@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/mcp-auth.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/mcp-auth.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { bytesToHex } from "./bytes-hex";
 
 /** Source of random bytes: fills the whole array it is given. The default of {@link generateToken} is `crypto.getRandomValues`; a caller

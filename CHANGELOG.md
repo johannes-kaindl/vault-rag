@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- The help row in the settings has a **Request a feature** button.
+
+### Fixed
+
+- Notes created while Obsidian was closed are added to the index at startup (desktop; large gaps still ask first).
+- The index no longer embeds unaccepted tracked changes; existing entries update when the note changes.
+- On mobile the MCP server row says "desktop only".
+- Smart Apply reads the model's answer even when reasoning text or an example object precede it.
+
 ## [0.58.0] — 2026-12-10
 
 ### Added

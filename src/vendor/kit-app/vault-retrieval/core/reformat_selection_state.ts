@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/reformat_selection_state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/core/reformat_selection_state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { TransformDef, MechanicalTransform, LlmTransform } from "./reformat_transforms";
 import { t } from "../../../kit/i18n";
 import { capText } from "../../../kit/text-clip";

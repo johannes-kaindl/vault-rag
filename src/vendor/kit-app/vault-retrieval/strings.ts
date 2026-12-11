@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -381,6 +381,8 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.robustness.reindexConfirm.confirmLabel": "Reindex",
   "settings.robustness.reindexConfirm.cancelLabel": "Cancel",
   "settings.mcp.group": "MCP server",
+  "settings.mcp.desktopOnly": "desktop only",
+  "settings.mcp.desktopOnlyDetail": "Runs on desktop only.",
   "settings.chat.group": "Chat",
   "settings.chat.contextNotes.off": "Off",
   "chat.systemPrompt.defaultNoContext": "Answer questions concisely and helpfully, in English. No notes of the user are provided to you — do not claim to answer from them.",
@@ -933,6 +935,8 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.robustness.reindexConfirm.confirmLabel": "Neu indizieren",
   "settings.robustness.reindexConfirm.cancelLabel": "Abbrechen",
   "settings.mcp.group": "MCP-Server",
+  "settings.mcp.desktopOnly": "nur am Desktop",
+  "settings.mcp.desktopOnlyDetail": "Läuft nur am Desktop.",
   "settings.chat.group": "Chat",
   "settings.chat.contextNotes.off": "Aus",
   "chat.systemPrompt.defaultNoContext": "Beantworte Fragen knapp und hilfsbereit, auf Deutsch. Dir liegen keine Notizen des Nutzers vor — gib nicht vor, aus ihnen zu antworten.",

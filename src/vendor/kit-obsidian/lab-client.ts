@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Konsumentenseite von llm-labs Plugin-API (`app.plugins.plugins["llm-lab"].api`, Vertrag v4).
  *
  *  Herkunft (Welle 8, 2026-09-25): vier byte-gleiche Kopien (bis auf Kommentare) —
@@ -51,6 +51,21 @@ export interface LabLogInput {
   promptTemplate?: string;
   /** Klammert mehrere Aufrufe EINER Nutzer-Handlung (Agent-Loop). Einmal je Handlung vergeben. */
   turnId?: string;
+  /** Anfrage-Parameter, wie sie an den Endpunkt gingen (Sampling und Verwandtes), unter den Namen der Anfrage. Seit Welle 46,
+   *  additiv ohne neue Version: ein älteres Lab übergeht `params` und `toolCalls`. */
+  params?: Record<string, unknown>;
+  /** Werkzeug-Aufrufe des Modells samt Ergebnis; so vertraulich wie `messages`. */
+  toolCalls?: LabToolCall[];
+}
+
+export interface LabToolCall {
+  name: string;
+  /** Die Argumente als Text (meist JSON, wie das Modell sie geschrieben hat). */
+  arguments?: string;
+  /** Das Ergebnis als Text; fehlt, solange es keines gibt. */
+  result?: string;
+  /** Das Werkzeug ist gescheitert; `result` trägt dann die Fehlermeldung. */
+  failed?: boolean;
 }
 
 export interface LabApi {

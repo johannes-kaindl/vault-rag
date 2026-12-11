@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/core/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — smart-apply-Domäne über dem Kit-Serializer.
 // Parser/Serializer/Selbstcheck liegen im Kit (src/vendor/kit/frontmatter.ts) und werden
 // hier re-exportiert, damit die bestehenden Importstellen unverändert bleiben.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/testing/linear-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/testing/linear-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Linearitätsprobe für Tests (ReDoS-Konvention). Nur in Tests (vitest, Node): importiert `node:vm`.
 //
 // Warum es sie gibt: zweimal wurde eine Regex mit überlinearer Laufzeit veröffentlicht (Welle 15 und 16),
@@ -36,6 +36,10 @@
 // nicht; das Gate zeigt jeden solchen Punkt in der Zeile „skipped“ und mit der stderr-Zeile. Für Zwischenstände genügt das. Ein Release-Gate verlangt jede übersprungene Probe einmal gemessen: Lauf bei Ruhe oder
 // `LINEAR_PROBE_STRENG=1 npm test` (dann ist das Band unter Last wieder rot, also der Zustand von 0.108.0 bis 0.114.0 ohne Hülle). Ein Gate mit „skipped“ aus dieser Probe in zwei Läufen in Folge ist ein Befund.
 // {@link mitLastSchutz} und {@link lastGeschuetzt} bleiben gültig und sind seit Welle 39 nicht mehr nötig.
+//
+// Zweite Messung im Frühabbruch (Welle 46): bis dahin urteilte der Fuzz dort nach t(10 000) aus einem Durchgang, über 500 ms einem einzigen Lauf. Die Schwellen sind dabei unverändert, gemessen an den sechs
+// Dateien, die in Welle 45 unter Last rot waren (18 Kerne, Load 21 bis 26 und 69 bis 120): echter Code höchstens Faktor 11,4 (Grenze 30) und Quotient 7,7 (Grenze 12); die quadratischen Gegenproben Faktor
+// 100 bis 114 und Quotient 21,9 bis 27,6. Sie liegen also AN der Eindeutigkeit 25: wer diese Schwelle hebt, macht aus echten Funden unter Last „nicht gemessen“.
 import { cpus, loadavg } from "node:os";
 import { createContext, runInContext } from "node:vm";
 import { TestRunner } from "vitest";
@@ -201,7 +205,7 @@ function bestOf(run: () => void, uhr: () => number = () => performance.now()): n
   return best;
 }
 
-/** Ab dieser Laufzeit bei n = 50 000 wird ein überlinearer Befund nicht nachgemessen: eine echt quadratische Funktion braucht dort sechs bis vierzehn Sekunden, das Nachmessen verdoppelte die Gegenproben. */
+/** Ab dieser Laufzeit (bei n = 50 000, im Frühabbruch des Fuzz bei n = 10 000) wird ein überlinearer Befund nicht nachgemessen: eine echt quadratische Funktion braucht dort sechs bis vierzehn Sekunden, das Nachmessen verdoppelte die Gegenproben. */
 const RETRY_MAX_MS = 4_000;
 
 /** Zweite Nachmessung: bleibt der Befund nach der ersten überlinear, aber mit Quotient unter {@link ZWEITE_NACHMESSUNG_RATIO} und t(50 000) unter {@link ZWEITE_NACHMESSUNG_MS}, wird der große Lauf noch einmal wiederholt.
@@ -314,7 +318,10 @@ const FUZZ_EARLY_MS = 150;
 const FUZZ_EARLY_FACTOR = 30;
 
 /** Die Leiter für EINE Eingabeform: 1 000 und 10 000 zuerst; reißt t(10 000) die Grenze von {@link FUZZ_EARLY_MS} und ist der Faktor gegen
- *  t(1 000) größer als {@link FUZZ_EARLY_FACTOR}, ist es überlinear und 50 000 entfällt (eine quadratische Funktion hängt dort 6–14 s).
+ *  t(1 000) größer als {@link FUZZ_EARLY_FACTOR}, wird 10 000 vor dem Urteil ein zweites Mal gemessen (der bessere Wert zählt): `bestOf` wiederholt
+ *  einen Lauf über 500 ms nicht, t(10 000) war dort eine Einzelmessung gegen den Besten von drei bei 1 000, und ein Lastschub meldete eine lineare
+ *  Funktion als überlinear (Welle 45, vault-crews `extractJson`, Faktor 38; Node allein 10). Ab {@link RETRY_MAX_MS} entfällt die zweite Messung.
+ *  Bleiben beide Grenzen gerissen, ist es überlinear und 50 000 entfällt (eine quadratische Funktion hängt dort 6–14 s).
  *  Sonst das Urteil von {@link pruefeLinear}. Ein Wurf der Funktion beendet den gemessenen Lauf und zählt als dessen Zeit. */
 function leiter(fn: (eingabe: string) => unknown, make: (n: number) => string, label: string, uhr?: () => number): { linear: boolean; eindeutig: boolean; message: string } {
   const lauf = (n: number): LinearProbeStep => {
@@ -322,12 +329,18 @@ function leiter(fn: (eingabe: string) => unknown, make: (n: number) => string, l
     return { n, ms: bestOf(() => { try { fn(arg); } catch { /* gemessen wird die Zeit, nicht die Gültigkeit der Eingabe */ } }, uhr) };
   };
   const s1 = lauf(1_000);
-  const s10 = lauf(10_000);
-  if (s10.ms > FUZZ_EARLY_MS && s10.ms / Math.max(s1.ms, 0.05) > FUZZ_EARLY_FACTOR) {
+  let s10 = lauf(10_000);
+  const faktor = (): number => s10.ms / Math.max(s1.ms, 0.05);
+  const reisst = (): boolean => s10.ms > FUZZ_EARLY_MS && faktor() > FUZZ_EARLY_FACTOR;
+  if (reisst() && s10.ms < RETRY_MAX_MS) {
+    const nochmal = lauf(10_000);
+    if (nochmal.ms < s10.ms) s10 = nochmal;
+  }
+  if (reisst()) {
     return {
       linear: false,
-      eindeutig: s10.ms / Math.max(s1.ms, 0.05) >= LINEAR_PROBE_EINDEUTIG_FAKTOR_FRUEH,
-      message: `${label}: überlinear — n=1000: ${s1.ms.toFixed(1)} ms, n=10000: ${s10.ms.toFixed(1)} ms (Faktor ${(s10.ms / Math.max(s1.ms, 0.05)).toFixed(0)}), 50 000 nicht gefahren`,
+      eindeutig: faktor() >= LINEAR_PROBE_EINDEUTIG_FAKTOR_FRUEH,
+      message: `${label}: überlinear — n=1000: ${s1.ms.toFixed(1)} ms, n=10000: ${s10.ms.toFixed(1)} ms (Faktor ${faktor().toFixed(0)}), 50 000 nicht gefahren`,
     };
   }
   const v = verdictMitNachmessung([s1, s10, lauf(50_000)], () => lauf(50_000).ms);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/vault-retrieval/core/link_writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/core/link_writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Reine Textfunktionen, die einen Wikilink in eine Notiz einfuegen — obsidian-frei, damit
 // jeder Fall in Node testbar ist. Die Datei-I/O liegt in main.ts (VaultAdapter).
 // Den Link auf einen Pfad schreibt `wikilinkOf(path, { alias: true })` aus dem Kit (frueher die eigene `wikilinkFor`).

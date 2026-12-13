@@ -87,7 +87,7 @@ import { join } from "node:path";
 import { cwd } from "node:process";
 import { decodeContainer, encodeContainer } from "../src/vendor/kit/index-container";
 
-import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, istAbgebrochen, entferneFakeManager, fakeManagerAufrufe, installFakeManager, pollUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, istAbgebrochen, entferneFakeManager, fakeManagerAufrufe, installFakeManager, pollUntil, requireVisible, schliesseEinstellungen, FESTE_BEREICHE, oeffneBereich, oeffnePluginEinstellungen, zurUebersicht } from "../../tools/obsidian-cdp/cdp.js";
 import { startLlmStub } from "../../tools/obsidian-cdp/llm-stub.js";
 import { gegenprobeErreichbarkeit, gegenprobeFokus, messeDenkblockKopierbar, messeErreichbarkeit, messeFokusErhalt, mitHoehe, zeichneDenkblock, zeichnePflicht, type PflichtOptOutBilanz } from "../../tools/obsidian-cdp/pflichtpunkte.js";
 import { messeFolge, zeichneFolge } from "../../tools/obsidian-cdp/folge.js";
@@ -337,6 +337,9 @@ const POPOUT_PUNKT = "Der Index-Ordner wird im Hauptfenster ausgeblendet, auch w
 
 /** Soll-Liste aller Prüfpunkte (der Nenner der Bilanz): ein Name, der hier fehlt, lässt `createBilanz` werfen; ein
  *  Punkt, der nie aufgezeichnet wird, zählt als „nichts gemessen“. */
+/** Die übrigen Punkte lesen die flach gelegten Seiten (`openSettings`); dieser eine fährt die Übersicht, wie der Nutzer sie sieht. */
+const UNTERSEITE_PUNKT = "Einstellungs-Übersicht: die Unterseite „Verbindung“ öffnet sich über die Oberfläche und zeigt ihre Zeilen, zurück führt zur Übersicht";
+
 const PUNKTE = [
   "Plugin-API hängt am Plugin-Objekt und nennt ihre Version",
   "Fläche trägt mindestens status/search/related/proposeLinks/applyLink und tools/executeTool, keine Interna",
@@ -398,6 +401,7 @@ const PUNKTE = [
   POPOUT_PUNKT,
   LADEN_PUNKT,
   HUB_ORT_PUNKT,
+  UNTERSEITE_PUNKT,
   HUB_ZUSTAND_PUNKT,
   SUCH_ZUSTAND_PUNKT,
   TAUSCH_PUNKT,
@@ -1209,6 +1213,21 @@ async function main(): Promise<void> {
       else if (!menu.geoeffnet) unmeasured("Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar", "der letzte Tab war schon sichtbar oder das Menü steht nicht im DOM");
       else record("Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar", menu.gewaehlt !== null && menu.aktiv === menu.gewaehlt && menu.sichtbar,
         `gewählt „${menu.gewaehlt ?? "—"}“ · aktiv „${menu.aktiv ?? "—"}“ · sichtbar ${menu.sichtbar}`);
+    }
+
+    // --- 0. Unterseiten-Navigation der Übersicht, VOR dem Flachlegen ---------
+    {
+      const eins = await oeffnePluginEinstellungen(main, PLUGIN_ID);
+      try {
+        const oben = eins.lage;
+        const seite = await oeffneBereich(eins.sicht, FESTE_BEREICHE.verbindung);
+        const zurueck = await zurUebersicht(eins.sicht);
+        record(UNTERSEITE_PUNKT,
+          oben.art === "uebersicht" && seite.art === "unterseite" && seite.zeilen.length > 0 && zurueck.art === "uebersicht",
+          `oben ${oben.art} · Unterseite „${seite.seite}“ (${seite.art}) mit ${seite.zeilen.length} Zeilen: ${seite.zeilen.slice(0, 4).join(", ")} · zurück ${zurueck.art}`);
+      } finally {
+        await eins.schliessen();
+      }
     }
 
     // --- 1./2. Einstellungen öffnen, Zeilen lesen ---------------------------

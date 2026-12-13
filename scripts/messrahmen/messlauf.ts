@@ -14,11 +14,11 @@
  */
 import { readFileSync } from "node:fs";
 import { berichtJson, berichtMarkdown } from "./bericht";
-import { alleArgs, arg, leseEinstellungen, messdateienImIndex, pflicht, schalter, schreibeAusgabe, zahlArg } from "./cli";
+import { alleArgs, arg, leseArme, leseEinstellungen, leseSchwellen, messdateienImIndex, pflicht, schalter, schreibeAusgabe } from "./cli";
 import { embedderFuer } from "./endpunkt";
 import { ladeIndexKopie, ohneToteZeilen } from "./index-lesen";
-import { leseFragenliste, praefixAusArgument, qwen3Praefix, tabelle, type Teil } from "./kern";
-import { fuehreMesslaufAus, type Arm, type Paar } from "./messlauf-lib";
+import { leseFragenliste, tabelle } from "./kern";
+import { fuehreMesslaufAus, type Paar } from "./messlauf-lib";
 
 const indexPfad = pflicht("index", "Ordner der Index-Kopie (mit index.bin).");
 const ohneEndpunkt = schalter("ohne-endpunkt");
@@ -48,19 +48,11 @@ const messdateien = messdateienImIndex(geladen.index.paths, [fragenDatei, paareD
 if (messdateien.length > 0) console.error(`Hinweis: die Messdateien stehen im Index und werden ausgeschlossen: ${messdateien.join(", ")}`);
 einstellungen.exclude = [...einstellungen.exclude, ...alleArgs("ausschliessen"), ...messdateien];
 
-const praefix = arg("praefix");
-const alleArme: Record<string, Arm> = { basis: { name: "basis", praefix: "" }, praefix: { name: "praefix", praefix: praefix === undefined ? qwen3Praefix() : praefixAusArgument(praefix) } };
-const arme = (arg("arme", "basis") ?? "basis").split(",").map((a) => {
-  const arm = alleArme[a.trim()];
-  if (!arm) { console.error(`unbekannter Arm ${a} (bekannt: ${Object.keys(alleArme).join(", ")})`); process.exit(2); }
-  return arm;
-});
-const schwellen: Partial<Record<Teil, number>> = {};
-for (const t of ["suche", "verwandte", "chat"] as const) if (arg(`schwelle-${t}`) !== undefined) schwellen[t] = zahlArg(`schwelle-${t}`, 10);
+const arme = leseArme("basis");
 
 const ergebnis = await fuehreMesslaufAus({
   index: geladen.index, fragen, paare, embedder: endpunkt && modell ? embedderFuer(endpunkt, modell) : null,
-  einstellungen, arme, schwellen, melde: (t) => console.error(t),
+  einstellungen, arme, schwellen: leseSchwellen(), melde: (t) => console.error(t),
 });
 const kopf = {
   datum: new Date().toISOString().slice(0, 16).replace("T", " "),

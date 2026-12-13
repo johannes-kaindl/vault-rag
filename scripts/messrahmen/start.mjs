@@ -1,6 +1,6 @@
 // Startet ein Skript des Messrahmens: bündelt `scripts/messrahmen/<name>.ts` mit esbuild (die Quellen in src/ importieren ohne
 // Dateiendung, Node allein löst das nicht auf) nach node_modules/.cache/messrahmen/ und führt es mit den übrigen Argumenten aus.
-//   node scripts/messrahmen/start.mjs <messlauf|wikilink-paare|fragen-vorschlag|attrappe|trockenlauf> [--argumente …]
+//   node scripts/messrahmen/start.mjs <messlauf|varianten-index|wikilink-paare|fragen-vorschlag|attrappe|trockenlauf> [--argumente …]
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const hier = dirname(fileURLToPath(import.meta.url));
 const name = process.argv[2] ?? "";
-const NAMEN = ["messlauf", "wikilink-paare", "fragen-vorschlag", "attrappe", "trockenlauf"];
+const NAMEN = ["messlauf", "wikilink-paare", "fragen-vorschlag", "attrappe", "trockenlauf", "varianten-index"];
 if (!NAMEN.includes(name)) {
   console.error(`Aufruf: node scripts/messrahmen/start.mjs <${NAMEN.join("|")}> [--argumente …]`);
   process.exit(2);

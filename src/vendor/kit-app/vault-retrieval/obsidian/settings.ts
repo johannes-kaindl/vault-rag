@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform } from "obsidian";
+// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
-import { resolveCapabilities } from "./capabilities";
+import type { FamilyId } from "../../../kit/sampling-profiles";
+import { guessFromName, mergeCapability, modelTraits, type Capabilities } from "../../../kit/capabilities";
 import type { LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { isDotPath } from "../core/index_dir";
 import { normalizeFolder } from "../../../kit/folder-hide";
@@ -15,6 +16,7 @@ import { lineListSettingDefinition } from "../../../kit-obsidian/line-list-setti
 import { namedListSettingDefinition } from "../../../kit-obsidian/named-list-settings";
 import { createConnectionTest, type ConnectionTest } from "../../../kit-obsidian/connection-test-setting";
 import { folderHideSettingDefinition } from "../../../kit-obsidian/folder-hide";
+import { applyNumberSetting, type NumberSettingOptions } from "../../../kit-obsidian/number-setting";
 import { statusBarSettingDefinition } from "../../../kit-obsidian/status-bar-item";
 import { readTemplatesFolder } from "../../../kit-obsidian/templates-folder";
 import { capText } from "../../../kit/text-clip";
@@ -55,8 +57,6 @@ export function applyDestructive(b: ButtonComponent): ButtonComponent {
 /** Platzhalter des Vorlagen-Ordners, wenn Obsidian keinen kennt: der Ordner, der dann gilt (`effectiveTemplateDir`). */
 const DEFAULT_TEMPLATE_PLACEHOLDER = "Templates/";   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnername)
 
-type Caps = { vision: string; thinking: { support: string; confidence: string } };
-
 /** Die Plugin-Oberfläche, die der Settings-Tab nutzt — getypt statt `any`. */
 export interface VaultRagPluginHost {
   /** Das Plugin-Objekt: der Tab braucht es für den Konstruktor von `PluginSettingTab`. */
@@ -78,6 +78,8 @@ export interface VaultRagPluginHost {
   /** Modell, das Chat-Anfragen tatsächlich mitschicken (Zeilen-Modell des aktiven
    *  Endpunkts — seit 0.31.0 die einzige Quelle) — siehe main.ts. */
   chatModelInUse: string;
+  /** Familie eines Modells (vom aufgelösten Endpunkt bzw. aus dem Namen), für die Fähigkeits-Chips. */
+  familyFor(model: string): FamilyId | null;
   activeEmbeddingEndpoint: string | null;
   activeChatEndpoint: string | null;
   embeddingProgress: { isEmbedding: boolean; embeddedNotes: number; pendingNotes: number };
@@ -156,7 +158,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
   }, 800, window);
   private showMcpToken = false;
   private mcpClient: McpClientId = "claude-code";
-  private lastCaps: Caps = { vision: "no", thinking: { support: "none", confidence: "no" } };
+  private lastCaps: Capabilities = { vision: "no", thinking: { support: "none", confidence: "no" } };
   private updateBudgetMax: (maxChars: number) => void = () => {};
   private infoValue: HTMLElement | null = null;
   private capSetting: Setting | null = null;
@@ -234,6 +236,9 @@ export class VaultRagSettingTab extends PluginSettingTab {
     const s = this.plugin.settings as unknown as Record<string, unknown>;
     if (key === "embeddingPaused") { this.plugin.setEmbeddingPaused(value === true); return; }   // nicht in data.json
     if (key === "mcpEnabled") { await this.setMcpEnabled(value === true); return; }
+    // Native Zahl: außerhalb der Grenzen speichert Obsidian nichts; ein Rest wie 7.5 hier nicht.
+    const range = key === "k" ? [5, 50] as const : key === "smartApplyMaxTokens" ? [512, 16384] as const : null;
+    if (range && (typeof value !== "number" || !Number.isInteger(value) || value < range[0] || value > range[1])) return;
     if (key === "mcpPort") {
       // Native Zahl: außerhalb 1 bis 65535 speichert Obsidian nichts; ein Rest wie 80.5 hier nicht.
       if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) return;
@@ -342,8 +347,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
     return [
       { name: t("settings.search.count.name"),
         desc: t("settings.search.count.desc"),
-        control: { type: "slider", key: "k", min: 5, max: 50, step: 1,
-          displayFormat: (v: number) => String(v) } },
+        control: { type: "number", key: "k", min: 5, max: 50, step: 1, defaultValue: DEFAULT_SETTINGS.k } },
       { name: t("settings.search.minSim.name"),
         desc: t("settings.search.minSim.desc"),
         control: { type: "slider", key: "minSim", min: 0, max: 0.9, step: 0.05,
@@ -478,8 +482,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
   private chatArchiveItems(): SettingDefinitionItem[] {
     return chatArchiveSettingDefinitions({
       app: this.app,
-      folder: this.plugin.settings.chatFolder,
-      keep: this.plugin.settings.chatKeep,
+      folder: () => this.plugin.settings.chatFolder,
+      keep: () => this.plugin.settings.chatKeep,
       defaultFolder: `${this.plugin.manifest.name}/Chats`,
       configDir: this.app.vault.configDir,
       strings: { lang: getLang() },
@@ -496,8 +500,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
    *  (`main.ts`, `domGuard`), ein Umlegen wirkt also auf die nächste Antwort ohne Neuaufbau. */
   private linksItems(): SettingDefinitionItem[] {
     return linkSettingDefinitions({
-      allowObsidianLinks: this.plugin.settings.allowObsidianLinks,
-      allowLocalImages: this.plugin.settings.allowLocalImages,
+      allowObsidianLinks: () => this.plugin.settings.allowObsidianLinks,
+      allowLocalImages: () => this.plugin.settings.allowLocalImages,
       strings: { lang: getLang() },
       onChange: async (key: LinkSettingKey, value: boolean) => { this.plugin.settings[key] = value; await this.plugin.saveSettings(); },
     });
@@ -546,7 +550,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
         render: this.renderSmartApplyModel },
       { name: t("settings.smartApply.maxTokens.name"),
         desc: t("settings.smartApply.maxTokens.desc"),
-        control: { type: "slider", key: "smartApplyMaxTokens", min: 512, max: 16384, step: 512, displayFormat: (v: number) => String(v) } },
+        control: { type: "number", key: "smartApplyMaxTokens", min: 512, max: 16384, step: 512, defaultValue: DEFAULT_SETTINGS.smartApplyMaxTokens } },
       { name: t("settings.smartApply.defaultMode.name"),
         desc: t("settings.smartApply.defaultMode.desc"),
         control: { type: "dropdown", key: "smartApplyDefaultMode",
@@ -783,42 +787,34 @@ export class VaultRagSettingTab extends PluginSettingTab {
   /** render-Hatch: Kontext-Budget-Slider. Bleibt render-Hatch (nicht deklarativ), weil die
    *  Obergrenze modell-gekoppelt ist: updateBudgetMax() (aufgerufen aus showInfo, sobald das
    *  Modell-Fenster bekannt ist) klemmt Limits/Wert live nach. */
-  private renderBudget = (setting: Setting): void => {
+  private renderBudget = (setting: Setting): (() => void) => {
     const host = settingBodyHost(setting);
     const s = new Setting(host);
-    s.setName(t("settings.contextBudget.name", this.plugin.settings.contextCharBudget.toLocaleString()))
-      .setDesc(t("settings.contextBudget.desc"))
-      .addSlider(sl => {
-        // Obsidians `setValue` loest `onChange` aus (am Aufruf-Stack gemessen, 2026-08-04).
-        // Ohne diesen Schalter wird jedes programmatische Nachziehen der Obergrenze zu einem
-        // Schreibvorgang: Tab oeffnen genuegte, um `data.json` zu schreiben, ohne dass jemand
-        // etwas geaendert hatte. Das zementiert einen fehlerhaften Speicherzustand sofort und
-        // macht "data.json wurde geschrieben" als Diagnose-Signal wertlos.
-        let programmatic = false;
-        sl.setLimits(2000, 32000, 1000).setValue(this.plugin.settings.contextCharBudget)          .onChange(async (v: number) => {
-            if (programmatic) return;
-            this.plugin.settings.contextCharBudget = v;
-            s.setName(t("settings.contextBudget.name", v.toLocaleString()));
-            await this.plugin.saveSettings();
-          });
-        // Sobald das Modell-Fenster bekannt ist (showInfo): Slider-Max daran koppeln + Wert klemmen.
-        this.updateBudgetMax = (maxChars: number): void => {
-          const max = Math.max(8000, Math.round(maxChars / 1000) * 1000);
-          sl.setLimits(2000, max, 1000);
-          const val = Math.min(this.plugin.settings.contextCharBudget, max);
-          programmatic = true;
-          try { sl.setValue(val); } finally { programmatic = false; }
-          s.setName(t("settings.contextBudget.nameWithMax", val.toLocaleString(), max.toLocaleString()));
-          if (val !== this.plugin.settings.contextCharBudget) {
-            // Eine echte Klemmung IST eine Aenderung und wird geschrieben — hier bewusst
-            // ausserhalb des Schalters, damit der Wert nicht bei jedem Oeffnen zurueckspringt.
-            this.plugin.settings.contextCharBudget = val;
-            void this.plugin.saveSettings();
-          }
-        };
-      });
+    const range = (max: number): string => t("settings.contextBudget.desc", (2000).toLocaleString(), max.toLocaleString());
+    // Ein Zahlenfeld statt Schieber (UI-STANDARD §8): die Obergrenze liest der Baustein beim Übernehmen aus `opts`, sie folgt dem Modell-Fenster.
+    const opts: NumberSettingOptions = {
+      name: t("settings.chat.contextBudget.name"), desc: range(32000), value: this.plugin.settings.contextCharBudget,
+      min: 2000, max: 32000, step: 1000, integer: true, defaultValue: DEFAULT_SETTINGS.contextCharBudget,
+      onChange: async (v) => { this.plugin.settings.contextCharBudget = v; await this.plugin.saveSettings(); },
+    };
+    const commit = applyNumberSetting(s, opts);
+    const field = s.components[0] as TextComponent;
+    // Sobald das Modell-Fenster bekannt ist (showInfo): Obergrenze daran koppeln und den Wert klemmen.
+    this.updateBudgetMax = (maxChars: number): void => {
+      const max = Math.max(8000, Math.round(maxChars / 1000) * 1000);
+      opts.max = max;
+      field.inputEl.setAttribute("max", String(max));
+      s.setDesc(range(max));
+      // Eine echte Klemmung IST eine Änderung und wird geschrieben; das bloße Nachziehen der Grenze schreibt nichts.
+      if (this.plugin.settings.contextCharBudget > max) {
+        this.plugin.settings.contextCharBudget = max;
+        field.setValue(String(max));
+        void this.plugin.saveSettings();
+      }
+    };
     // Der Bereich Chat zeigt die Modelldetails nicht: das Fenster des Modells holt das Budget selbst.
     this.showInfo(this.plugin.chatModelInUse);
+    return commit;
   };
 
   /** render-Hatch: Smart-Apply-Modell. Der leere Wert ist bedeutungstragend (= Modell des
@@ -919,7 +915,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
   }
 
   /** Capability-Chips (Lucide-Icons) in die controlEl der Fähigkeiten-Zeile. */
-  private renderCaps(setting: Setting, c: Caps): void {
+  private renderCaps(setting: Setting, c: Capabilities): void {
     const el = setting.controlEl; el.empty();
     const chip = (icon: string, text: string, dim: boolean): void => {
       const span = el.createSpan({ cls: dim ? "vault-rag-cap is-dim" : "vault-rag-cap" });
@@ -953,8 +949,10 @@ export class VaultRagSettingTab extends PluginSettingTab {
   }
 
   private showCaps(model: string): void {
-    void this.plugin.chatClient?.fetchCapabilities(model).then((meta: Parameters<typeof resolveCapabilities>[0]) => {
-      this.lastCaps = resolveCapabilities(meta, model, {});
+    void this.plugin.chatClient?.fetchCapabilities(model).then((meta: Capabilities | null) => {
+      // Ein Alias (`verdigado-pro`) sagt im Namen nichts: die Familie, die der Endpunkt-Manager kennt, entscheidet vor dem Namen.
+      const vision = modelTraits(model, this.plugin.familyFor(model)).vision === "yes" ? "likely" : "no";
+      this.lastCaps = mergeCapability(meta, { ...guessFromName(model), vision }, {});
       if (this.capSetting) this.renderCaps(this.capSetting, this.lastCaps);
     });
   }

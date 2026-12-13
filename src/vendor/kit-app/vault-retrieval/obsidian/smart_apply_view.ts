@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
+import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
 import type { FmValue, FmChange, FmRow, Confidence } from "../core/frontmatter";
 import type { ApplyProposal, ApplyResult, ApplySelection } from "./smart_apply";
@@ -398,7 +399,7 @@ export class SmartApplyPanel implements ModelBarPanel {
   private renderRunning(c: HTMLElement): void {
     const wrap = c.createDiv({ cls: "vault-rag-sa-running" });
     this.elapsedEl = wrap.createDiv({ cls: "vault-rag-sa-elapsed" });
-    this.elapsedEl.setText(t("smartApply.working", "0.0"));
+    this.elapsedEl.setText(t("smartApply.working", formatElapsed(0)));
 
     // Streaming-Antwortbereich aus dem Kit (§8, obsidian-kit@0.35.0). Voll-Rerender-Bauart:
     // renderRunning() baut den Bereich EINMAL je Lauf (state wechselt genau einmal auf
@@ -731,11 +732,11 @@ export class SmartApplyPanel implements ModelBarPanel {
     this.workStart = Date.now();
     const tick = (): void => {
       if (this.elapsedEl) {
-        this.elapsedEl.setText(t("smartApply.working", ((Date.now() - this.workStart) / 1000).toFixed(1)));
+        this.elapsedEl.setText(t("smartApply.working", formatElapsed(Date.now() - this.workStart)));
       }
     };
     tick();
-    this.timer = window.setInterval(tick, 100);
+    this.timer = window.setInterval(tick, 500);
   }
 
   private stopTimer(): void {

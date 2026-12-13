@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/testing/linear-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/testing/linear-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Linearitätsprobe für Tests (ReDoS-Konvention). Nur in Tests (vitest, Node): importiert `node:vm`.
 //
 // Warum es sie gibt: zweimal wurde eine Regex mit überlinearer Laufzeit veröffentlicht (Welle 15 und 16),
@@ -37,6 +37,8 @@
 // `LINEAR_PROBE_STRENG=1 npm test` (dann ist das Band unter Last wieder rot, also der Zustand von 0.108.0 bis 0.114.0 ohne Hülle). Ein Gate mit „skipped“ aus dieser Probe in zwei Läufen in Folge ist ein Befund.
 // {@link mitLastSchutz} und {@link lastGeschuetzt} bleiben gültig und sind seit Welle 39 nicht mehr nötig.
 //
+// CPU-Gegenprobe (Welle 47): ein knappes Urteil der Wanduhr (Quotient 12 bis 25) wird mit `process.threadCpuUsage` nachgemessen ({@link cpuGegenprobe}), weil die Zeit, die ein verdrängter Thread wartet, dort nicht zählt.
+//
 // Zweite Messung im Frühabbruch (Welle 46): bis dahin urteilte der Fuzz dort nach t(10 000) aus einem Durchgang, über 500 ms einem einzigen Lauf. Die Schwellen sind dabei unverändert, gemessen an den sechs
 // Dateien, die in Welle 45 unter Last rot waren (18 Kerne, Load 21 bis 26 und 69 bis 120): echter Code höchstens Faktor 11,4 (Grenze 30) und Quotient 7,7 (Grenze 12); die quadratischen Gegenproben Faktor
 // 100 bis 114 und Quotient 21,9 bis 27,6. Sie liegen also AN der Eindeutigkeit 25: wer diese Schwelle hebt, macht aus echten Funden unter Last „nicht gemessen“.
@@ -65,6 +67,8 @@ export interface LinearProbeOptions {
   /** Zeitquelle in Millisekunden; Vorgabe `performance.now`. Für Tests der Probe selbst: eine Uhr, die die Test-Funktion vorstellt, macht die Laufzeiten exakt (Welle 39, Teil E:
    *  eine Wanduhr-Funktion mit `spin` überschritt unter Verdrängung ihre Sollzeit, der Quotient 20,0 wurde 18,7). */
   uhr?: () => number;
+  /** Uhr der CPU-Gegenprobe (Millisekunden CPU-Zeit). Vorgabe `process.threadCpuUsage`; mit `uhr` und ohne `cpuUhr` entfällt die Gegenprobe (eine Zähluhr hat keine CPU-Zeit). */
+  cpuUhr?: () => number;
 }
 
 /** Ab diesem Quotienten t(50 000)/t(10 000) ist ein überlinearer Befund auch unter Last eindeutig (quadratisch liegt bei 25, ein lineares Stück unter Last bis 20). */
@@ -234,6 +238,30 @@ export function verdictMitNachmessung(steps: LinearProbeStep[], nachmessen: () =
   return v;
 }
 
+/** CPU-Zeit dieses Threads in Millisekunden; `undefined`, wenn die Laufzeit `process.threadCpuUsage` nicht hat (Node vor 23.9). */
+function threadCpuUhr(): (() => number) | undefined {
+  const p = typeof process === "undefined" ? undefined : (process as unknown as { threadCpuUsage?: () => { user: number; system: number } });
+  const lesen = p?.threadCpuUsage;
+  if (typeof lesen !== "function") return undefined;
+  return () => { const u = lesen.call(p); return (u.user + u.system) / 1000; };
+}
+
+/** Unter diesem Anteil CPU-Zeit an der Wanduhr bei 50 000 sagt die CPU-Uhr nichts über die Funktion (sie wartet, statt zu rechnen): das Urteil der Wanduhr bleibt. */
+const CPU_MIN_ANTEIL = 0.05;
+
+/** CPU-Gegenprobe (Welle 47): ein knapp überlineares Urteil der Wanduhr (Quotient unter {@link LINEAR_PROBE_EINDEUTIG_RATIO}) wird mit der CPU-Zeit des Threads nachgemessen; Verdrängung zählt dort nicht mit.
+ *  Gemessen bei Last 2,3 je Kern (18 Kerne, Node 24): linearer Code Quotient Wanduhr bis 15,3, CPU 5,2 bis 5,8; quadratisch CPU 20 bis 24. Die Gegenprobe kann nur von rot nach linear führen,
+ *  nie umgekehrt; nur ein lineares CPU-Urteil ersetzt das der Wanduhr. */
+function cpuGegenprobe(v: LinearProbeResult, messen: (uhr: () => number) => LinearProbeStep[], opts: { uhr?: () => number; cpuUhr?: () => number } | undefined): LinearProbeResult {
+  if (v.linear || v.abortedAt !== undefined || v.ratio >= LINEAR_PROBE_EINDEUTIG_RATIO) return v;
+  const uhr = opts?.cpuUhr ?? (opts?.uhr === undefined ? threadCpuUhr() : undefined);
+  if (uhr === undefined) return v;
+  const cpu = verdict(messen(uhr), undefined);
+  const t50 = (r: LinearProbeResult): number => r.steps.find((s) => s.n === 50_000)?.ms ?? 0;
+  if (!cpu.linear || t50(cpu) < t50(v) * CPU_MIN_ANTEIL) return v;
+  return { ...cpu, message: `${cpu.message} (CPU-Gegenprobe; Wanduhr: ${v.message})` };
+}
+
 /** Misst `re.test(praefix.repeat(n) + suffix)` für n ∈ {1 000, 10 000, 50 000} in einem `node:vm`-Kontext mit
  *  Frist je Lauf (`timeoutMs`, Default 2 000): eine exponentielle Regex hängt sonst den Testlauf, und in einen
  *  Worker ließe sich die Regex nicht schicken (nicht klonbar). Ein Abbruch ist `linear: false`. Über der Lastschwelle wirft sie {@link LinearProbeNichtGemessen}. */
@@ -267,7 +295,8 @@ export function pruefeLinear<T>(fn: (eingabe: T) => unknown, eingabe: string | (
     if (n === 50_000) groß = arg;
     steps.push({ n, ms: bestOf(() => { fn(arg); }, opts?.uhr) });
   }
-  const v = verdictMitNachmessung(steps, () => bestOf(() => { fn(groß as T); }, opts?.uhr));
+  let v = verdictMitNachmessung(steps, () => bestOf(() => { fn(groß as T); }, opts?.uhr));
+  v = cpuGegenprobe(v, (uhr) => [10_000, 50_000].map((n) => { const arg = n === 50_000 ? (groß as T) : make(n); return { n, ms: bestOf(() => { fn(arg); }, uhr) }; }), opts);
   return mitLast(v, ersteUeber(vor, lastUeber(opts)), opts);
 }
 
@@ -303,6 +332,8 @@ export interface LinearFuzzOptions {
   beiLast?: "ueberspringen" | "werfen";
   /** {@link LinearProbeOptions.uhr}. */
   uhr?: () => number;
+  /** {@link LinearProbeOptions.cpuUhr}. */
+  cpuUhr?: () => number;
 }
 
 export interface LinearFuzzResult {
@@ -323,8 +354,8 @@ const FUZZ_EARLY_FACTOR = 30;
  *  Funktion als überlinear (Welle 45, vault-crews `extractJson`, Faktor 38; Node allein 10). Ab {@link RETRY_MAX_MS} entfällt die zweite Messung.
  *  Bleiben beide Grenzen gerissen, ist es überlinear und 50 000 entfällt (eine quadratische Funktion hängt dort 6–14 s).
  *  Sonst das Urteil von {@link pruefeLinear}. Ein Wurf der Funktion beendet den gemessenen Lauf und zählt als dessen Zeit. */
-function leiter(fn: (eingabe: string) => unknown, make: (n: number) => string, label: string, uhr?: () => number): { linear: boolean; eindeutig: boolean; message: string } {
-  const lauf = (n: number): LinearProbeStep => {
+function leiter(fn: (eingabe: string) => unknown, make: (n: number) => string, label: string, uhren: { uhr?: () => number; cpuUhr?: () => number }): { linear: boolean; eindeutig: boolean; message: string } {
+  const lauf = (n: number, uhr = uhren.uhr): LinearProbeStep => {
     const arg = make(n);
     return { n, ms: bestOf(() => { try { fn(arg); } catch { /* gemessen wird die Zeit, nicht die Gültigkeit der Eingabe */ } }, uhr) };
   };
@@ -343,7 +374,7 @@ function leiter(fn: (eingabe: string) => unknown, make: (n: number) => string, l
       message: `${label}: überlinear — n=1000: ${s1.ms.toFixed(1)} ms, n=10000: ${s10.ms.toFixed(1)} ms (Faktor ${faktor().toFixed(0)}), 50 000 nicht gefahren`,
     };
   }
-  const v = verdictMitNachmessung([s1, s10, lauf(50_000)], () => lauf(50_000).ms);
+  const v = cpuGegenprobe(verdictMitNachmessung([s1, s10, lauf(50_000)], () => lauf(50_000).ms), (uhr) => [lauf(10_000, uhr), lauf(50_000, uhr)], uhren);
   return { linear: v.linear, eindeutig: !v.linear && urteilUnterLast(v) === "gilt", message: `${label}: ${v.message}` };
 }
 
@@ -383,8 +414,8 @@ export function pruefeLinearFuzz(fn: (eingabe: string) => unknown, opts: LinearF
   const pruefe = (einheit: string, form: LinearFuzzSuspect["form"], make: (n: number) => string): void => {
     if (unterLast === null) { const l = lastUeber(opts); if (l !== null) unterLast = { last: l, zeitpunkt: gemessen === 0 ? "vor" : "nach" }; }
     gemessen += 1;
-    let r = leiter(fn, make, einheit, opts.uhr);
-    if (!r.linear && nachmessen) r = leiter(fn, make, einheit, opts.uhr);
+    let r = leiter(fn, make, einheit, opts);
+    if (!r.linear && nachmessen) r = leiter(fn, make, einheit, opts);
     if (!r.linear) verdaechtig.push({ einheit, form, message: r.message, eindeutig: r.eindeutig });
   };
 

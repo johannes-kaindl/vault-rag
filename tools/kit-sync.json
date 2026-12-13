@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.149.0"
+      "ref": "0.151.0"
     },
     "code-kit": {
-      "ref": "0.123.0"
+      "ref": "0.124.0"
     }
   },
   "targets": [
@@ -104,7 +104,11 @@
         "embed-prefix",
         "machine-read",
         "llm-answer",
-        "llm-json"
+        "llm-json",
+        "elapsed",
+        "data-url",
+        "decode-entities",
+        "iso-date"
       ]
     },
     {
@@ -236,7 +240,11 @@
         "settings-overview",
         "templates-folder",
         "request",
-        "watch-selection"
+        "watch-selection",
+        "expose-seam",
+        "number-setting",
+        "plugin-dir",
+        "chat-error-text"
       ],
       "rewrite": [
         [

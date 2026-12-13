@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -52,9 +52,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.mcpConfigCopyFailed": "Could not copy MCP config — clipboard unavailable",
   "settings.modelDetails.name": "Model details",
   "settings.capabilities.name": "Capabilities",
-  "settings.contextBudget.name": "Context budget: {0} characters",
-  "settings.contextBudget.desc": "Maximum total length of note context (distributed proportionally). Ceiling depends on the model window.",
-  "settings.contextBudget.nameWithMax": "Context budget: {0} / max ~{1} characters",
+  "settings.contextBudget.desc": "Maximum total length of note context in characters, {0}–{1} (distributed proportionally). The ceiling follows the model window.",
   "settings.smartApplyModel.name": "Smart Apply model",
   "settings.smartApplyModel.desc": "Model for the reorder call. Empty = the model of the active chat endpoint. A set value wins over the endpoint's model — if a fallback endpoint doesn't know it, Smart Apply fails loudly.",
   "settings.endpointSaveFailed": "Endpoint change could not be saved — please try again.",
@@ -228,7 +226,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "smartApply.recheckAria": "Re-check Smart Apply LLM connection",
   "smartApply.recheckTitle": "Re-check connection",
   "smartApply.pickNote": "Pick a note and press \"Apply to active note\".",
-  "smartApply.working": "● working… {0} s",
+  "smartApply.working": "● working… {0}",
   "smartApply.thinkingSummary": "💭 Thinking",
   "smartApply.copyReasoning": "Copy thinking",
   "smartApply.bodyReflow": "Body reflow",
@@ -611,9 +609,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.mcpConfigCopyFailed": "MCP-Config nicht kopiert — Zwischenablage nicht verfügbar",
   "settings.modelDetails.name": "Modelldetails",
   "settings.capabilities.name": "Fähigkeiten",
-  "settings.contextBudget.name": "Kontext-Budget: {0} Zeichen",
-  "settings.contextBudget.desc": "Maximale Gesamtlänge des Notiz-Kontexts (anteilig verteilt). Obergrenze richtet sich nach dem Modell-Fenster.",
-  "settings.contextBudget.nameWithMax": "Kontext-Budget: {0} / max ~{1} Zeichen",
+  "settings.contextBudget.desc": "Maximale Gesamtlänge des Notiz-Kontexts in Zeichen, {0}–{1} (anteilig verteilt). Die Obergrenze richtet sich nach dem Modell-Fenster.",
   "settings.smartApplyModel.name": "Smart-Apply-Modell",
   "settings.smartApplyModel.desc": "Modell für den Umsortier-Call. Leer = Modell des aktiven Chat-Endpunkts. Ein gesetzter Wert schlägt das Endpunkt-Modell — kennt ein Fallback-Endpunkt ihn nicht, scheitert Smart Apply laut.",
   "settings.endpointSaveFailed": "Endpunkt-Änderung konnte nicht gespeichert werden — bitte erneut versuchen.",
@@ -784,7 +780,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "smartApply.recheckAria": "Smart-Apply-LLM-Verbindung erneut prüfen",
   "smartApply.recheckTitle": "Verbindung erneut prüfen",
   "smartApply.pickNote": "Wähle eine Notiz und drücke 'Auf aktive Notiz anwenden'.",
-  "smartApply.working": "● arbeitet… {0} s",
+  "smartApply.working": "● arbeitet… {0}",
   "smartApply.thinkingSummary": "💭 Denken",
   "smartApply.copyReasoning": "Denken kopieren",
   "smartApply.bodyReflow": "Body-Reflow",

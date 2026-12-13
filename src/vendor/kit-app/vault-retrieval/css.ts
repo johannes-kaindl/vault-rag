@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Styles der App; `styles.css` des Plugins ist eine Kopie dieser Konstante (reines Literal). */
 export const VAULT_RETRIEVAL_CSS = `.okit-hit { display: flex; justify-content: space-between; padding: 4px 8px; cursor: pointer; border-radius: 4px; }
 .okit-hit:hover { background: var(--background-modifier-hover); }
@@ -749,6 +749,14 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 
 /* Einstellungs-Angleichung Runde 2 (Welle 43): die Konstanten der Kit-Bausteine wortgleich als Literal (Übersicht, Listen-Editor, Zeilenliste, Zeilenstatus); der Test in einstellungen_runde2.test.ts hält sie gleich. */
 .okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
+.okit-overview-jump { cursor: var(--cursor-link); }
+.okit-overview-jump:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); border-radius: var(--radius-s); }
+.okit-overview-jump .setting-item-control { flex: 0 0 auto; gap: var(--size-4-2); }
+.okit-overview-value { color: var(--text-muted); font-size: var(--font-ui-small); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.okit-overview-chevron { display: flex; color: var(--text-muted); }
+.is-phone .setting-item.okit-overview-jump { flex-direction: row; align-items: center; }
+.is-phone .setting-item.okit-overview-jump .setting-item-info { flex: 1 1 0; min-width: 0; }
+.is-phone .setting-item.okit-overview-jump .setting-item-control { width: auto; justify-content: flex-end; }
 
 .okit-named-list-row > .setting-item-info { cursor: pointer; }
 .okit-named-list-wide { flex-wrap: wrap; }

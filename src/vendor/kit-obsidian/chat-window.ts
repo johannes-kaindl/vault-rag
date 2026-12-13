@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -64,9 +64,7 @@ import { realClock, type ClockPort } from "./clock";
 import { resolveChatWindowStrings, type ChatWindowStrings, type ChatWindowStringsOverride } from "./chat-window-strings";
 import { noEndpointText, resolveLlmConnectionStrings, transportMissingText } from "./llm-connection-strings";
 import type { SourceKind } from "../kit/endpoint-source";
-import { errorMessageFromText } from "../kit/error_body";
 import { errorMessage } from "../kit/error-message";
-import { redactText, SECRET_REDACT_RULES } from "../kit/redact";
 import {
   EMPTY_CHAT, abortAnswer, addExt, addUser, appendAnswer, canRetry, chatRounds, clearChat, failAnswer, finishAnswer, historyForModel, parseChatHistory,
   resetAnswerText, retryLast, setAnswerMeta, startAnswer, updateExt,
@@ -81,7 +79,7 @@ import { markChatHost } from "./chat-host";
 import { confirmAction } from "./confirm";
 import { isRecord } from "../kit/is-record";
 import { createRunSlot, type Run } from "../kit/run-slot";
-import { capText } from "../kit/text-clip";
+import { networkReason, secondsFromDetail, serverReason } from "./chat-error-text";
 
 export type { ChatAnswerEntry, ChatExtEntry, ChatHistory, ChatModelMessage, JsonValue } from "../kit/chat-history";
 
@@ -89,7 +87,6 @@ export type { ChatAnswerEntry, ChatExtEntry, ChatHistory, ChatModelMessage, Json
 /** Takt der Zeitanzeige neben der Zustandszeile. */
 const TIMER_TICK_MS = 100;
 /** Höchstlänge der Server-Begründung in der Fehlerzeile (ohne das „…“). */
-const MAX_SERVER_REASON = 200;
 
 export interface ChatSendHandlers {
   signal: AbortSignal;
@@ -109,7 +106,7 @@ export type ChatSendResult =
   | { ok: true; content: string; reasoning?: string; truncated?: boolean }
   | {
     ok: false; kind: string; partial?: string; status?: number; detail?: string; body?: string;
-    source?: { kind: SourceKind }; reason?: string; transport?: string;
+    source?: { kind: SourceKind }; reason?: string; transport?: string; timeoutSeconds?: number;
   };
 
 export type ChatSendFailure = Extract<ChatSendResult, { ok: false }>;
@@ -248,12 +245,14 @@ interface RoundView {
 }
 
 /** Zustandsklasse an der Wurzel und am Hub darüber, solange die Eingabe den Fokus hat. */
-const TYPING_CLASS = "okit-chat-typing";
+export const TYPING_CLASS = "okit-chat-typing";
 /** So lange bleibt das Fenster nach dem Fokusverlust (und nach dem Loslassen) eingeklappt: der `click`, der den Fokus genommen hat, muss sein Ziel noch am alten Platz treffen. */
 const TYPING_RELEASE_MS = 300;
 
-/** Hält `okit-chat-typing` am Fenster und am Hub darüber, solange die Eingabe den Fokus hat; gibt die Abmeldung zurück. Was die Klasse ausblendet, entscheidet allein die CSS. */
-function watchTyping(rootEl: HTMLElement, inputEl: HTMLElement, clock: ClockPort): () => void {
+/** Hält `okit-chat-typing` (`TYPING_CLASS`) an `rootEl` und am `.okit-hub-root` darüber, solange `inputEl` den Fokus hat; gibt die Abmeldung zurück (Pflicht beim Abbau).
+ *  Was die Klasse ausblendet, entscheidet allein die CSS. `CHAT_WINDOW_CSS` trifft nur die Hub-Leisten und `.okit-chat`-Fenster: wer sein Chat-Fenster von Hand baut, schreibt die
+ *  Regeln für die eigenen Elemente selbst, unter `.is-phone` (Muster: `.is-phone .mein-chat.okit-chat-typing > .mein-kopf { display: none; }`); Desktop und Tablet bleiben. */
+export function watchTyping(rootEl: HTMLElement, inputEl: HTMLElement, clock: ClockPort = realClock): () => void {
   let hubRoot: HTMLElement | null = null;
   let timer: number | null = null;
   let blurred = false;
@@ -301,30 +300,6 @@ function watchTyping(rootEl: HTMLElement, inputEl: HTMLElement, clock: ClockPort
     cancel();
     collapse(false);
   };
-}
-
-/** Eine Zeile, höchstens `MAX_SERVER_REASON` Zeichen plus „…“. */
-function oneLine(text: string): string {
-  return capText(text.replace(/\s+/g, " ").trim(), MAX_SERVER_REASON);
-}
-
-/** Die Begründung des Servers aus einem HTTP-Ergebnis: Feld-Kaskade über `body`, sonst `detail`; `""` ohne Verwertbares. */
-function serverReason(r: ChatSendFailure): string {
-  const fromBody = r.body !== undefined && r.body.trim() !== "" ? (errorMessageFromText(r.body.trim()) ?? r.body) : "";
-  const raw = fromBody !== "" ? fromBody : (r.detail ?? "");
-  return oneLine(raw);
-}
-
-/** Das Detail eines Netzfehlers (`e.message` des Transports) für die Zeile: erst durch die Schwärzung des Kits (Schlüssel, Token, Bearer, PEM), dann eine Zeile,
- *  gekürzt. Die Reihenfolge ist Absicht: nach dem Kürzen schnitte die Grenze ein Token mittendurch, und der Rest erkennt kein Muster mehr. `""` ohne Verwertbares. */
-function networkReason(r: ChatSendFailure): string {
-  return oneLine(redactText(r.detail ?? "", [...SECRET_REDACT_RULES]).text);
-}
-
-/** Die Frist aus `detail` („no data for 600s“); `undefined`, wenn sie nicht zu lesen ist. */
-function secondsOf(detail: string | undefined): number | undefined {
-  const m = /(\d+(?:\.\d+)?)\s*s\b/.exec(detail ?? "");
-  return m?.[1] !== undefined ? Number(m[1]) : undefined;
 }
 
 function isAbortError(e: unknown): boolean {
@@ -928,7 +903,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     const error: ChatError = { kind: r.kind };
     if (r.status !== undefined) error.status = r.status;
     if (r.kind === "timeout") {
-      const seconds = secondsOf(r.detail);
+      const seconds = r.timeoutSeconds ?? secondsFromDetail(r.detail);
       if (seconds !== undefined) error.seconds = seconds;
     } else if (r.kind === "http") {
       const reason = serverReason(r);

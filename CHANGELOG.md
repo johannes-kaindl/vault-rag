@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Number fields replace wide sliders.
+- Model capability detection follows the endpoint's model family.
+
+### Fixed
+
+- Link, image and chat history settings show the stored choice.
+- Reformatting keeps your own characters unchanged.
+
 ## [0.59.0] — 2026-12-11
 
 ### Security

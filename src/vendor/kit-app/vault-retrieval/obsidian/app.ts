@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -18,6 +18,7 @@ import { DEFAULT_SETTINGS, VaultRagSettings, VaultRagSettingTab, RestoreBackupMo
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
 import { probeEndpoint } from "./http";
 import { describeModel, type EndpointSourceResult } from "../../../kit/endpoint-source";
+import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { createLlmConnection, type LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { registerThinkingCommand, type ModelBarConnection } from "../../../kit-obsidian/model-bar";
 import { createStatusBarItem, statusBarEnabled, type StatusBarItemHandle } from "../../../kit-obsidian/status-bar-item";
@@ -541,7 +542,7 @@ export class VaultRetrievalApp {
     });
     // Embedder und LiveIndexer immer als Paar mit DEMSELBEN Modell bauen: der Resolver läuft
     // fire-and-forget am Ende von onload, der modify-Listener kann davor feuern.
-    this.liveIndexer = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256 });
+    this.liveIndexer = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
     this.pendingQueue = new PendingQueue(this.app.vault.adapter, this.settings.indexDir);
     this.facade = this.facadeFor("api");
     // Sofort nach der Facade setzen: sobald das Plugin-Objekt in app.plugins.plugins auftaucht,
@@ -1021,7 +1022,7 @@ export class VaultRetrievalApp {
     // Die Stempel des Vorgängers gehen mit: ein `VectorIndex` trägt keine, und ein Indexer ohne sie schriebe nach dem nächsten Update für jede nicht
     // angefasste Zeile `[0, 0]` (Welle 27, Task „Stempel gehen verloren …“). Der Snapshot ist eine Kopie; nachgestempelt wird nichts.
     const vorgaenger = this.liveIndexer;
-    this.liveIndexer = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), m, { dim: 256 });
+    this.liveIndexer = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), m, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
     if (this.index) this.liveIndexer.init(this.index, vorgaenger?.stampsSnapshot());
     else if (this.indexHealthy) this.liveIndexer.markFresh();
     // Gefahrenzustand (indexHealthy=false) → bewusst NICHT markFresh: bleibt not-ready (Schreibschutz).
@@ -1101,7 +1102,7 @@ export class VaultRetrievalApp {
 
   /** Familie für die Denk-Steuerung eines Panels: weicht das Modell vom aufgelösten ab (Dropdown,
    *  eigenes Smart-Apply-Modell), gilt die Familie DIESES Modells, nicht die des Endpunkts. */
-  private familyFor(model: string): FamilyId | null {
+  familyFor(model: string): FamilyId | null {
     const s = this.llm.source();
     if (model === "" || model === s.model || model === s.sentModel) return s.family;
     return describeModel(model, undefined).family;
@@ -1254,7 +1255,7 @@ export class VaultRetrievalApp {
       }
       this.settings.indexDir = target;
       await this.saveSettings();
-      this.liveIndexer = new LiveIndexer(this.app.vault.adapter, target, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256 });
+      this.liveIndexer = new LiveIndexer(this.app.vault.adapter, target, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
       this.pendingQueue = new PendingQueue(this.app.vault.adapter, target);
       await this.pendingQueue.load();
       await this.loadIndex();
@@ -1295,7 +1296,7 @@ export class VaultRetrievalApp {
     }
   }
 
-  private backupsRoot(): string { return `${this.manifest.dir}/${BACKUP_SUBDIR}`; }
+  private backupsRoot(): string { return `${pluginDir(this)}/${BACKUP_SUBDIR}`; }
 
   /** Kopiert den aktuellen Index geräte-lokal (Plugin-Ordner, synct nicht) und rotiert (GFS, höchstens 23).
    *  Läuft über runIndexOp (Fix Backup-Rotation): verhindert, dass ein Snapshot mitten in einen
@@ -1447,6 +1448,8 @@ export class VaultRetrievalApp {
       stream: (onToken, signal, onReset) => this.chatClient
         .stream(messages, onToken, () => {}, signal, {
           mode: MODE_REFORMAT,
+          // Das Ergebnis ersetzt Text des Nutzers: seine Zeichen (etwa geschützte Trennstriche) bleiben, wie sie sind.
+          normalizeChars: false,
           ...(onReset ? { onContentReset: onReset } : {}),
           trace: { feature: `reformat:${def.id}`, app: this.app, contextPaths: [cap.path], promptTemplate: def.promptTemplate(), turnId: newTurnId() },
         })
@@ -1792,7 +1795,7 @@ export class VaultRetrievalApp {
     } catch { /* noch kein Index */ }
   }
 
-  private integratorFile(): string { return `${this.manifest.dir}/${INTEGRATOR_FILE}`; }
+  private integratorFile(): string { return `${pluginDir(this)}/${INTEGRATOR_FILE}`; }
 
   private async loadIntegratorStore(): Promise<void> {
     const a = this.app.vault.adapter;
@@ -2447,7 +2450,9 @@ export class VaultRetrievalApp {
       // Der Indexer sieht einen Abbruch nur an der Gruppengrenze. Kam er während der Pause in der letzten Gruppe, scheitert deren Anfrage (`EmbeddingPausedError`) und der Lauf endet
       // ohne weitere Grenze: der Bericht sagt dann „gescheitert“, gemeint war „abgebrochen“.
       const abgebrochen = report.cancelled || run.signal.aborted;
-      if (report.held || (platte !== null && !platte.allowed)) {
+      // `rolledBack`: der abgebrochene Lauf hat seine Zeilen verworfen und nichts geschrieben (anderes Modell oder Container unlesbar);
+      // den Bestand im Speicher nicht als neuen Suchindex bauen und schreiben.
+      if (report.held || report.rolledBack || (platte !== null && !platte.allowed)) {
         if (report.held) {
           if (offerWhenHeld && !report.cancelled && report.added > 0) {   // ohne eine eingebettete Notiz schriebe ein Ja nur Verlust
             const mark = await this.containerMark(dir);
@@ -2467,7 +2472,7 @@ export class VaultRetrievalApp {
       if (!report.cancelled) this.adoptRunStamps(li, this.index, report.kept.length);
       // Löste der Endpunkt im Lauf ein anderes Modell auf, stammen die Vektoren von ihm, `li` trägt aber noch den alten Namen: mit dem neuen stempeln, sonst sperrt der
       // Modell-Guard jedes spätere Live-Schreiben. Was vor dem Wechsel gerechnet oder aus dem alten Bestand behalten wurde, geht in die Warteschlange.
-      // Auch nach einem Abbruch: der Indexer hat die Mischung schon unter dem alten Namen geschrieben, die Zeilen nach dem Wechsel stammen aber vom neuen Modell. Dann gehen
+      // Auch nach einem Abbruch: nach einem Wechsel schreibt der Indexer selbst nichts, die Zeilen nach dem Wechsel stammen aber vom neuen Modell. Dann gehen
       // zusätzlich die nicht erreichten Notizen (alte Zeilen) in die Warteschlange.
       const stempel = report.added > 0 && this.liveIndexer !== li && this.activeEmbeddingEndpoint !== null && this.embeddingModelInUse !== plan.model
         ? this.embeddingModelInUse || undefined : undefined;
@@ -2486,7 +2491,7 @@ export class VaultRetrievalApp {
       // (gesperrt vom Schrumpf-Guard, der Index stünde auf „nicht gesund“). Neu säen aus dem Stand des Laufs, mit dem Modellnamen, den die Platte jetzt trägt (der Modell-Guard
       // vergleicht genau diesen) und den Stempeln des Laufs.
       if (this.liveIndexer !== li) {
-        const gesaet = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.index.manifest.embedding_model, { dim: 256 });
+        const gesaet = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.index.manifest.embedding_model, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
         gesaet.init(this.index, li.stampsSnapshot());
         this.liveIndexer = gesaet;
       }
@@ -2529,7 +2534,7 @@ export class VaultRetrievalApp {
 
   /** Legt den gehaltenen Lauf für das Fenster beiseite. Der Indexer des Laufs gehört danach dem Angebot allein: die Live-Ereignisse brauchen einen anderen, den der Aufrufer aus dem Suchindex sät. Ohne `await`, damit zwischen beidem kein Ereignis den Lauf-Indexer trifft. */
   private holdForOffer(li: LiveIndexer, dir: string, mark: string | null, report: ReindexReport): void {
-    if (this.liveIndexer === li) this.liveIndexer = new LiveIndexer(this.app.vault.adapter, dir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256 });
+    if (this.liveIndexer === li) this.liveIndexer = new LiveIndexer(this.app.vault.adapter, dir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
     this.reindexingIndexer = null;
     this.heldOffer = { id: ++this.heldOfferCount, li, dir, mark, atRisk: report.atRisk, failed: [...report.failed], kept: report.kept.length, renamed: new Set(), shown: false };
   }

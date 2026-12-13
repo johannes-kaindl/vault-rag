@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vault Retrieval als App im Kit (Welle 42): Index über den Vault (Embeddings über den konfigurierten Endpunkt), verwandte Notizen, semantische Suche, Chat mit Kontext, Smart Apply, Umformatieren,
  *  Verlinkungs-Vorschläge, Einstellungs-Tab, Befehle, Obsidian-CLI, MCP-Server und die Plugin-API (Kit-Vertrag `tool-provider`). Das Plugin trägt nur noch Manifest, `main.ts` (`extends Plugin`, ruft
  *  `mountVaultRetrieval`), `styles.css` (Kopie von `VAULT_RETRIEVAL_CSS` aus `./css`, nicht aus diesem Index), Doku, den GUI-Smoke und den Messrahmen; vendort wird `src/apps/vault-retrieval/` über
@@ -7,6 +7,7 @@
  *  Die Naht für Nachbar-Plugins und Treiber bleibt, wie sie am Plugin war: `plugin.api`, `plugin.settings`, `plugin.saveSettings()`, die Bedien-Methoden und die Prüfnähte des GUI-Smoke ({@link SEAM}). */
 import type { Plugin } from "obsidian";
 import { VaultRetrievalApp } from "./obsidian/app";
+import { exposeSeam } from "../../kit-obsidian/expose-seam";
 
 export { VAULT_RETRIEVAL_STRINGS, VAULT_RETRIEVAL_STRINGS_EN, VAULT_RETRIEVAL_STRINGS_DE } from "./strings";
 export { VaultRetrievalApp } from "./obsidian/app";
@@ -24,28 +25,11 @@ export const SEAM = [
   "sweepDeadRows", "vaultMarkdownPaths",
 ] as const;
 
-/** Legt je Name aus {@link SEAM} eine Durchreiche ans Plugin-Objekt: Lesen liefert das Feld der App (eine Methode an die App gebunden), Schreiben setzt es dort. */
-function exposeSeam(plugin: Plugin, app: VaultRetrievalApp): void {
-  const target = app as unknown as Record<string, unknown>;
-  const props: PropertyDescriptorMap = {};
-  for (const name of SEAM) {
-    props[name] = {
-      get: (): unknown => {
-        const value = target[name];
-        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(app) : value;
-      },
-      set: (value: unknown): void => { target[name] = value; },
-      configurable: true,
-    };
-  }
-  Object.defineProperties(plugin, props);
-}
-
 /** Baut die App, hängt das Entladen als erste Abmeldung an (es läuft damit nach allen anderen, wie `onunload` am Plugin) und legt die Naht ans Plugin; geladen ist damit noch nichts. */
 export function attachVaultRetrieval(plugin: Plugin): VaultRetrievalApp {
   const app = new VaultRetrievalApp(plugin);
   plugin.register(() => { app.onunload(); });
-  exposeSeam(plugin, app);
+  exposeSeam(plugin, app, SEAM);
   return app;
 }
 

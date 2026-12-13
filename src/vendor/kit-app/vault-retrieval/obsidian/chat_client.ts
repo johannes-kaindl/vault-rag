@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.149.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
-import { Capabilities, fetchCapabilities } from "./capabilities";
+import { fetchCapabilities, type Capabilities } from "../../../kit/capabilities";
+import { requestUrlCapabilityFetch } from "../../../kit-obsidian/backend-probe";
 import type { ModeId } from "../../../kit/sampling-profiles";
 import { httpJson, probeEndpoint } from "./http";
 import { authHeaders, type EndpointConfig } from "../core/endpoint_config";
@@ -90,7 +91,9 @@ export class ChatClient {
   async fetchCapabilities(model: string): Promise<Capabilities | null> {
     const cfg = await this.active();
     if (!cfg) return null;
-    return fetchCapabilities(normalizeEndpoint(cfg.url), model, cfg.apiKey);
+    // Namensregeln, Parser und Probierreihenfolge (Ollama, LM Studio v1, v0) trägt code-kit; hier kommt nur der Schlüssel des Endpunkts dazu.
+    const auth = authHeaders(cfg.apiKey);
+    return fetchCapabilities((req) => requestUrlCapabilityFetch({ ...req, headers: { ...req.headers, ...auth } }), normalizeEndpoint(cfg.url), model);
   }
 
   async stream(
@@ -98,7 +101,7 @@ export class ChatClient {
     onContent: (t: string) => void,
     onReasoning: (t: string) => void,
     signal?: AbortSignal,
-    opts?: { model?: string; mode?: ModeId; restoreContent?: "text" | "json"; trace?: ChatTrace; onContentReset?: () => void },
+    opts?: { model?: string; mode?: ModeId; restoreContent?: "text" | "json"; normalizeChars?: boolean; trace?: ChatTrace; onContentReset?: () => void },
   ): Promise<{ content: string; reasoning: string; finishReason?: string }> {
     const res = await this.llm.complete({ messages }, {
       onToken: onContent,
@@ -110,6 +113,7 @@ export class ChatClient {
       ...(opts?.model?.trim() ? { model: opts.model.trim() } : {}),
       ...(opts?.mode ? { mode: opts.mode } : {}),
       ...(opts?.restoreContent ? { restoreContent: opts.restoreContent } : {}),
+      ...(opts?.normalizeChars === false ? { normalizeChars: false } : {}),
     });
     // ttftMs = Zeit bis zum ERSTEN BYTE (auch Reasoning). Bis 0.35 war es der erste Content-Token —
     // Verhaltenswechsel im Lab-Log (Kit 0.42.0, `chat-client` § Telemetrie).

@@ -31,6 +31,7 @@ Alle Skripte laufen über `node scripts/messrahmen/start.mjs <name> [--argumente
 | `wikilink-paare` | Paare A → B aus einem Vault, Stichprobe mit festem Seed, je Ziel höchstens 3 | nein |
 | `messlauf` | die Messung über eine Index-Kopie; `--ohne-endpunkt` misst nur Verwandte | Embedding-Modell des Index |
 | `fragen-vorschlag` | Fragen aus zufälligen Notizen als Streichliste | lokales Chat-Modell |
+| `varianten-index` | Dokument-Varianten: Korpus einmal einbetten (Zwischenspeicher), je Variante messen; `--nur-zaehlen` ohne Modell | Embedding-Modell des Index |
 | `attrappe` | den Attrappen-Endpunkt von Hand starten | nein |
 
 Wichtige Schalter von `messlauf`: `--index` (Ordner der Kopie), `--endpunkt`, `--modell`, `--fragen`, `--paare`, `--einstellungen` (die `data.json` des Plugins: k, minSim, exclude, chatK), `--arme basis,praefix`, `--praefix`, `--ohne-tote-zeilen <vault>` (Zeilen, deren Notiz im Vault fehlt, nur für die Messung weglassen: misst einen gefegten Index), `--aus` (Markdown), `--json`. Die vollständige Liste steht im Kopf jeder Datei.
@@ -49,7 +50,7 @@ Fragenset, Wikilink-Paare und Berichte enthalten Pfade und Inhalte aus dem Vault
 ## Varianten-Arme
 
 - `praefix`: ein Text vor jeder Anfrage (Suche und Chat), Dokumente bleiben ohne. Vorgabe ist die Vorlage der Modellkarte von Qwen3-Embedding-8B (huggingface.co, Abschnitt Usage, `get_detailed_instruct`): `Instruct: Given a web search query, retrieve relevant passages that answer the query` plus Zeilenumbruch und `Query:`. Ob Ollama oder LM Studio für das Modell selbst eine Vorlage anwendet, ist nicht geprüft. Verwandte Notizen betten nichts ein und laufen nur im Arm `basis`.
-- Dokument-Arme (Überschriftenpfad vor dem Chunk, ganzer Text statt Mittel, 512 und 1024 Dimensionen) sind nicht gebaut; sie brauchen ein Neu-Einbetten des Korpus mit Zwischenspeicher der vollen Vektoren (Task im Cockpit).
+- Dokument-Arme (`varianten-index`): Chunks roh, mit Titel und Überschriftenpfad oder der ganze Text; Mittel oder bester Chunk; 256, 512, 1024 Dimensionen. Die Befehle je Lauf stehen im Kopf von `scripts/messrahmen/varianten-index.ts`.
 
 ## Trockenlauf und Gegenprobe
 

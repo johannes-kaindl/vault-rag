@@ -34,16 +34,37 @@ export interface MesslaufOptionen {
   schwellen?: Partial<Record<Teil, number>>;
   /** Fortschritt auf stderr o. ä. */
   melde?: (text: string) => void;
+  /** Der Index trägt eine Zeile je Chunk (Pfade mehrfach): eine Notiz zählt mit ihrem besten Chunk, Verwandte mit dem besten Chunk-Paar. */
+  besterChunk?: boolean;
 }
 
 export interface MesslaufErgebnis { faelle: Fall[]; urteile: Urteil[]; zeilen: Zeile[] }
+
+/** Ein Treffer je Notiz: die Liste ist nach Score sortiert, der erste je Pfad ist ihr bester Chunk. */
+function jeNotiz<T extends { path: string }>(hits: readonly T[]): T[] {
+  const gesehen = new Set<string>();
+  return hits.filter((h) => !gesehen.has(h.path) && gesehen.add(h.path) !== undefined);
+}
+
+/** Verwandte über Chunk-Zeilen: je Chunk der Ausgangsnotiz suchen, je Zielnotiz den höchsten Score behalten (bestes Chunk-Paar). */
+function besteChunkPaare(index: VectorIndex, quelle: string, suche: (vec: Float32Array) => readonly { path: string; score: number }[]): { path: string; score: number }[] {
+  const beste = new Map<string, { path: string; score: number }>();
+  index.paths.forEach((p, i) => {
+    if (p !== quelle) return;
+    for (const h of suche(index.vectors.subarray(i * index.dim, (i + 1) * index.dim))) {
+      if (h.path !== quelle && h.score > (beste.get(h.path)?.score ?? -Infinity)) beste.set(h.path, h);
+    }
+  });
+  return [...beste.values()].sort((a, b) => b.score - a.score);
+}
 
 /** Bester voller Rang (1-basiert) einer erwarteten Notiz ohne k, minSim und Ausschluss, mit ihrem Score. */
 function vollerRang(index: VectorIndex, vec: Float32Array | null, erwartet: readonly string[], skip?: string): { rang: number; score: number } | null {
   if (!vec) return null;
   const r = new Retriever(index);
   const opts = { k: index.count, minSim: -Infinity, exclude: [] };
-  const hits = skip === undefined ? r.search(vec, opts) : r.related(skip, opts);
+  // Ohne Chunk-Zeilen ändern beide Schritte nichts: jeder Pfad steht einmal, die Notiz hat eine Zeile.
+  const hits = skip === undefined ? jeNotiz(r.search(vec, opts)) : besteChunkPaare(index, skip, (v) => r.search(v, opts));
   const i = hits.findIndex((h) => erwartet.includes(h.path));
   return i < 0 ? null : { rang: i + 1, score: hits[i]?.score ?? NaN };
 }
@@ -75,6 +96,11 @@ export async function fuehreMesslaufAus(o: MesslaufOptionen): Promise<MesslaufEr
   const faelle: Fall[] = [];
   const s = o.einstellungen;
   const aktiv = o.fragen.filter((f) => f.aktiv);
+  /** `searchVector` des Plugins; bei Chunk-Zeilen erst alles holen, je Notiz zusammenlegen, dann auf k kürzen. */
+  const suche = (facade: RetrievalFacade, vec: Float32Array, k: number, minSim?: number): ReturnType<RetrievalFacade["searchVector"]> => {
+    const r = facade.searchVector(vec, { k: o.besterChunk ? o.index.count : k, ...(minSim === undefined ? {} : { minSim }) });
+    return o.besterChunk && r.kind === "hits" ? { kind: "hits", hits: jeNotiz(r.hits).slice(0, k) } : r;
+  };
 
   for (const arm of o.embedder ? o.arme : []) {
     const messung = { ms: NaN, vec: null as Float32Array | null };
@@ -94,7 +120,7 @@ export async function fuehreMesslaufAus(o: MesslaufOptionen): Promise<MesslaufEr
           faelle.push({ teil: "suche", ...basis, liste: null, ungueltig: `Endpunkt: ${e.kind}` });
         } else {
           const t0 = performance.now();
-          const r = facade.searchVector(e.vec, { k: s.k, minSim: s.minSim });
+          const r = suche(facade, e.vec, s.k, s.minSim);
           const durchlaufMs = performance.now() - t0;
           faelle.push({
             teil: "suche", ...basis, liste: r.kind === "hits" ? r.hits.map((h) => h.path) : [],
@@ -120,7 +146,7 @@ export async function fuehreMesslaufAus(o: MesslaufOptionen): Promise<MesslaufEr
           },
           search: (v, n) => {
             const t0 = performance.now();
-            const r = facade.searchVector(v, { k: n });
+            const r = suche(facade, v, n);
             durchlaufMs = performance.now() - t0;
             return r.kind === "hits" ? r.hits.map((h) => h.path) : [];
           },
@@ -145,9 +171,12 @@ export async function fuehreMesslaufAus(o: MesslaufOptionen): Promise<MesslaufEr
     }
     const t0 = performance.now();
     const r = facade.related(p.a);
-    const durchlaufMs = performance.now() - t0;
     if (r.kind !== "hits") { faelle.push({ ...basis, liste: null, ungueltig: `related: ${r.kind}` }); continue; }
-    faelle.push({ ...basis, liste: r.hits.map((h) => h.path), voll: vollerRang(o.index, o.index.vectorFor(p.a), [p.b], p.a), durchlaufMs });
+    const hits = o.besterChunk
+      ? besteChunkPaare(o.index, p.a, (v) => { const x = facade.searchVector(v, { k: o.index.count }); return x.kind === "hits" ? x.hits : []; }).slice(0, s.k)
+      : r.hits;
+    const durchlaufMs = performance.now() - t0;
+    faelle.push({ ...basis, liste: hits.map((h) => h.path), voll: vollerRang(o.index, o.index.vectorFor(p.a), [p.b], p.a), durchlaufMs });
   }
   o.melde?.(`Verwandte: ${o.paare.length} Paare`);
 

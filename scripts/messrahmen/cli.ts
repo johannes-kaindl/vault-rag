@@ -2,7 +2,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { DEFAULT_SETTINGS } from "../../src/vendor/kit-app/vault-retrieval/core/settings_core";
-import type { Einstellungen } from "./messlauf-lib";
+import { praefixAusArgument, qwen3Praefix, type Teil } from "./kern";
+import type { Arm, Einstellungen } from "./messlauf-lib";
 
 export function arg(name: string, vorgabe?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -23,6 +24,24 @@ export function zahlArg(name: string, vorgabe: number): number {
   const v = Number(arg(name, String(vorgabe)));
   if (!Number.isFinite(v)) { console.error(`--${name} ist keine Zahl`); process.exit(2); }
   return v;
+}
+
+/** `--arme` mit `--praefix`: die Anfrage-Arme `basis` und `praefix`. */
+export function leseArme(vorgabe: string): Arm[] {
+  const praefix = arg("praefix");
+  const alle: Record<string, Arm> = { basis: { name: "basis", praefix: "" }, praefix: { name: "praefix", praefix: praefix === undefined ? qwen3Praefix() : praefixAusArgument(praefix) } };
+  return (arg("arme", vorgabe) ?? vorgabe).split(",").map((a) => {
+    const arm = alle[a.trim()];
+    if (!arm) { console.error(`unbekannter Arm ${a} (bekannt: ${Object.keys(alle).join(", ")})`); process.exit(2); }
+    return arm;
+  });
+}
+
+/** `--schwelle-suche`, `--schwelle-verwandte`, `--schwelle-chat`. */
+export function leseSchwellen(): Partial<Record<Teil, number>> {
+  const aus: Partial<Record<Teil, number>> = {};
+  for (const t of ["suche", "verwandte", "chat"] as const) if (arg(`schwelle-${t}`) !== undefined) aus[t] = zahlArg(`schwelle-${t}`, 10);
+  return aus;
 }
 
 /** k, minSim, exclude und chatK: Vorgaben des Plugins (`DEFAULT_SETTINGS`), überschrieben von der `data.json` eines Vaults, wenn

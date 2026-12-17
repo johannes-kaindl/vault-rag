@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.59.2] — 2026-12-17
+
 ### Security
 
 - Security: the endpoint key is only sent over https, to this device, or when the endpoint is allowed in the LLM Endpoint Manager.

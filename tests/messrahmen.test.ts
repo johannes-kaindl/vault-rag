@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ohneToteZeilen } from "../scripts/messrahmen/index-lesen";
+import { berichtMarkdown } from "../scripts/messrahmen/bericht";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chatAnfrage, pruefeLokaleAdresse } from "../scripts/messrahmen/endpunkt";
 import { istPrivateAdresse, leseFragenliste, masse, pruefe, qwen3Praefix, rangVon, schreibeFragen, type Fall } from "../scripts/messrahmen/kern";
@@ -76,6 +77,15 @@ describe("Messrahmen: Maße und Prüfer", () => {
 describe("Messrahmen: Anfrage-Präfix", () => {
   it("Qwen3-Vorlage laut Modellkarte", () => {
     expect(qwen3Praefix() + "x").toBe("Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:x");
+  });
+});
+
+describe("Messrahmen: Bericht kennzeichnet den Arm des Plugin-Stands", () => {
+  it("nennt basis historisch und den Arm mit Präfix als Suche des Plugins", () => {
+    const kopf = { datum: "2026-12-17", indexModell: "m", indexGebaut: "", zeilen: 1, dim: 4, dateiBytes: 1, matrixBytes: 1, ramBytes: 1, endpunktModell: null, einstellungen: { k: 10, minSim: 0, chatK: 5, exclude: [] }, arme: [{ name: "basis", praefix: "" }, { name: "praefix", praefix: "Query:" }], fragenAktiv: 0, fragenGestrichen: 0, paare: 0 };
+    const md = berichtMarkdown(kopf as never, { faelle: [], urteile: [], zeilen: [] });
+    expect(md).toMatch(/basis \(ohne Präfix; ohne Präfix: historischer Vergleich/);
+    expect(md).toMatch(/praefix \(Präfix "Query:"; mit Präfix: so sucht das Plugin/);
   });
 });
 

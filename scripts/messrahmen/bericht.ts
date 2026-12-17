@@ -21,6 +21,12 @@ export interface BerichtKopf {
   toteZeilenWeggelassen?: number | null;
 }
 
+/** Welcher Arm der Suche des Plugins entspricht: das Plugin setzt das Anfrage-Präfix seit Welle 45 (`obsidian/app.ts` queryModel), der Messlauf reicht der Fassade kein queryModel; nur ein Arm mit Präfix rechnet die Anfrage so wie das Plugin. */
+export function armRolle(a: Arm): string {
+  if (a.praefix === "") return "ohne Präfix: historischer Vergleich (Messung 2026-11-26), nicht die Suche des Plugins seit Welle 45";
+  return "mit Präfix: so sucht das Plugin (Stand seit Welle 45)";
+}
+
 const mb = (b: number): string => `${(b / 1e6).toFixed(2).replace(".", ",")} MB`;
 
 function urteilZeile(u: Urteil): string {
@@ -30,7 +36,7 @@ function urteilZeile(u: Urteil): string {
 
 export function berichtMarkdown(k: BerichtKopf, e: MesslaufErgebnis): string {
   const s = k.einstellungen;
-  const arme = k.arme.map((a) => `${a.name} (${a.praefix === "" ? "ohne Präfix" : `Präfix ${JSON.stringify(a.praefix)}`})`).join("; ");
+  const arme = k.arme.map((a) => `${a.name} (${a.praefix === "" ? "ohne Präfix" : `Präfix ${JSON.stringify(a.praefix)}`}; ${armRolle(a)})`).join("; ");
   return [
     `# Messlauf vault-rag ${k.datum}`,
     "",

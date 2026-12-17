@@ -1,26 +1,20 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { fetchCapabilities, type Capabilities } from "../../../kit/capabilities";
 import { requestUrlCapabilityFetch } from "../../../kit-obsidian/backend-probe";
+import { parseLmStudioDetails, type LmStudioDetails } from "../../../kit/model-context";
 import type { ModeId } from "../../../kit/sampling-profiles";
-import { httpJson, probeEndpoint } from "./http";
+import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
+import { requestJson } from "../../../kit-obsidian/request";
 import { authHeaders, type EndpointConfig } from "../core/endpoint_config";
 import type { EndpointStatus } from "../../../kit/endpoint_diagnostics";
 import { readLabApi } from "../../../kit-obsidian/lab-client";
+import { secondsFromDetail } from "../../../kit-obsidian/chat-error-text";
 import { redactExchange, JIT_FIRST_CHUNK_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS } from "../../../kit-obsidian/chat-client";
 import type { LlmConnection, LlmResult } from "../../../kit-obsidian/llm-connection";
 import { ChatHttpError, ChatNetworkError, ChatNoEndpointError, ChatTimeoutError } from "../core/chat_error";
 
 export interface ChatMessage { role: "system" | "user" | "assistant"; content: string; reasoning?: string; sources?: string[]; error?: string }
-
-export interface ModelInfo {
-  id: string;
-  contextLength?: number;
-  loadedContextLength?: number;
-  quantization?: string;
-  arch?: string;
-  state?: string;
-}
 
 /** Fehler → einzeiliger String fuers Lab-Log. `String(e)` allein wäre bei einem Nicht-Error
  *  (kein `message`, kein sinnvolles `toString`) nur „[object Object]" — und lint (no-base-to-string)
@@ -51,7 +45,7 @@ export class ChatClient {
   async probe(): Promise<EndpointStatus> {
     const cfg = await this.active();
     if (!cfg) return { reachable: false, kind: "unknown", klartext: "" };
-    return probeEndpoint(normalizeEndpoint(cfg.url), cfg.apiKey);
+    return (await probeModelList(cfg)).status;
   }
 
   /** Boolean-Kurzform für Aufrufer, die nur Erreichbarkeit brauchen.
@@ -68,23 +62,13 @@ export class ChatClient {
   }
 
   /** Best-effort Modell-Details via LM Studios GET /api/v0/models. null wenn nicht verfügbar. */
-  async modelInfo(model: string): Promise<ModelInfo | null> {
+  async modelInfo(model: string): Promise<LmStudioDetails | null> {
     try {
       const cfg = await this.active();
       if (!cfg) return null;
-      const { status, json } = await httpJson({ url: `${normalizeEndpoint(cfg.url)}/api/v0/models`, headers: authHeaders(cfg.apiKey) });
-      if (status !== 200) return null;
-      const j = json as { data?: Record<string, unknown>[] };
-      const m = (j.data ?? []).find(x => x.id === model);
-      if (!m) return null;
-      return {
-        id: model,
-        contextLength: typeof m.max_context_length === "number" ? m.max_context_length : undefined,
-        loadedContextLength: typeof m.loaded_context_length === "number" ? m.loaded_context_length : undefined,
-        quantization: typeof m.quantization === "string" ? m.quantization : undefined,
-        arch: typeof m.arch === "string" ? m.arch : undefined,
-        state: typeof m.state === "string" ? m.state : undefined,
-      };
+      // Mit Frist (E5): ein hängender Endpunkt hielt die Anfrage vorher beliebig lange offen; ein Fehler ist ein Wert.
+      const res = await requestJson({ url: `${normalizeEndpoint(cfg.url)}/api/v0/models`, headers: authHeaders(cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp }) }, { timeoutMs: 5000 });
+      return res.status === 200 ? parseLmStudioDetails(res.json, model) : null;
     } catch { return null; }
   }
 
@@ -92,7 +76,7 @@ export class ChatClient {
     const cfg = await this.active();
     if (!cfg) return null;
     // Namensregeln, Parser und Probierreihenfolge (Ollama, LM Studio v1, v0) trägt code-kit; hier kommt nur der Schlüssel des Endpunkts dazu.
-    const auth = authHeaders(cfg.apiKey);
+    const auth = authHeaders(cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp });
     return fetchCapabilities((req) => requestUrlCapabilityFetch({ ...req, headers: { ...req.headers, ...auth } }), normalizeEndpoint(cfg.url), model);
   }
 
@@ -148,9 +132,9 @@ export class ChatClient {
         return e;
       }
       case "timeout":
-        // Die Fristen sind statisch (Kit-Konstanten); keine Einstellung nennt eine andere Zahl.
-        return new ChatTimeoutError(
-          (res.timing.firstChunkAt === undefined ? JIT_FIRST_CHUNK_TIMEOUT_MS : DEFAULT_IDLE_TIMEOUT_MS) / 1000);
+        // Die Frist nennt das Kit im `detail` („no data for 120s“, E9 `secondsFromDetail`); nur ohne Angabe rechnen wir sie aus den Kit-Konstanten zurück.
+        return new ChatTimeoutError(secondsFromDetail(res.detail)
+          ?? (res.timing.firstChunkAt === undefined ? JIT_FIRST_CHUNK_TIMEOUT_MS : DEFAULT_IDLE_TIMEOUT_MS) / 1000);
       case "no-endpoint":
         return new ChatNoEndpointError();
       default:

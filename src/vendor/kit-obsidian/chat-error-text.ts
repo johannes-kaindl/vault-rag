@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/chat-error-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/chat-error-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Gescheiterte Chat-Anfrage → ein Satz für den Nutzer (W47 E9), eine reine Funktion über `ChatResult`. Kein Import aus `obsidian`; liegt hier, weil die Sätze in
  *  `chat-window-strings` wohnen (`CHAT_WINDOW_STRINGS_EN/DE`, `resolveChatWindowStrings`).
  *
@@ -14,7 +14,7 @@ import type { ChatErrorKind } from "./chat-client";
 
 /** Die gelesenen Felder; der Fehlerzweig von `ChatResult` passt ohne Umbau. */
 export interface ChatFailureFacts {
-  kind: ChatErrorKind;
+  kind: ChatErrorKind | "deadline";
   detail?: string;
   status?: number;
   body?: string;
@@ -49,7 +49,8 @@ export function secondsFromDetail(detail: string | undefined): number | undefine
 export function chatErrorText(failure: ChatFailureFacts, strings: ChatWindowStrings = resolveChatWindowStrings()): string {
   switch (failure.kind) {
     case "aborted": return strings.abortedLine;
-    case "timeout": {
+    case "timeout":
+    case "deadline": {
       const s = failure.timeoutSeconds ?? secondsFromDetail(failure.detail);
       return strings.errTimeout(s === undefined ? undefined : Math.max(1, Math.round(s)));
     }

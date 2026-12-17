@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/core/template_ranker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/template_ranker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseFrontmatter } from "./frontmatter";
 import { extractType, resolveTemplateForType } from "./template_matcher";
-import { baseName, splitFileName } from "../../../kit/rel-path";
+import { noteName } from "../../../kit/rel-path";
 
 export interface TemplateRank {
   templatePath: string;
@@ -31,11 +31,6 @@ function dot(a: Float32Array, b: Float32Array): number {
   return s;
 }
 
-/** Anzeigename einer Vorlage: letzter Pfadabschnitt ohne `.md` (andere Endungen bleiben stehen). */
-function basename(path: string): string {
-  const { stem, ext } = splitFileName(path);
-  return ext === "md" ? stem : baseName(path);
-}
 
 /** Rankt Vorlagen nach direkter Cosinus-Ähnlichkeit der aktiven Notiz zum Vorlagen-Text.
  *  Frontmatter-`type` pinnt die passende Vorlage als "confirmed" nach oben.
@@ -64,7 +59,7 @@ export class TemplateRanker {
 
     const ranks: TemplateRank[] = [];
     for (const path of templates) {
-      const type = basename(path);
+      const type = noteName(path);
       const confirmed = path === pinnedPath;
       if (queryVec === null) {
         ranks.push({ templatePath: path, type, score: 0, source: confirmed ? "confirmed" : "fallback" });

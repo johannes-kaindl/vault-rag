@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/core/link_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/link_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Link in eine Nutzernotiz schreiben — atomar, ohne Fenster zwischen Lesen und Schreiben. Obsidian-frei: die Ports
 // (`WritePorts` aus dem Kit-Modul block-writer) kommen aus main.ts (`obsidianWritePorts`).
 //
@@ -9,7 +9,10 @@
 // des Editors (Strg+Z wirkt, kein getipptes Zeichen geht verloren).
 import type { WritePorts } from "../../../kit/block-writer";
 import { editAtomic, type EditDecision } from "../../../kit/note-edit";
-import type { WriteResult } from "./link_writer";
+/** Ergebnis eines Schreibversuchs in eine Notiz; die Fehlercodes sind Teil der Plugin-API (`VaultRetrievalApplyReason`). */
+export type WriteResult =
+  | { ok: true; content: string; changed: boolean }
+  | { ok: false; reason: "unlinkable" | "block-scalar" | "not-a-list" | "frontmatter-unparseable" };
 
 export type LinkApplyOutcome =
   | { kind: "written"; content: string }

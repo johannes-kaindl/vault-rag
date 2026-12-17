@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
@@ -14,6 +14,9 @@ import type { ApplyMode } from "../core/note_restructurer";
 import { buildReasoningBlock, buildStreamArea, type StreamArea } from "../../../kit-obsidian/stream-area";
 import { errorMessage } from "../../../kit/error-message";
 import { debounced } from "../../../kit/debounce";
+import { noteName } from "../../../kit/rel-path";
+import { clipWithin } from "../../../kit/text-clip";
+import { oneLine } from "../../../kit/visible-line";
 
 // Re-export for consumers (e.g. tests) that import from this module
 export type { ApplyProposal, ApplyResult, SectionDiff } from "./smart_apply";
@@ -451,8 +454,7 @@ export class SmartApplyPanel implements ModelBarPanel {
   }
 
   private truncate(s: string, max: number): string {
-    const trimmed = s.replace(/\s+/g, " ").trim();
-    return trimmed.length > max ? trimmed.slice(0, max - 1) + "…" : trimmed;
+    return clipWithin(oneLine(s), max);
   }
 
   private renderReflow(c: HTMLElement, p: ApplyProposal): void {
@@ -678,7 +680,7 @@ export class SmartApplyPanel implements ModelBarPanel {
 
   private renderApplied(c: HTMLElement): void {
     const path = this.proposal?.notePath ?? "";
-    const name = path.split("/").pop()?.replace(/\.md$/, "") ?? path;
+    const name = noteName(path);
     const box = c.createDiv({ cls: "vault-rag-sa-applied" });
     box.toggleClass("is-ok", !this.undone);
     box.toggleClass("is-undone", this.undone);

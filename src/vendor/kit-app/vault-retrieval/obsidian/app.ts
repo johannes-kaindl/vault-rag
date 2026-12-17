@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -16,14 +16,16 @@ import { DeadRowGrace } from "../core/dead_rows";
 import { DEFAULT_SETTINGS, VaultRagSettings, VaultRagSettingTab, RestoreBackupModal } from "./settings";
 // Endpunkt-Wahrheit direkt aus dem puren Modul, nicht durch das obsidian-gekoppelte ./settings.
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
-import { probeEndpoint } from "./http";
+import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
 import { describeModel, type EndpointSourceResult } from "../../../kit/endpoint-source";
 import { pluginDir } from "../../../kit-obsidian/plugin-dir";
+import { readIntegratorStore, writeIntegratorStore } from "./integrator_file";
 import { createLlmConnection, type LlmConnection } from "../../../kit-obsidian/llm-connection";
 import { registerThinkingCommand, type ModelBarConnection } from "../../../kit-obsidian/model-bar";
 import { createStatusBarItem, statusBarEnabled, type StatusBarItemHandle } from "../../../kit-obsidian/status-bar-item";
 import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
 import { applyLinkAtomic } from "../core/link_apply";
+import type { WriteResult } from "../core/link_apply";
 import { swapNote } from "../../../kit/note-edit";
 import type { EmbeddingConnection, EmbeddingResolution } from "../../../kit-obsidian/embedding-connection";
 import { thinkingLevelTexts, thinkingOffTexts, type ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
@@ -82,7 +84,7 @@ import { pickTransform, promptInstruction } from "./reformat_picker";
 import { buildTransforms, transformLabel, type TransformDef } from "../core/reformat_transforms";
 import { splitSelectionAffix } from "../../../kit/editor-span";
 import { ReformatPreviewModal } from "./reformat_preview_modal";
-import { maskProtected, integrityProblem } from "../core/protect_markup";
+import { maskProtected, integrityProblem } from "../../../kit/protect-markup";
 import { ReformatReadiness, readinessMessage, canRun } from "../core/reformat_selection_state";
 import { captureSelection as captureKitSelection, type CapturedSelection } from "../../../kit-obsidian/capture-selection";
 import { acceptPanel } from "../../../kit-obsidian/panel-accept";
@@ -100,12 +102,14 @@ import { MAX_PATHS_IN_NOTICE, RecurringFindings, shouldOfferCompletion } from ".
 import { summarizeList } from "../../../kit/list-summary";
 import { computeIndexDelta, classifyChunkless, splitHealTargets } from "../../../kit/index-delta";
 import { RetrievalFacade } from "../core/retrieval_facade";
-import { createVaultRetrievalApi, type VaultRetrievalApi, type ApiApplyResult } from "../core/plugin_api";
+import { createVaultRetrievalApi } from "../core/plugin_api";
+import { type VaultRetrievalApi, type VaultRetrievalApplyResult } from "../../../kit/vault-retrieval-source";
 import { cliBinding } from "./cli_actions";
 import { registerCliActions, type CliRegistration } from "../../../kit-obsidian/cli-actions";
 import { IntegratorStore, INTEGRATOR_FILE } from "../core/integrator_store";
-import { proposeLinks, inScope, hashText, type ProposeResult } from "../core/integrator";
-import { appendSectionLink, appendFrontmatterLink, type WriteResult } from "../core/link_writer";
+import { proposeLinks, inScope, type ProposeResult } from "../core/integrator";
+import { djb2 } from "../../../kit/djb2";
+import { appendWikilinkToList, appendWikilinkToSection } from "../../../kit/wikilink-append";
 import { IntegratorPanel, type AcceptOutcome } from "./integrator_panel";
 
 export interface EmbeddingProgress {
@@ -295,7 +299,7 @@ export class VaultRetrievalApp {
   private mcpLastStartError: StartErrorReason | null = null;
   private mcpOpChain: Promise<void> = Promise.resolve();
   private lastCapture: CapturedSelection | null = null;
-  private lastReadiness: ReformatReadiness = { kind: "no-editor" };
+  private lastReadiness: ReformatReadiness = { kind: "no-note" };
   private reformatPanel: ReformatPanel | null = null;
   integratorStore = new IntegratorStore();
   private integratorPanel: IntegratorPanel | null = null;
@@ -475,8 +479,9 @@ export class VaultRetrievalApp {
     // Schlüssel in den Schlüsselbund (beide Listen), unabhängig vom Manager: mit installiertem
     // Manager migriert weder der Kit-Resolver noch die Listen-UI (renderLocalList läuft nur ohne
     // Manager). Muss VOR dem ersten Embedder stehen, sonst startet er mit einer Zeile ohne Schlüssel.
-    const embSecrets = migrateLocalEndpoints(this.app, this.manifest.id, this.settings.embeddingEndpoints);
-    const chatSecrets = migrateLocalEndpoints(this.app, this.manifest.id, this.settings.chatEndpoints);
+    // `other`: der Namensraum gilt je Plugin, nicht je Liste — sonst überschreibt die eine Liste den Schlüssel der anderen.
+    const embSecrets = migrateLocalEndpoints(this.app, this.manifest.id, this.settings.embeddingEndpoints, { other: this.settings.chatEndpoints });
+    const chatSecrets = migrateLocalEndpoints(this.app, this.manifest.id, this.settings.chatEndpoints, { other: embSecrets.list });
     if (embSecrets.changed) this.settings.embeddingEndpoints = embSecrets.list;
     if (chatSecrets.changed) this.settings.chatEndpoints = chatSecrets.list;
     if (embSecrets.changed || chatSecrets.changed) await this.saveSettings();
@@ -508,6 +513,7 @@ export class VaultRetrievalApp {
       capability: "embedding",
       lang: () => getLang(),
       getSettings: () => ({ endpoints: this.settings.embeddingEndpoints, choice: this.settings.embeddingChoice }),
+      otherEndpoints: () => this.settings.chatEndpoints,
       // Erst in die Settings schreiben, dann speichern: die Endpunkt-Liste liest ihre Zeilen danach zurück.
       persist: (patch) => {
         if (patch.endpoints) this.settings.embeddingEndpoints = patch.endpoints;
@@ -1091,7 +1097,7 @@ export class VaultRetrievalApp {
     // Lokal heißt aufgelöst erreichbar (die Verbindung pingt jede Zeile). Der Manager nennt auch einen
     // nicht erreichbaren Endpunkt: der zählt erst nach der Probe als aktiv.
     const active = cfg !== null
-      && (r.kind === "local" || (await probeEndpoint(normalizeEndpoint(cfg.url), cfg.apiKey)).reachable);
+      && (r.kind === "local" || (await probeModelList(cfg)).status.reachable);
     if (gen !== this.chatReconnectGen) return;
     this.activeChatEndpoint = active && cfg ? normalizeEndpoint(cfg.url) : null;
     this.chatResolvedHook?.();
@@ -1205,7 +1211,7 @@ export class VaultRetrievalApp {
   private async embedderPing(): Promise<boolean> {
     const cfg = (await this.emb.resolve()).source.config;
     if (!cfg) return false;
-    const reachable = (await probeEndpoint(normalizeEndpoint(cfg.url), cfg.apiKey)).reachable;
+    const reachable = (await probeModelList(cfg)).status.reachable;
     if (reachable) this.embeddingReachedThisSession = true;
     return reachable;
   }
@@ -1455,11 +1461,11 @@ export class VaultRetrievalApp {
         })
         .then(r => {
           const back = prot.restore(r.content);
-          const problem = integrityProblem(core, back.text, back.lost);
+          const problem = integrityProblem(core, back.text, back.lost, back.duplicated);
           return {
             text: back.text,
             finishReason: r.finishReason,
-            blocked: problem ? t("reformatPreview.linksChanged", problem.missing, problem.added, problem.lost) : undefined,
+            blocked: problem ? t("reformatPreview.linksChanged", problem.missing, problem.added, problem.lost, problem.duplicated) : undefined,
           };
         }),
       onApply: (result) => {
@@ -1799,9 +1805,10 @@ export class VaultRetrievalApp {
 
   private async loadIntegratorStore(): Promise<void> {
     const a = this.app.vault.adapter;
-    if (!(await a.exists(this.integratorFile()))) return;
     try {
-      this.integratorStore = new IntegratorStore(IntegratorStore.parse(await a.read(this.integratorFile())));
+      // `readTextOrPrev`: ein Abbruch mitten im abbruchsicheren Ersetzen lässt nur `.prev` stehen (Kit B9: Schreiben, Lesen und Löschen gehören zusammen).
+      const loaded = await readIntegratorStore(a, this.integratorFile());
+      if (loaded !== null) this.integratorStore = loaded;
     } catch (e) {
       // Kaputte Datei: laut melden, NICHT still leer starten (CORE-DATA-01) — der Bestand ist
       // aus dem Index neu berechenbar, das Ablehnungs-Gedaechtnis nicht.
@@ -1816,7 +1823,7 @@ export class VaultRetrievalApp {
     // Serialisiert wie runIndexOp: jeder Write sieht den Stand ZUM SCHREIBZEITPUNKT, nicht den
     // beim Aufruf — sonst ueberschreibt ein aelterer Snapshot einen juengeren auf der Platte.
     const next = this.integratorSaveChain.then(
-      () => this.app.vault.adapter.write(this.integratorFile(), this.integratorStore.serialize()),
+      () => writeIntegratorStore(this.app.vault.adapter, this.integratorFile(), this.integratorStore),
     );
     this.integratorSaveChain = next.catch((e) => { console.error("[vault-rag] integrator.json schreiben", e); });
     return next;
@@ -1885,9 +1892,13 @@ export class VaultRetrievalApp {
   }
 
   private writeLinkInto(text: string, target: string): WriteResult {
-    return this.settings.linkTarget === "frontmatter"
-      ? appendFrontmatterLink(text, this.settings.linkField, target)
-      : appendSectionLink(text, this.settings.linkHeading, target);
+    const r = this.settings.linkTarget === "frontmatter"
+      ? appendWikilinkToList(text, this.settings.linkField, target)
+      : appendWikilinkToSection(text, this.settings.linkHeading, target);
+    if (r.ok) return r;
+    // Die Codes des Kit-Bausteins auf die der Plugin-API abbilden.
+    const reason = r.reason === "unparseable" ? "frontmatter-unparseable" : r.reason === "invalid-key" ? "not-a-list" : r.reason;
+    return { ok: false, reason };
   }
 
   /** Smart Apply tauscht den Text einer Nutzernotiz atomar (Prüfung im selben Zug wie das Schreiben), nie mit `adapter.read` + `adapter.write`. */
@@ -1904,7 +1915,7 @@ export class VaultRetrievalApp {
     if (!p) return { kind: "error", reason: "not-found" };
     const expectHash = p.noteHash;
     const r = await applyLinkAtomic(obsidianWritePorts(this.app), {
-      path, expectHash, hash: hashText, compute: (text) => this.writeLinkInto(text, target),
+      path, expectHash, hash: djb2, compute: (text) => this.writeLinkInto(text, target),
     });
     if (r.kind === "stale") {
       this.integratorStore.markStale(path); await this.saveIntegratorStore();
@@ -1916,17 +1927,17 @@ export class VaultRetrievalApp {
     // als stale gelten. Hash auf den geschriebenen Stand setzen — aber nur am Vorschlag, gegen den geschrieben
     // wurde: das Annehmen wartet bis zu 3 s auf Obsidians Speichern, und ein in dieser Zeit neu berechneter
     // Vorschlag traegt schon den Hash seines eigenen, neueren Texts.
-    if (this.integratorStore.get(path)?.noteHash === expectHash) this.integratorStore.updateHash(path, hashText(r.content));
+    if (this.integratorStore.get(path)?.noteHash === expectHash) this.integratorStore.updateHash(path, djb2(r.content));
     await this.saveIntegratorStore();
     return { kind: r.kind };
   }
 
   /** Sofort schreiben, ohne Inbox — die Plugin-API-Flaeche (Spec §8). Gleicher atomarer Weg wie `acceptLink`; der Hash-Guard greift, wenn der Aufrufer den Stand seiner Berechnung mitgibt (`noteHash` aus `proposeLinks`). */
-  async applyLinkNow(path: string, target: string, noteHash?: number): Promise<ApiApplyResult> {
+  async applyLinkNow(path: string, target: string, noteHash?: number): Promise<VaultRetrievalApplyResult> {
     if (!this.settings.integratorEnabled) return { ok: false, reason: "disabled" };
     if (this.settings.exclude.some(e => path.startsWith(e))) return { ok: false, reason: "excluded" };
     const r = await applyLinkAtomic(obsidianWritePorts(this.app), {
-      path, expectHash: noteHash ?? null, hash: hashText, compute: (text) => this.writeLinkInto(text, target),
+      path, expectHash: noteHash ?? null, hash: djb2, compute: (text) => this.writeLinkInto(text, target),
     });
     if (r.kind === "error") return { ok: false, reason: r.reason };
     if (r.kind === "stale") return { ok: false, reason: "stale" };
@@ -2415,12 +2426,15 @@ export class VaultRetrievalApp {
     const vorher = { stamps: li.stampsSnapshot(), ready: li.isReady() };   // für den gehaltenen Lauf: dann steht im Indexer nur der frische Teil
     let altBis = 0;   // so viele Notizen waren fertig, solange noch das Modell des Plans aufgelöst war
     let erreicht = 0;   // so viele Notizen hat der Lauf entschieden; nach einem Abbruch tragen die übrigen ihre alte Zeile
+    let ersteAndere = -1;   // Notizen vor dieser Zahl rechnete noch das Modell des Plans
+    let letzteAndere = 0;   // bis zu dieser Zahl rechnete zuletzt ein anderes Modell; A→B→A liegt dazwischen
     try {
       const report = await this.underEmbedOp("reindex", () => this.whileRunning(li, () => li.reindexAll(
         allPaths,
         (p) => readForEmbedding(this.app.vault.adapter, p),
         (done, _indexed, tot) => {
           if (this.embeddingModelInUse === plan.model) altBis = done;
+          else { if (ersteAndere < 0) ersteAndere = done - 1; letzteAndere = done; }
           erreicht = done;
           this.embeddingProgress.reindex = { done, total: tot };
           this.updateStatusBar();
@@ -2477,7 +2491,10 @@ export class VaultRetrievalApp {
       const stempel = report.added > 0 && this.liveIndexer !== li && this.activeEmbeddingEndpoint !== null && this.embeddingModelInUse !== plan.model
         ? this.embeddingModelInUse || undefined : undefined;
       if (stempel) this.index.manifest.embedding_model = stempel;
-      const nachzubetten = stempel ? [...new Set([...allPaths.slice(0, altBis), ...(report.cancelled ? allPaths.slice(erreicht) : []), ...report.kept])] : [];
+      // Kehrte der Endpunkt zum Modell des Plans zurück (A→B→A), steht der Endzustand auf dem Namen des Plans, die Zeilen dazwischen stammen aber von B: `report.modelSwitched`
+      // meldet es, die Notizen im Fenster der anderen Modelle (mit einer Notiz Rand, weil ein Wechsel mitten in einer Gruppe liegen kann) gehen in die Warteschlange.
+      const zwischen = report.modelSwitched && !stempel && ersteAndere >= 0 ? allPaths.slice(Math.max(0, ersteAndere - 1), letzteAndere + 1) : [];
+      const nachzubetten = stempel ? [...new Set([...allPaths.slice(0, altBis), ...(report.cancelled ? allPaths.slice(erreicht) : []), ...report.kept])] : [...zwischen];
       // Totalausfall: keine Notiz neu gerechnet. Ein Schreiben gäbe dem alten Stand ein neues `built_at`, und das ist das Alter, nach dem die Auto-Heilung eine Sicherung
       // beurteilt (`decideHealWrite`); dazu entstünde eine Sicherung ohne neuen Inhalt. Ist die Platte unlesbar oder fremd, wird wie bisher geschrieben.
       const nichtsNeues = !report.cancelled && report.added === 0 && report.failed.length > 0 && (await li.checkModelAgainstDisk("heal")).allowed;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { EndpointSourceResult } from "../../../kit/endpoint-source";
 import type { LlmConnectionOptions } from "../../../kit-obsidian/llm-connection";
 import type { VaultRagSettings } from "../core/settings_core";
@@ -27,6 +27,7 @@ export function chatConnectionOptions(h: ChatConnectionHost): LlmConnectionOptio
     pluginId: h.pluginId,
     caller: "vault-retrieval",
     capability: "chat",
+    otherEndpoints: () => h.settings().embeddingEndpoints,
     mode: MODE_CHAT,
     // Der Abschnitt „Anfrage“ zeigt alle drei Modi dieses Plugins (Chat, Smart Apply, Umformen).
     modes: PLUGIN_MODES,

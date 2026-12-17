@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/markdown-table.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/markdown-table.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Text that stands in a Markdown table cell: what is written around it and what is done to it.
  *
  *  Two different jobs that five local versions did under one name, measured 2026-10-18:
@@ -25,7 +25,9 @@
  *  {@link neutralizeCellText}); `#tag` in a cell, which Obsidian reads as a tag. A caller that has to defend against those does
  *  it before or after; this module keeps the behaviour all five agreed on.
  *
- *  Pure, no I/O; linear in the length of the text. */
+ *  Since Welle 48 also the way back: {@link parseMarkdownTable} and the two reshapings on it.
+ *
+ *  Pure, no I/O; linear in the length of the text (the parser up to {@link MAX_TABLE_CELLS}). */
 
 /** Escapes the one character that breaks a table row: `|` becomes `\|`. Everything else stays as it is. */
 export function escapeTableCell(cell: string): string {
@@ -57,4 +59,61 @@ export function renderMarkdownTable(headers: readonly string[], rows: readonly (
   const line = (cells: readonly string[]): string => `| ${cells.map(escapeTableCell).join(" | ")} |`;
   const separator = `| ${headers.map(() => "---").join(" | ")} |`;
   return [line(headers), separator, ...rows.map(line)].join("\n");
+}
+
+/** Above this many cells (rows × widest row, padding included) {@link parseMarkdownTable} answers `null`: padding a ragged table is the
+ *  one step whose size is not bounded by the length of the input (one very wide row and very many short ones). */
+export const MAX_TABLE_CELLS = 200_000;
+
+/** Splits at every `|` with no `\` directly in front (no lookbehind: older iOS web views do not parse it). */
+function splitAtPipes(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && s[s.length - 2] !== "\\") s = s.slice(0, -1);
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "|" && (i === 0 || s[i - 1] !== "\\")) {
+      out.push(s.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(s.slice(start));
+  return out.map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+const DELIMITER_CELL = /^:?-{1,}:?$/;
+
+/** The counterpart of {@link renderMarkdownTable}: the head row and the data rows (without the delimiter line), cells trimmed, `\|` read back
+ *  as `|`, short rows padded to the widest. `null` when the text is not a table with a delimiter line, or is larger than
+ *  {@link MAX_TABLE_CELLS}. Every non-blank line must hold a `|`. Alignment is not kept. Origin (Welle 48, E22 and C13): vault-rag
+ *  `reformat_mechanical` `parseTable`. */
+export function parseMarkdownTable(markdown: string): string[][] | null {
+  const lines = markdown.trim().split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+  if (lines.length < 2 || !lines.every((l) => l.includes("|"))) return null;
+  const rows = lines.map(splitAtPipes);
+  const delimiter = rows[1] ?? [];
+  if (delimiter.length === 0 || !delimiter.every((c) => DELIMITER_CELL.test(c.replace(/\s/g, "")))) return null;
+  const matrix = [rows[0] ?? [], ...rows.slice(2)];
+  const width = matrix.reduce((w, r) => Math.max(w, r.length), 0);
+  if (width * matrix.length > MAX_TABLE_CELLS) return null;
+  return matrix.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ""));
+}
+
+/** A Markdown table with rows and columns swapped; `null` as {@link parseMarkdownTable}. */
+export function transposeMarkdownTable(markdown: string): string | null {
+  const m = parseMarkdownTable(markdown);
+  if (!m) return null;
+  const transposed = (m[0] ?? []).map((_, c) => m.map((row) => row[c] ?? ""));
+  return renderMarkdownTable(transposed[0] ?? [], transposed.slice(1));
+}
+
+/** One list item per data row with `**head:** value` pairs joined by ` · `; `null` as {@link parseMarkdownTable} and for a table without
+ *  data rows. A `|` in a value stays as it is: behind a `-` it is prose, not a column. */
+export function markdownTableToList(markdown: string): string | null {
+  const m = parseMarkdownTable(markdown);
+  if (!m) return null;
+  const [head = [], ...body] = m;
+  if (body.length === 0) return null;
+  return body.map((row) => "- " + head.map((h, i) => `**${h}:** ${row[i] ?? ""}`).join(" · ")).join("\n");
 }

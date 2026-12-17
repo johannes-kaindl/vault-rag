@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Aktionen des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, angemeldet über obsidian-kit `registerCliActions`).
  *
  *  Die Handler übersetzen nur: Parameter hinein, `CliOutcome` heraus. Gelesen wird über die Plugin-API v1 (`related`, `search`, `status`),
@@ -9,10 +9,10 @@
  *  ein Token oder Notizinhalt. */
 
 import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
-import { CliActionError, cliNumberParam, cliStateText, type CliOutcome } from "../../../kit/cli-contract";
+import { CliActionError, cliLimit, cliNumberParam, cliStateText, type CliOutcome } from "../../../kit/cli-contract";
 import { errorMessage } from "../../../kit/error-message";
 import { EmbeddingPauseStorageError, type EmbeddingPause } from "../core/embedding_pause";
-import type { ApiResult, VaultRetrievalApi } from "../core/plugin_api";
+import type { VaultRetrievalResult, VaultRetrievalApi } from "../../../kit/vault-retrieval-source";
 import type { ReindexPlan, ReindexStart, ReindexState } from "../core/reindex_run";
 
 const LIMIT_DEFAULT = 10;
@@ -42,7 +42,7 @@ export interface CliHost {
   };
 }
 
-type Refusal = Extract<ApiResult, { ok: false }>;
+type Refusal = Extract<VaultRetrievalResult, { ok: false }>;
 
 /** Jeder `reason` der Plugin-API hat genau einen Code des Vertrags. Ein neuer `reason` lässt diese Funktion nicht mehr kompilieren. */
 function refusal(r: Refusal): CliActionError {
@@ -66,15 +66,17 @@ function usage(message: string): CliActionError {
   return new CliActionError("usage", message);
 }
 
+const LIMIT = cliLimit("notes", { fallback: LIMIT_DEFAULT, max: LIMIT_MAX });
+
 function limitOf(call: CliCall): number {
-  return cliNumberParam(call.values, "limit", { fallback: LIMIT_DEFAULT, min: 1, max: LIMIT_MAX, whole: true });
+  return LIMIT.read(call.values);
 }
 
 function minSimilarityOf(host: CliHost, call: CliCall): number {
   return cliNumberParam(call.values, "min-similarity", { fallback: host.minSimilarity(), min: -1, max: 1 });
 }
 
-function hitsOutcome(result: ApiResult, about: string, data: Record<string, unknown>): CliOutcome {
+function hitsOutcome(result: VaultRetrievalResult, about: string, data: Record<string, unknown>): CliOutcome {
   if (!result.ok) throw refusal(result);
   const n = result.hits.length;
   return {
@@ -86,7 +88,7 @@ function hitsOutcome(result: ApiResult, about: string, data: Record<string, unkn
 }
 
 const LIST_PARAMS = [
-  { name: "limit", value: "<n>", description: `At most this many notes (1 to ${LIMIT_MAX}, default ${LIMIT_DEFAULT}).` },
+  LIMIT.param,
   { name: "min-similarity", value: "<number>", description: "Lowest cosine similarity to include (-1 to 1; default: the plugin setting)." },
 ];
 
@@ -122,7 +124,7 @@ function search(host: CliHost): CliAction {
       if (query === "") throw usage("query is empty");
       const limit = limitOf(call);
       const minSim = minSimilarityOf(host, call);
-      let result: ApiResult;
+      let result: VaultRetrievalResult;
       try {
         result = await host.api.search(query, { k: limit, minSim });
       } catch (e) {

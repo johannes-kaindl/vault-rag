@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, type App } from "obsidian";
 import { prepareChatAsk, sentFromMeta, type AskDeps } from "../core/chat_ask";
 import { chatSendFailure } from "../core/chat_error";
@@ -16,6 +16,7 @@ import { buildChatWindow, type ChatSendHandlers, type ChatSendResult, type ChatW
 import { buildModelBar, type ModelBar, type ModelBarConnection } from "../../../kit-obsidian/model-bar";
 import type { ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
 import type { ChatArchive } from "../../../kit/chat-archive-store";
+import { noteName } from "../../../kit/rel-path";
 
 export const VIEW_TYPE_CHAT = "vault-rag-chat";
 
@@ -172,7 +173,7 @@ export class ChatPanel implements ModelBarPanel {
     if (sources.length === 0) return;
     const row = el.createDiv({ cls: "vault-rag-chat-sources" });
     for (const p of sources) {
-      const chip = row.createEl("button", { cls: "vault-rag-chat-source", attr: { type: "button", "aria-label": p }, text: p.split("/").pop()?.replace(/\.md$/, "") ?? p });
+      const chip = row.createEl("button", { cls: "vault-rag-chat-source", attr: { type: "button", "aria-label": p }, text: noteName(p) });
       setIcon(chip.createSpan({ cls: "vault-rag-chat-source-icon" }), "file-text");
       chip.addEventListener("click", () => { this.deps.openPath(p); });
     }

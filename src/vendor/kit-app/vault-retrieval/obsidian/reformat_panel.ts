@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/reformat_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/reformat_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ModelBarPanel } from "./hub_view";
 import { TransformDef, transformLabel } from "../core/reformat_transforms";
 import {

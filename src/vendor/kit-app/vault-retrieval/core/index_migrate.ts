@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { VaultAdapter } from "./index";
 import { normalizeFolder } from "../../../kit/folder-hide";
 import { CONTAINER_FILE } from "../../../kit/index-container";
+import { readTextOrPrev, replaceTextSafely, REPLACE_TMP_SUFFIX, REPLACE_PREV_SUFFIX, type ReplaceFileAdapter } from "../../../kit-obsidian/replace-file-safely";
 import { ensureDir, type DirStore } from "../../../kit/ensure-dir";
 
 const INDEX_BINARY_FILES = [CONTAINER_FILE, "notes.i8"];
@@ -22,7 +23,7 @@ const LEGACY_REQUIRED_FILES = ["notes.i8", "paths.json", "manifest.json"];
  * (code-kit): ein Index-Ordner wie `a/b` braucht `a`, und `adapter.mkdir` ist nicht auf jeder Plattform rekursiv. `exists` kommt aus `DirStore`,
  * nicht aus dem `VaultAdapter`-Kerninterface (das bleibt unberührt); Obsidians Adapter hat beides.
  */
-export async function migrateIndex(adapter: VaultAdapter & DirStore, from: string, to: string): Promise<void> {
+export async function migrateIndex(adapter: VaultAdapter & DirStore & ReplaceFileAdapter, from: string, to: string): Promise<void> {
   const src = normalizeFolder(from);
   const dst = normalizeFolder(to);
   if (dst === "" || src === dst) return;
@@ -32,7 +33,13 @@ export async function migrateIndex(adapter: VaultAdapter & DirStore, from: strin
     catch { /* fehlende Datei überspringen */ }
   }
   for (const f of INDEX_TEXT_FILES) {
-    try { await adapter.write(`${dst}/${f}`, await adapter.read(`${src}/${f}`)); }
+    try {
+      if (f === "pending.json") {
+        // Die Warteschlange schreibt abbruchsicher (Kit B9): gelesen wird mit `.prev`-Rückfall, geschrieben auf demselben Weg, sonst geht eine nach einem Abbruch liegengebliebene Liste verloren.
+        const text = await readTextOrPrev(adapter, `${src}/${f}`);
+        if (text !== null) await replaceTextSafely(adapter, `${dst}/${f}`, text);
+      } else await adapter.write(`${dst}/${f}`, await adapter.read(`${src}/${f}`));
+    }
     catch { /* fehlende Datei überspringen */ }
   }
 }
@@ -62,7 +69,8 @@ export async function removeDirDeep(io: DirRemoveIo, dir: string): Promise<void>
  */
 export function onlyContainsIndexFiles(files: string[], folders: string[]): boolean {
   if (folders.length > 0) return false;
-  const known = new Set(INDEX_ALL_FILES);
+  // Reste des abbruchsicheren Schreibens (`.tmp`, `.prev`) gehören zum Index-Ordner.
+  const known = new Set(INDEX_ALL_FILES.flatMap((f) => [f, `${f}${REPLACE_TMP_SUFFIX}`, `${f}${REPLACE_PREV_SUFFIX}`]));
   return files.every(p => known.has(p.split("/").pop() ?? p));
 }
 

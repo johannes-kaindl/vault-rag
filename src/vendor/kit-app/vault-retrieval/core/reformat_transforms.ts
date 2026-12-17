@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/core/reformat_transforms.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/reformat_transforms.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ChatMessage } from "../obsidian/chat_client";
-import { transposeTable, tableToList, removeLineBreaks } from "./reformat_mechanical";
+import { transposeMarkdownTable, markdownTableToList } from "../../../kit/markdown-table";
+import { removeLineBreaks } from "../../../kit/join-soft-breaks";
 import { wrapCallout } from "../../../kit/callout";
 import { buildTransformMessages, transformPromptTemplate } from "./reformat_prompts";
 import type { ReformatPreset } from "./settings_core";
@@ -33,8 +34,8 @@ export type TransformDef = MechanicalTransform | LlmTransform;
 
 /** Einzige Wahrheit über die verfügbaren Transforms — Picker (Anzeige) und Dispatch lesen sie. */
 export const TRANSFORMS: TransformDef[] = [
-  { id: "transpose", labelKey: "transform.transpose", kind: "mechanical", run: transposeTable },
-  { id: "table-to-list", labelKey: "transform.tableToList", kind: "mechanical", run: tableToList },
+  { id: "transpose", labelKey: "transform.transpose", kind: "mechanical", run: transposeMarkdownTable },
+  { id: "table-to-list", labelKey: "transform.tableToList", kind: "mechanical", run: markdownTableToList },
   { id: "wrap-callout", labelKey: "transform.wrapCallout", kind: "mechanical", run: (text) => wrapCallout("", text, "note") },
   { id: "remove-line-breaks", labelKey: "transform.removeLineBreaks", kind: "mechanical", run: removeLineBreaks },
   { id: "to-list", labelKey: "transform.toList", kind: "llm", buildMessages: (text) => buildTransformMessages("to-list", text), promptTemplate: () => transformPromptTemplate("to-list") },

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/integrator_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/integrator_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Sechster Hub-Tab: Review-Inbox des Integrators (Spec §7). Einziger obsidian-Import: setIcon.
 // Bausteine nach UI-STANDARD §8: Info-Karte (Rezept vault-crews renderSummary), Listen-Zeile
 // ueber renderHitList (Kit hit-list), Empty-State mit genau einem CTA, Status-Indikator is-checking.
@@ -7,6 +7,7 @@ import type { HubPanel, TabId } from "../core/hub_panel";
 import type { LinkProposal } from "../core/integrator_store";
 import { renderHitList } from "../../../kit-obsidian/hit-list";
 import { t } from "../../../kit/i18n";
+import { noteName } from "../../../kit/rel-path";
 
 export type AcceptOutcome =
   | { kind: "written" } | { kind: "unchanged" } | { kind: "stale" } | { kind: "error"; reason: string };
@@ -24,9 +25,7 @@ export interface IntegratorPanelDeps {
   notify(text: string): void;
 }
 
-function nameOf(path: string): string {
-  return path.split("/").pop()?.replace(/\.md$/, "") ?? path;
-}
+const nameOf = noteName;
 
 export class IntegratorPanel implements HubPanel {
   readonly id: TabId = "integrator";

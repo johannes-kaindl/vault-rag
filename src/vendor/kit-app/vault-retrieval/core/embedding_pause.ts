@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/core/embedding_pause.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/embedding_pause.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Pause-Schalter für Embeddings (Spec 2026-09-17/18, Entscheidungen E2–E7): gilt pro Rechner (localStorage, alle Vaults),
  *  überlebt Neustarts und hält JEDEN Embedding-Aufruf an. Obsidian-frei; der Speicher wird injiziert, damit der Kern in Node
  *  testbar bleibt. Pause ist eine Entscheidung, kein Fehler: Aufrufer zeigen `paused`, nie `offline`. */
 
 import type { Embedder } from "../../../kit/embeddings-client";
+import { createSignal } from "../../../kit/typed-emitter";
 import { errorMessage } from "../../../kit/error-message";
 
 export const EMBEDDING_PAUSE_KEY = "vault-retrieval:embedding-paused";
@@ -27,7 +28,7 @@ export class EmbeddingPausedError extends Error {
 export interface PausePlan { paused: boolean; changes: boolean }
 
 export class EmbeddingPause {
-  private readonly listeners = new Set<(paused: boolean) => void>();
+  private readonly changed = createSignal<boolean>({ onListenerError: (e) => { console.error("[vault-rag] embedding pause listener", e); } });
   private last: boolean;
 
   constructor(private readonly storage: PauseStorage | null) { this.last = this.read(); }
@@ -57,14 +58,11 @@ export class EmbeddingPause {
     const now = this.read();
     if (now === this.last) return;
     this.last = now;
-    for (const fn of [...this.listeners]) {
-      try { fn(now); } catch (e) { console.error("[vault-rag] embedding pause listener", e); }
-    }
+    this.changed.emit(now);
   }
 
   subscribe(fn: (paused: boolean) => void): () => void {
-    this.listeners.add(fn);
-    return () => { this.listeners.delete(fn); };
+    return this.changed.on(fn);
   }
 
   /** Löst sich auf, sobald nicht (mehr) pausiert ist — sofort, wenn es nicht pausiert ist. */

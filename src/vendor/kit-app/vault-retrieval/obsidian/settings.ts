@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
+import type { LmStudioDetails } from "../../../kit/model-context";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
 import type { FamilyId } from "../../../kit/sampling-profiles";
@@ -935,12 +936,12 @@ export class VaultRagSettingTab extends PluginSettingTab {
   private showInfo(model: string): void {
     // Tolerant gegenüber stale .then nach einem Re-Render (this.infoValue wird pro render-Hatch
     // neu gesetzt): der Null-Guard no-oppt dann; bei gleichem Modell ist der Inhalt idempotent.
-    void this.plugin.chatClient?.modelInfo(model).then((info: { contextLength?: number; quantization?: string; state?: string } | null) => {
+    void this.plugin.chatClient?.modelInfo(model).then((info: LmStudioDetails | null) => {
       // Budget-Obergrenze ans Modell-Fenster koppeln (~4 Zeichen/Token) — auch wenn die Zeile „Modelldetails“ auf einer anderen Seite steht (Bereich Chat vs. Verbindung).
-      if (info?.contextLength) this.updateBudgetMax(info.contextLength * 4);
+      if (info?.maxContextLength) this.updateBudgetMax(info.maxContextLength * 4);
       if (!this.infoValue) return;
       if (info) {
-        const ctx = info.contextLength ? t("settings.modelDetails.maxContext", info.contextLength.toLocaleString()) : "";
+        const ctx = info.maxContextLength ? t("settings.modelDetails.maxContext", info.maxContextLength.toLocaleString()) : "";
         this.infoValue.setText([ctx, info.quantization, info.state].filter(Boolean).join(" · ") || t("settings.caps.loaded"));
       } else {
         this.infoValue.setText(t("settings.caps.noDetails"));

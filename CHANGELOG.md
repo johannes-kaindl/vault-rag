@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- Security: the endpoint key is only sent over https, to this device, or when the endpoint is allowed in the LLM Endpoint Manager.
+
+### Fixed
+
+- The pending-notes queue and the link inbox are now written crash-safely, so an interrupted write no longer empties them.
+- Model-details lookups now time out instead of hanging.
+- When the embedding model changed and changed back during a full reindex, notes embedded by the intermediate model are now re-embedded.
+
 ## [0.59.1] — 2026-12-13
 
 ### Changed

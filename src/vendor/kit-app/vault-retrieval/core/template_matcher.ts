@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isFolderNote } from "../../../kit/vault-path";
 import { parseFrontmatter } from "./frontmatter";
+import { noteName } from "../../../kit/rel-path";
 import { locateFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
 import type { FmValue } from "./frontmatter";
 import type { ApplyMode } from "./note_restructurer";
@@ -111,7 +112,7 @@ function typeWords(s: string): string {
 export function resolveTemplateForType(type: string, templates: string[]): string | null {
   const want = normalizeType(type);
   if (!want) return null;
-  const baseOf = (path: string): string => path.replace(/^.*\//, "").replace(/\.md$/i, "");
+  const baseOf = noteName;
   const exact = templates.find(path => normalizeType(baseOf(path)) === want);
   if (exact !== undefined) return exact;
   const lead = typeWords(type);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/core/dead_rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/dead_rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Tote Zeilen im Index: Zeilen, deren Notiz nicht mehr im Vault liegt (verschoben, umbenannt oder gelöscht, während kein Ereignis ankam: Obsidian war zu, der Embedder
  * nicht erreichbar, ein Programm hat die Datei außerhalb von Obsidian bewegt). Gemessen 2026-11-12 im Pallas-Index (Kopie): 3.113 von 14.990 Zeilen (20,8 %).
@@ -11,6 +11,7 @@
  * Begänne die Frist dann von vorn, kämen sie bei jedem Rückfall für einen weiteren Tag zurück (gemessen 2026-12-02: in einem Vault pendelte der Index zwischen 31 und 1.260 Zeilen ohne
  * Datei, die Merkliste war jedes Mal frisch). Solange die Datei weiter fehlt, bleibt der erste Zeitpunkt darum auch für Zeilen, die gerade nicht im Index stehen, bis `DEAD_ROW_MEMORY_MS`.
  */
+import { isRecord } from "../../../kit/is-record";
 
 /** Frist, die eine Datei durchgehend fehlen muss, bevor ihre Zeile entfernt wird: ein Tag deckt einen Sync-Rückstand über Nacht. */
 export const DEAD_ROW_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -62,7 +63,7 @@ export class DeadRowGrace {
       const raw = this.storage.getItem(this.key);
       if (!raw) return {};
       const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+      if (!isRecord(parsed)) return {};
       const out: Record<string, number> = {};
       for (const [p, v] of Object.entries(parsed)) if (typeof v === "number" && Number.isFinite(v)) out[p] = v;
       return out;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/obsidian/capture-selection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/capture-selection.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Captures the selection in the note the user means as the `selection` target of `acceptPanel` (`panel-accept`, Ziel `selection`,
  *  since 0.111.0), or answers why there is none as a value. The note comes from {@link mainMarkdownView}: the focus may sit in the
  *  plugin's side panel, where `getActiveViewOfType(MarkdownView)` is `null` (Bestellung K1, Welle 38 „Markierung mitschreiben“).
@@ -92,4 +92,15 @@ export function captureSelection(app: App, options: CaptureSelectionOptions = {}
       label: strings.label(file.basename), text, noteLines: editor.lineCount(),
     },
   };
+}
+
+/** Der markierte Text der Notiz zum LESEN (vorlesen, übernehmen), auch im Lesemodus; `""`, wenn nichts markiert ist. Im Bearbeitungsmodus hält der
+ *  Editor die Markierung (auch nach einem Klick in die Seitenleiste); im Lesemodus steht sie im gerenderten Text, und die Editor-Markierung ist von
+ *  früher (sie zu lesen hieße, einen anderen Text zu nehmen, als der Nutzer markiert sieht). Eigener Lese-Export mit Grund: {@link captureSelection}
+ *  lehnt den Lesemodus ab, weil sein Ziel beschrieben wird. Träger: audio-interface `obsidian/note-selection.ts` (Vorlage). */
+export function noteSelection(view: MarkdownView): string {
+  if (view.getMode() !== "preview") return view.editor.getSelection();
+  const selection = view.contentEl.ownerDocument.getSelection();
+  const anchor = selection?.anchorNode ?? null;
+  return selection !== null && anchor !== null && view.contentEl.contains(anchor) ? selection.toString() : "";
 }

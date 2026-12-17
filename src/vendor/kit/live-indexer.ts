@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/live-indexer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/live-indexer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus vault-rag/src/live_indexer.ts, 2026-10-11 (Änderungen: Dimension als Option statt Konstante INDEX_DIM, Embedder-Interface statt der Klasse EmbeddingClient, IndexStorage statt VaultAdapter, `now` injizierbar, source_dim aus dem beobachteten Vektor, Dimensions-Guard, `noUncheckedIndexedAccess`-clean; Ablauf und Guards sonst unverändert; die Warnungen in der Konsole tragen nicht mehr den Namen des ersten Nutzers)
 /** The indexer: holds one vector per note in memory, keeps them current note by note (`update`, `remove`, `rename`),
  *  rebuilds all (`reindexAll`) or only the missing ones (`healMissing`), and writes the container with the guards of
@@ -80,6 +80,10 @@ export interface ReindexReport extends HealReport {
   /** `true`: the run was cancelled and put the earlier holdings back, its own rows are gone and it wrote nothing (the model on disk or in memory is
    *  another one, or the container cannot be read). The index of the caller is the one from before the run. */
   rolledBack: boolean;
+  /** `true`: at least one embed of this run came from another model than the one the indexer was set to (an endpoint switched mid-run),
+   *  even when the run switched back later. Rows of the in-between model sit in the result under the indexer's model name, so the caller
+   *  must re-embed the notes the switch touched (or the whole run). It stays `true` after a switch back: the run is not made whole again. */
+  modelSwitched: boolean;
 }
 
 /** Options of {@link LiveIndexer.persist}. */
@@ -395,11 +399,11 @@ export class LiveIndexer {
   ): Promise<ReindexReport> {
     let fresh = new Map<string, Float32Array>();
     let freshStamps = new Map<string, FileStamp>();
-    const report: ReindexReport = { added: 0, skippedEmpty: [], failed: [], cancelled: false, kept: [], held: false, atRisk: [], rolledBack: false };
+    const report: ReindexReport = { added: 0, skippedEmpty: [], failed: [], cancelled: false, kept: [], held: false, atRisk: [], rolledBack: false, modelSwitched: false };
     let switched = false; // an embed of this run came from another model: the run's rows and the earlier ones must not be written together
     const noteModel = (): void => {
       const used = this.modelOfLastEmbed();
-      if (used && !embeddingModelMatchesIndex(this.embeddingModel, used)) switched = true;
+      if (used && !embeddingModelMatchesIndex(this.embeddingModel, used)) { switched = true; report.modelSwitched = true; }
     };
     let hold: Hold | null = null;
     const mark: RunMark = { cancel: false };

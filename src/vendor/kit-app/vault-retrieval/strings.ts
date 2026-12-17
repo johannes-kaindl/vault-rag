@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.151.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -521,7 +521,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "reformatPreview.thinking": "Thinking…",
   "reformatPreview.truncated": "The answer ran into the token limit and was cut off — the result may be incomplete.",
   "reformatPreview.error": "Error: {0}",
-  "reformatPreview.linksChanged": "The result changes your links: {0} missing, {1} new, {2} protected passages lost. Apply is disabled so no link or code gets lost — Regenerate tries again, Copy keeps the text.",
+  "reformatPreview.linksChanged": "The result changes your links: {0} missing, {1} new, {2} protected passages lost, {3} doubled. Apply is disabled so no link or code gets lost — Regenerate tries again, Copy keeps the text.",
   // request.* / think.*: uebernommen aus lingotuner/src/i18n/strings.ts, 2026-09-30 (Abschnitt „Anfrage“ und Denk-Steuerung des Kits)
   "think.button.off": "Thinking off",
   "think.button.on": "Thinking: {0}",
@@ -1072,7 +1072,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "reformatPreview.thinking": "Denkt nach…",
   "reformatPreview.truncated": "Die Antwort lief ins Token-Limit und wurde abgeschnitten — das Ergebnis ist womöglich unvollständig.",
   "reformatPreview.error": "Fehler: {0}",
-  "reformatPreview.linksChanged": "Das Ergebnis verändert deine Verknüpfungen: {0} fehlen, {1} neu, {2} geschützte Stellen verloren. Anwenden ist gesperrt, damit kein Link und kein Code verloren geht — „Neu generieren“ versucht es noch einmal, „Kopieren“ behält den Text.",
+  "reformatPreview.linksChanged": "Das Ergebnis verändert deine Verknüpfungen: {0} fehlen, {1} neu, {2} geschützte Stellen verloren, {3} doppelt. Anwenden ist gesperrt, damit kein Link und kein Code verloren geht — „Neu generieren“ versucht es noch einmal, „Kopieren“ behält den Text.",
   // request.* / think.*: uebernommen aus lingotuner/src/i18n/strings.ts, 2026-09-30
   "think.button.off": "Denken aus",
   "think.button.on": "Denken: {0}",

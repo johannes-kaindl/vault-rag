@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/chat-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/chat-history.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The history of a chat window as pure data: rounds of one question and one answer, with the rule
  *  "only completed rounds go back to the model".
  *
@@ -31,8 +31,9 @@
  */
 
 import { hasPlainPrototype } from "./is-record";
+import type { JsonValue } from "./json-value";
 
-export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
+export type { JsonValue };
 
 /** One message as it goes to the model. Structurally assignable to obsidian-kit `ChatWireMessage`. */
 export interface ChatModelMessage {

@@ -19,9 +19,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { argv, exit } from "node:process";
 
-import { Cdp, attachTo, bereiteInstanzVor, pollUntil, requireVisible } from "../../../tools/obsidian-cdp/cdp.js";
-import { startLlmStub, type LlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
-import { capture } from "../../../tools/obsidian-cdp/shot.js";
+import { Cdp, attachTo, bereiteInstanzVor, pollUntil, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
+import { startLlmStub, type LlmStub } from "../../tools/obsidian-cdp/llm-stub.js";
+import { capture } from "../../tools/obsidian-cdp/shot.js";
 
 const STAGING_VAULT = "vault-rag";
 const PLUGIN_ID = "vault-retrieval";

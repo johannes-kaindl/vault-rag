@@ -67,8 +67,8 @@ import {
   schliesseEinstellungen,
   setAppConfig,
   setPluginSetting,
-} from "../../../tools/obsidian-cdp/cdp.js";
-import { istZerstoerendJs } from "../../../tools/obsidian-cdp/knoepfe.js";
+} from "../../tools/obsidian-cdp/cdp.js";
+import { istZerstoerendJs } from "../../tools/obsidian-cdp/knoepfe.js";
 import {
   boxOf,
   capture,
@@ -77,8 +77,8 @@ import {
   writeShot,
   type Rect,
   type ShotOptions,
-} from "../../../tools/obsidian-cdp/shot.js";
-import { buildVault, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
+} from "../../tools/obsidian-cdp/shot.js";
+import { buildVault, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 
 const PLUGIN_ID = "vault-retrieval";
 const REPO_NAME = "vault-rag";

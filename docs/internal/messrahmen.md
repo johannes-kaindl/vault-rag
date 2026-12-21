@@ -38,7 +38,7 @@ Wichtige Schalter von `messlauf`: `--index` (Ordner der Kopie), `--endpunkt`, `-
 
 ## Daten liegen nicht im Repo
 
-Fragenset, Wikilink-Paare und Berichte enthalten Pfade und Inhalte aus dem Vault: sie liegen im Cockpit (`$VAULT/25_Coding/obsidian-plugins/vault-rag/_SDD/messrahmen/`). Das Repo trägt nur die erfundenen Fixture-Notizen. Die Streichliste nennt Pfade in Backticks, nicht als Wikilink: sie liegt im Vault und würde sonst die Wikilink-Messlatte ändern. Steht eine Messdatei selbst im Index, schließt der Messlauf sie aus (sie würde jede ihrer Fragen auf Rang 1 beantworten).
+Fragenset, Wikilink-Paare und Berichte enthalten Pfade und Inhalte aus dem Vault: sie liegen im Cockpit (`$VAULT/25_Coding/vault-rag/_SDD/messrahmen/`). Das Repo trägt nur die erfundenen Fixture-Notizen. Die Streichliste nennt Pfade in Backticks, nicht als Wikilink: sie liegt im Vault und würde sonst die Wikilink-Messlatte ändern. Steht eine Messdatei selbst im Index, schließt der Messlauf sie aus (sie würde jede ihrer Fragen auf Rang 1 beantworten).
 
 ## Sperren
 

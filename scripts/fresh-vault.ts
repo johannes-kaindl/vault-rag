@@ -30,7 +30,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join, relative } from "node:path";
 import { argv, cwd, exit } from "node:process";
-import { buildVault, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
+import { buildVault, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 import { decodeContainer } from "../src/vendor/kit/index-container.js";
 
 const REPO_NAME = "vault-rag";

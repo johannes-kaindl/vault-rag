@@ -19,10 +19,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
-import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clearNotices, clickReal, notices, pollUntil, requireVisible, zweitinstanzStartargumente } from "../../../tools/obsidian-cdp/cdp";
-import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz";
-import { beendeZweitinstanzMitHome, starteZweitinstanzMitHome, type ZweitinstanzMitHome } from "../../../tools/obsidian-cdp/zweitinstanz";
-import { capture } from "../../../tools/obsidian-cdp/shot";
+import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clearNotices, clickReal, notices, pollUntil, requireVisible, zweitinstanzStartargumente } from "../../tools/obsidian-cdp/cdp";
+import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz";
+import { beendeZweitinstanzMitHome, starteZweitinstanzMitHome, type ZweitinstanzMitHome } from "../../tools/obsidian-cdp/zweitinstanz";
+import { capture } from "../../tools/obsidian-cdp/shot";
 import { VAULT_RETRIEVAL_STRINGS_EN as EN } from "../src/vendor/kit-app/vault-retrieval/strings";
 
 const ID = "vault-retrieval";

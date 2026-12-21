@@ -14,9 +14,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { attachTo, bereiteInstanzVor, schliesseEinstellungen, type Cdp } from "../../tools/obsidian-cdp/cdp.js";
-import { parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
-import { boxOf, capture, setWindowSize } from "../../tools/obsidian-cdp/shot.js";
+import { attachTo, bereiteInstanzVor, schliesseEinstellungen, type Cdp } from "../../../tools/obsidian-cdp/cdp.js";
+import { parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
+import { boxOf, capture, setWindowSize } from "../../../tools/obsidian-cdp/shot.js";
 
 const PLUGIN_ID = "vault-retrieval";
 const STAGING_VAULT = "vault-rag";

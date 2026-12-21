@@ -13,8 +13,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { argv, exit } from "node:process";
-import { attachTo, bereiteInstanzVor, pollUntil } from "../../tools/obsidian-cdp/cdp.js";
-import { istZerstoerendJs } from "../../tools/obsidian-cdp/knoepfe.js";
+import { attachTo, bereiteInstanzVor, pollUntil } from "../../../tools/obsidian-cdp/cdp.js";
+import { istZerstoerendJs } from "../../../tools/obsidian-cdp/knoepfe.js";
 
 const PLUGIN_ID = "vault-retrieval";
 const arg = (n: string): string | undefined => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };

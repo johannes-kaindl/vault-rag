@@ -2,7 +2,7 @@
 
 Orientierung für KI-Agenten (Claude Code, Codex, …) und Mitwirkende an diesem Repository.
 
-> **Workspace-Standards (maintainer-lokal):** Die verbindliche Leitkonvention steht in `_docs/CONVENTIONS.md` im Multi-Projekt-Workspace des Maintainers, `../../workspace/_docs` relativ zu diesem Repo — nicht Teil dieses Repos, ignorieren falls im Klon nicht vorhanden. Modell comply-or-explain.
+> **Workspace-Standards (maintainer-lokal):** Die verbindliche Leitkonvention steht in `_docs/CONVENTIONS.md` im Multi-Projekt-Workspace des Maintainers, `../../../workspace/_docs` relativ zu diesem Repo — nicht Teil dieses Repos, ignorieren falls im Klon nicht vorhanden. Modell comply-or-explain.
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
@@ -33,9 +33,9 @@ npm run typecheck                 # tsc --noEmit
 npm run typecheck:test            # tsc -p tsconfig.test.json (Teil des Gates)
 npx vitest run tests/<datei>      # eine Test-Datei
 OBSIDIAN_PLUGIN_DIR=… npm run deploy   # build + main.js/manifest.json/styles.css in ein Vault-Plugin-Verzeichnis (jeder Vault trägt eine Kopie, auch der Arbeits-Vault)
-npm run version-bump              # ../tools/release/version-bump.mjs (zentral)
-npm run preflight <version>       # ../tools/release/preflight.mjs (Store-Checkliste)
-npm run release                   # ../tools/release/release.mjs (zentral; nur der Master)
+npm run version-bump              # ../../tools/release/version-bump.mjs (zentral)
+npm run preflight <version>       # ../../tools/release/preflight.mjs (Store-Checkliste)
+npm run release                   # ../../tools/release/release.mjs (zentral; nur der Master)
 npm run fresh-vault -- --port <p> # Staging-Vault aus dem Fixture, Index aus dem Schnappschuss (baut das Plugin nicht)
 npm run smoke:gui -- --port <p>   # GUI-Smoke auf einer Zweitinstanz, Port Pflicht (Rezept: docs/SMOKE.md)
 npm run shots -- --only <bild>    # README-Bild aufnehmen (Vertrag: docs/images/README.md)
@@ -71,15 +71,15 @@ Die Gotchas zu einem Bereich stehen in `.claude/rules/` und laden, sobald eine D
 - Bevor du einen Treiber unter `scripts/` änderst oder einen Smoke fährst: `.claude/rules/gui-smoke.md` und `docs/SMOKE.md`.
 - Bevor du Modul-Layout, Kantendateien oder gevendorte Kit-Module änderst: `docs/internal/architecture.md`.
 - Bevor du eine Entscheidung „bewusst so" oder eine Abweichung von der Leitkonvention übernimmst: `docs/internal/decisions.md`.
-- Vor einem Release oder einer Store-Einreichung: Skill `plugin-release-setup` und `../AGENTS.md` (Abschnitt Store-Einreichung).
+- Vor einem Release oder einer Store-Einreichung: Skill `plugin-release-setup` und `../../AGENTS.md` (Abschnitt Store-Einreichung).
 - Vor README-Bildern: Skill `readme-shots`; vor dem Einrichten eines Treibers: Skill `gui-smoke-setup`.
 - Bevor du an `scripts/messrahmen/` arbeitest oder misst: `docs/internal/messrahmen.md`.
 
 ## Memory
 
-- **SDD-Artefakte liegen im Cockpit, nicht im Repo** (CORE-META-14): Specs, Pläne und Task-Reports unter `$VAULT/25_Coding/vault-rag/_SDD/`; das Repo behält die Design-Essenz in `docs/internal/decisions.md` und `CHANGELOG.md`.
+- **SDD-Artefakte liegen im Cockpit, nicht im Repo** (CORE-META-14): Specs, Pläne und Task-Reports unter `$VAULT/25_Coding/obsidian-plugins/vault-rag/_SDD/`; das Repo behält die Design-Essenz in `docs/internal/decisions.md` und `CHANGELOG.md`.
 - **Nie im Repo:** absolute Pfade außerhalb des Repos (`/Users/…`, Vault-Pfade) — Platzhalter nutzen (`$VAULT/…`, `~/…`, repo-relativ). Herkunftsnachweise als Repo-Name + `Datei:Zeile` sind erwünscht. Gate: `scripts/check-no-abs-paths.mjs` (Teil von `npm test`).
-- **Coding-Cockpit (SSOT für Stand/Tasks/History):** `$VAULT/25_Coding/vault-rag/vault-rag.md` (maintainer-lokal), vom SessionEnd-Hook gestempelt. **Beim Start lesen, am Ende fortschreiben.**
+- **Coding-Cockpit (SSOT für Stand/Tasks/History):** `$VAULT/25_Coding/obsidian-plugins/vault-rag/vault-rag.md` (maintainer-lokal), vom SessionEnd-Hook gestempelt. **Beim Start lesen, am Ende fortschreiben.**
 - **Session-Handoff:** `.remember/` (gitignored).
 
 ## Abweichungen von der Leitkonvention
@@ -102,6 +102,6 @@ Keine. (Die Abweichung „stream-area“ ist mit dem Umstieg auf das Kit-Chat-Fe
 
 Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (das Verzeichnis `..` über diesem Repo).
 
-**Vor dem Lösen eines Problems:** `../AGENTS.md` (Kit-first-Regel) und `../REGISTRY.md` (Lösungs-Registry) prüfen — viele Probleme sind in Nachbar-Plugins oder im `obsidian-kit` bereits gelöst.
+**Vor dem Lösen eines Problems:** `../../AGENTS.md` (Kit-first-Regel) und `../../REGISTRY.md` (Lösungs-Registry) prüfen — viele Probleme sind in Nachbar-Plugins oder im `obsidian-kit` bereits gelöst.
 
-**Vor jeder UI-Arbeit** (Views, Modals, Settings-Tabs, CSS): `../UI-STANDARD.md` ist verbindlich (Obsidian-nativ first, ein Frontend pro Plugin, nur Theme-CSS-Variablen).
+**Vor jeder UI-Arbeit** (Views, Modals, Settings-Tabs, CSS): `../../UI-STANDARD.md` ist verbindlich (Obsidian-nativ first, ein Frontend pro Plugin, nur Theme-CSS-Variablen).

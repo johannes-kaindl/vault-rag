@@ -7,9 +7,9 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { attachTo, bereiteInstanzVor, pollUntil } from "../../tools/obsidian-cdp/cdp.js";
-import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
-import { capture } from "../../tools/obsidian-cdp/shot.js";
+import { attachTo, bereiteInstanzVor, pollUntil } from "../../../tools/obsidian-cdp/cdp.js";
+import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
+import { capture } from "../../../tools/obsidian-cdp/shot.js";
 
 const PLUGIN_ID = "vault-retrieval";
 const VAULT = "vault-rag";

@@ -36,7 +36,7 @@
  *   npx tsx scripts/index-probe.ts --port <Port der Zweitinstanz> --vault <Vault-Name> --wie vorher.json --json nachher.json
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { Cdp, attachTo, pollUntil } from "../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, pollUntil } from "../../../tools/obsidian-cdp/cdp.js";
 import { probeOrder, compareRuns, type ProbeAttempt } from "../src/vendor/kit/probe-core.js";
 
 const PLUGIN_ID = "vault-retrieval";

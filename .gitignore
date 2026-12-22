@@ -8,7 +8,6 @@ data.json
 .superpowers/
 index-backups/
 .gui-smoke.mjs
-.mcp-zwei-vaults.mjs
 .chat-layout.mjs
 .shots.mjs
 

@@ -27,7 +27,7 @@ Install **Vault Retrieval** by one of the [install routes in the README](https:/
 
 ## Step 3 — Point the plugin at your endpoint
 
-Open **Settings → Vault Retrieval**. In the embedding section, check that the endpoint matches your server (default `http://localhost:11434`) and that the model name matches what you pulled. Each endpoint row has an inline connection test — use it now. If it fails, nothing later will work, and you want to know that here rather than halfway through indexing.
+Open **Settings → Vault Retrieval**. In the embedding section, check that the endpoint matches your server (default `http://localhost:11434`; on Windows use `http://127.0.0.1:11434` if the test fails although the server is running) and that the model name matches what you pulled. Each endpoint row has an inline connection test — use it now. If it fails, nothing later will work, and you want to know that here rather than halfway through indexing.
 
 ## Step 4 — Build the index
 

@@ -21,7 +21,7 @@ Everything lives in **one sidebar view** (on a phone or tablet it opens as a tab
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/search.png" width="820" alt="The search tab: the query “how do I stop forgetting what I read” returns Spaced repetition and Reading workflow, neither of which contains those words">
 
-- **Grounded RAG chat** — ask your vault a question and get an answer grounded in retrieved notes, streamed token-by-token from your chat LLM. An editable live-context panel shows exactly which notes feed the answer, with source chips that link back. Answers appear as Markdown while they are written, and a model row above the conversation switches model and thinking (the same row heads Smart Apply).
+- **Grounded RAG chat** — ask your vault a question and get an answer grounded in retrieved notes, streamed token-by-token from your chat LLM. An editable live-context panel shows exactly which notes feed the answer, with source chips that link back. Answers appear as Markdown while they are written, and a model row above the conversation switches model and thinking (the same row heads Smart Apply, where — with an LLM Endpoint Manager — it can also pick an endpoint of its own).
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/chat.png" width="820" alt="The chat tab: a streamed answer about keeping an index small, with the notes that ground it listed as clickable source chips below and in the live context panel">
 
@@ -123,6 +123,8 @@ The middle column is what you type in the command palette. On a German Obsidian,
 | Enter sends | On: Enter sends, Shift+Enter newlines · Off: reversed | on |
 
 > **Endpoint tip:** enter the base URL *without* a trailing `/v1` — the plugin appends it. Both forms are accepted.
+>
+> **Windows:** if the plugin reports a server as unreachable although it is running, write `127.0.0.1` instead of `localhost` (for example `http://127.0.0.1:11434`). `localhost` can resolve to the IPv6 address `::1` first, where a server that listens on IPv4 only does not answer.
 
 > **External providers:** any endpoint row may carry an API key and a model name, turning it into a hosted OpenAI-compatible provider (OpenRouter, Groq, Together, Mistral, OpenAI, …) that sits in the same fallback list as local servers. **Chat** and **embedding** endpoint keys are stored in Obsidian's keychain (**Settings → Keychain**), not in `data.json`, and do not travel with settings sync — enter them again on each device.
 

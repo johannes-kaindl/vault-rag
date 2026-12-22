@@ -318,6 +318,8 @@ main.ts           Plugin-Entry: Hub-View/Ribbon("layers")/Commands/SettingTab re
                   Modell, bis zur neuen Auflösung die Dropdown-Wahl `pendingChatModel`) /
                   `smartApplyModelInUse` (Feature-Modell vor Zeilen-Modell). Smart Apply gibt
                   `smartApplyModel` als `opts.model`; leer heißt: Zeilen-Modell (E1, 0.31.0).
+                  Mit `smartApplyEndpoint` (Manager) läuft Smart Apply über eine zweite Verbindung
+                  (`smartApplyRoute`), sonst über die des Chats.
 ```
 
 **Index-Format (seit 0.18.0):** EINE Container-Datei `_vaultrag/index.bin` — `"VRIX"` · u32 headerLen LE · Header-JSON (Manifest inkl. `paths`, `schema_version: 2`) · Int8-Matrix · CRC32. Ein File statt drei, damit Obsidian Sync keine Generationen mischen kann (Spec im Vault-Cockpit unter `_SDD/`: `2026-07-29-sync-race-container-index-design.md`). Embedding-Dimension **256**, `INT8_SCALE = 127`, **mean**-Aggregation. `pending.json` bleibt eigenständig (Dirty-List, unkritisch). Das Prä-0.18-Tripel (`notes.i8`/`paths.json`/`manifest.json`) wird beim ersten Load byte-level migriert. Der Index entsteht im Plugin (`LiveIndexer.persist`, Container-Format); ein früherer externer Export (HyperForge) ist stillgelegt. Ein extern erzeugter Index muss dieses Container-Format tragen.

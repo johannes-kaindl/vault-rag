@@ -24,7 +24,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 | Responds, but is not an OpenAI-compatible endpoint — wrong path/service? | Something answers, but it is not an embeddings server. |
 | Access denied — key missing or invalid. | The server wants an API key. Enter it on that row. |
 
-**Fix:** start the server (for Ollama: `ollama serve`) and check the row. Enter the base URL without a trailing `/v1`, with a port for local servers.
+**Fix:** start the server (for Ollama: `ollama serve`) and check the row. Enter the base URL without a trailing `/v1`, with a port for local servers. On Windows, if the server is running and the row still fails, write `127.0.0.1` instead of `localhost`: `localhost` can resolve to the IPv6 address `::1` first, where a server that listens on IPv4 only does not answer.
 
 ## The endpoint is skipped: model does not match the index
 

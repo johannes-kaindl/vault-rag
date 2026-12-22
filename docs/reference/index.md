@@ -118,6 +118,7 @@ Chat, Smart Apply and reformat requests are masked before they are sent: tokens,
 | Enable Smart Apply | Adds the tab and the command | off |
 | Template folder | Where templates are read from | `Templates/` |
 | Model | Overrides the active chat endpoint's model for Smart Apply. If a fallback endpoint doesn't know the name, Smart Apply fails loudly | chat endpoint's model |
+| Endpoint | With an LLM Endpoint Manager, the model row of the Smart Apply tab groups all models by endpoint; picking one there makes Smart Apply use that endpoint, the chat keeps its own. *Automatic* follows the chat again. Without the manager Smart Apply always uses the chat's endpoint | follows the chat |
 | Smart Apply max tokens | Output cap for a restructuring run | `4096` |
 | Smart Apply default mode | Deterministic (assign only) · Additive (infer + add); a third mode, transformative, is reserved and disabled in the panel | Deterministic |
 

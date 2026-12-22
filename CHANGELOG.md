@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- README: install from Community plugins first; settings screenshot updated.
+
 ## [0.60.0] — 2026-12-22
 
 ### Added

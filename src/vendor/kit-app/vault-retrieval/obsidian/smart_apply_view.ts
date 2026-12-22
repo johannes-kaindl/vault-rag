@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
@@ -17,6 +17,7 @@ import { debounced } from "../../../kit/debounce";
 import { noteName } from "../../../kit/rel-path";
 import { clipWithin } from "../../../kit/text-clip";
 import { oneLine } from "../../../kit/visible-line";
+import { makeActivatable } from "../../../kit-obsidian/activatable";
 
 // Re-export for consumers (e.g. tests) that import from this module
 export type { ApplyProposal, ApplyResult, SectionDiff } from "./smart_apply";
@@ -298,7 +299,7 @@ export class SmartApplyPanel implements ModelBarPanel {
       const row = wrap.createDiv({ cls: "vault-rag-sa-rank-row" });
       const selected = r.templatePath === this.selectedTemplate;
       row.toggleClass("is-selected", selected);
-      row.addEventListener("click", () => this.selectTemplate(r.templatePath));
+      makeActivatable(row, () => this.selectTemplate(r.templatePath));
       row.createSpan({ cls: "vault-rag-sa-rank-radio", text: selected ? "◉" : "○" });
       row.createSpan({ cls: "vault-rag-sa-rank-name", text: r.type });
       const pct = r.source === "confirmed" ? 100 : (maxScore > 0 ? Math.round((r.score / maxScore) * 100) : 0);
@@ -310,7 +311,7 @@ export class SmartApplyPanel implements ModelBarPanel {
     }
     if (this.ranking.length > TOP_N && !this.expandedRanks) {
       const more = wrap.createDiv({ cls: "vault-rag-sa-rank-more", text: t("smartApply.moreRanks", this.ranking.length - TOP_N) });
-      more.addEventListener("click", () => { this.expandedRanks = true; this.render(); });
+      makeActivatable(more, () => { this.expandedRanks = true; this.render(); });
     }
   }
 
@@ -370,11 +371,11 @@ export class SmartApplyPanel implements ModelBarPanel {
     }
     this.connEl.setAttribute("aria-label", t("smartApply.recheckAria"));
     this.connEl.setAttribute("title", t("smartApply.recheckTitle"));
-    this.connEl.addEventListener("click", () => void this.refreshConn());
+    makeActivatable(this.connEl, () => void this.refreshConn(), { label: t("smartApply.recheckAria") });
     const refresh = this.connEl.createSpan({ cls: "vault-rag-sa-conn-refresh clickable-icon" });
     setIcon(refresh, "refresh-cw");
     refresh.setAttribute("aria-label", t("smartApply.recheckTitle"));
-    refresh.addEventListener("click", (e) => { e?.stopPropagation(); void this.refreshConn(); });
+    makeActivatable(refresh, (e) => { e?.stopPropagation(); void this.refreshConn(); }, { label: t("smartApply.recheckTitle") });
   }
 
   private async refreshConn(): Promise<void> {

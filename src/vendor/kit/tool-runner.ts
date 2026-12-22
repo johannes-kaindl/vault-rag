@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/pure/tool-runner.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/pure/tool-runner.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Gerüst für Werkzeug-Anbieter (W47 E3): aus einer Liste von Werkzeugen wird `tools()`/`executeTool()` des Vertrags `tool-provider`.
  *
  *  Bestes Exemplar vault-retrieval `core/tool_provider.ts` (Registry, nur Schema-Felder erreichen die Quelle). Weitere Träger: vault-crews `core/api.ts`,

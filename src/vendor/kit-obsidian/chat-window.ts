@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -10,7 +10,7 @@
  * nicht ans Modell. Verschieden war alles, was Fachsache ist: was über der Eingabe steht, was unter einer Antwort hängt.
  * Dieses Modul baut deshalb die Hülle und lässt diese Stellen als Einschübe (`composer`, `afterAnswer`, `header`) offen; den
  * Transport reicht das Plugin als `send(messages, handlers)` herein, das Fenster kennt keinen Endpunkt, keinen System-Prompt
- * und keinen Kontext. Spec: `25_Coding/obsidian-kit/_SDD/2026-10-10-chat-fenster-design.md` (Welle 16, mit Johannes) und die
+ * und keinen Kontext. Spec: `25_Coding/obsidian-plugins/obsidian-kit/_SDD/2026-10-10-chat-fenster-design.md` (Welle 16, mit Johannes) und die
  * Delta-Spec `2026-10-23-chat-fenster-design.md`; der Verlauf selbst ist code-kit `chat-history`.
  *
  * ## Was das Fenster erzwingt

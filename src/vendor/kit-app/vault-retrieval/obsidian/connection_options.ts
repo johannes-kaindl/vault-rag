@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { EndpointSourceResult } from "../../../kit/endpoint-source";
 import type { LlmConnectionOptions } from "../../../kit-obsidian/llm-connection";
 import type { VaultRagSettings } from "../core/settings_core";

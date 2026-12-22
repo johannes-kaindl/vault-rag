@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -143,6 +143,13 @@ interface HeldOffer {
   shown: boolean;
 }
 
+/** Was in data.json stehen kann, alte Fassungen eingeschlossen. */
+type StoredSettings = (Omit<Partial<VaultRagSettings>, "embeddingEndpoints" | "chatEndpoints"> & {
+  embeddingEndpoint?: string; chatEndpoint?: string;
+  embeddingEndpoints?: (string | EndpointConfig)[]; chatEndpoints?: (string | EndpointConfig)[];
+  embeddingModel?: string; chatModel?: string;
+}) | null;
+
 export class VaultRetrievalApp {
   readonly app: App;
   readonly manifest: PluginManifest;
@@ -157,6 +164,7 @@ export class VaultRetrievalApp {
   addChild<T extends Component>(child: T): T { return this.plugin.addChild(child); }
   addCommand(command: Command): Command { return this.plugin.addCommand(command); }
   addRibbonIcon(icon: string, title: string, callback: (evt: MouseEvent) => unknown): HTMLElement { return this.plugin.addRibbonIcon(icon, title, callback); }
+  private settingTab: VaultRagSettingTab | null = null;
   addSettingTab(tab: PluginSettingTab): void { this.plugin.addSettingTab(tab); }
   registerView(type: string, creator: (leaf: WorkspaceLeaf) => View): void { this.plugin.registerView(type, creator); }
   register(cb: () => unknown): void { this.plugin.register(cb); }
@@ -240,6 +248,8 @@ export class VaultRetrievalApp {
   private heldOffer: HeldOffer | null = null;
   private heldOfferCount = 0;
   private heldWindowOpen = false;
+  /** Schließt das offene Fenster, wenn sein Angebot verfällt. */
+  private heldWindowAbort: AbortController | null = null;
   /** Die Sicherung des Stands, den ein Ja zum gehaltenen Lauf ersetzt hat: die Rotation lässt sie in dieser Sitzung stehen. */
   private replacedBackup: string | null = null;
   /** `onunload` lief. Eine losgelöste Heil-Kaskade, die noch auf Ping oder Backup-Suche wartet, beginnt dann keinen Lauf mehr. */
@@ -357,7 +367,8 @@ export class VaultRetrievalApp {
       finally {
         this.indexOpsRunning--;
         // Der Lauf hat `index.bin` womöglich selbst geschrieben: die mtime als gesehen nachziehen, sonst hielte `maybeReload` sie für fremd.
-        await this.adoptOwnIndexWrite();
+        // Ist der Indexer gesperrt (Container noch unterwegs), hat der Lauf nichts geschrieben: die fremde Datei bleibt „neu“ für `maybeReload`.
+        if (this.liveIndexer.isReady()) await this.adoptOwnIndexWrite();
       }
     };
     const next = this.indexOpChain.then(run, run);
@@ -425,16 +436,8 @@ export class VaultRetrievalApp {
     return this.lastReadiness;
   }
 
-  async onload() {
-    this.addChild(this.markdownComponent);
-    initPluginLanguage();
-    // Prä-0.19-data.json trägt die Endpunkte als blanke URL-Strings (und noch älter als
-    // Einzelfeld) — hier ehrlich getypt, migriert wird gleich darunter.
-    const loaded = await this.loadData() as (Omit<Partial<VaultRagSettings>, "embeddingEndpoints" | "chatEndpoints"> & {
-      embeddingEndpoint?: string; chatEndpoint?: string;
-      embeddingEndpoints?: (string | EndpointConfig)[]; chatEndpoints?: (string | EndpointConfig)[];
-      embeddingModel?: string; chatModel?: string;
-    }) | null;
+  /** Der eine Prüfweg für das Gespeicherte, samt Migrationen: Start und externe Änderung. */
+  private async readSettings(loaded: StoredSettings): Promise<void> {
     this.settings = mergeSettings(DEFAULT_SETTINGS, loaded as Partial<VaultRagSettings> | null);
     // Statusleiste: ein gespeicherter Boolean gilt (auch `false`), alles andere (Schlüssel fehlt, kein Boolean) fällt auf die Vorgabe „an“ (Kit `statusBarEnabled`).
     this.settings.showStatusBar = statusBarEnabled(this.settings.showStatusBar);
@@ -502,6 +505,57 @@ export class VaultRetrievalApp {
     // tiefe Kopie der Endpunkt-Listen oben schon benennt.
     this.settings.embeddingChoice = { ...this.settings.embeddingChoice };
     this.settings.chatChoice = { ...this.settings.chatChoice };
+  }
+
+  /** Der Index-Ordner kam von außen: die Datei selbst kann noch unterwegs sein. Dann bleibt der Indexer schreibgeschützt, bis `maybeReload` sie sieht. */
+  private async rebindIndexDir(): Promise<void> {
+    this.expireHeldOffer();
+    this.isSwitchingIndexDir = true;
+    try {
+      const dir = this.settings.indexDir;
+      const hadIndex = this.index !== null || !this.indexHealthy;
+      const open = this.pendingQueue.drain();
+      this.liveIndexer = new LiveIndexer(this.app.vault.adapter, dir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
+      this.pendingQueue = new PendingQueue(this.app.vault.adapter, dir);
+      await this.pendingQueue.load();
+      await this.pendingQueue.addMany(open);
+      if (hadIndex && !(await this.app.vault.adapter.exists(`${dir}/${CONTAINER_FILE}`))) {
+        this.index = null;
+        this.stampGap.load([], []);
+        this.liveIndexer.markUnready();
+        this.indexHealthy = false;
+        this.syncProgress();
+      } else {
+        await this.loadIndex();
+      }
+    } finally {
+      this.isSwitchingIndexDir = false;
+    }
+  }
+
+  /** data.json kam von außen (Sync): derselbe Prüfweg wie beim Start; abhängige Zustände und der Einstellungs-Tab ziehen nach. */
+  async reloadSettings(data: Record<string, unknown>): Promise<void> {
+    const before = this.settings;
+    await this.readSettings(data);
+    // Den Index-Ordner hat das andere Gerät schon verschoben: hier nur neu binden und laden, nichts migrieren oder löschen.
+    if (before.indexDir !== this.settings.indexDir) await this.rebindIndexDir();
+    this.emb.invalidate();
+    this.llm.invalidate();
+    void this.resolveAndReconnectEmbedder().catch(() => undefined);
+    void this.resolveAndReconnectChat().catch(() => undefined);
+    this.setStatusBarVisible(this.settings.showStatusBar);
+    this.refreshIndexFolderHiding();
+    this.refreshModelBars({ models: true });
+    if (before.mcpEnabled !== this.settings.mcpEnabled || before.mcpPort !== this.settings.mcpPort || before.mcpToken !== this.settings.mcpToken) await this.restartMcpServer();
+    this.settingTab?.update();
+  }
+
+  async onload() {
+    this.addChild(this.markdownComponent);
+    initPluginLanguage();
+    // Prä-0.19-data.json trägt die Endpunkte als blanke URL-Strings (und noch älter als
+    // Einzelfeld) — hier ehrlich getypt, migriert wird gleich darunter.
+    await this.readSettings(await this.loadData() as StoredSettings);
     // Synchron mit dem ersten Listen-Eintrag starten, damit LiveIndexer und Embedder nie undefined sind;
     // das Auflösen des aktiven Endpoints folgt asynchron am Ende von onload.
     const e0 = this.hydratedEmbeddingEndpoints()[0] ?? { url: "" };
@@ -569,7 +623,8 @@ export class VaultRetrievalApp {
       () => this.pause.isPaused(),
     );
 
-    this.addSettingTab(new VaultRagSettingTab(this.app, this));
+    this.settingTab = new VaultRagSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
 
     // File-Events
     this.register(() => { this.handOverPendingEmbeds(); });
@@ -2558,9 +2613,10 @@ export class VaultRetrievalApp {
 
   private expireHeldOffer(): void {
     this.heldOffer = null;
+    this.heldWindowAbort?.abort();
   }
 
-  /** Das Fenster zum Angebot, ohne darauf zu warten. Solange eines offen ist, öffnet sich keines daneben (`confirmAction` lässt sich nicht von außen schließen): ein neueres Angebot kommt danach, das ältere Fenster schreibt nichts mehr. Der Rückruf trägt nur die Nummer, nicht den Indexer. */
+  /** Das Fenster zum Angebot, ohne darauf zu warten. Solange eines offen ist, öffnet sich keines daneben; ein verfallenes Angebot schließt sein Fenster, ein neueres kommt danach. Das ältere Fenster schreibt nichts mehr. Der Rückruf trägt nur die Nummer, nicht den Indexer. */
   private showHeldOffer(): void {
     const offer = this.heldOffer;
     if (!offer || offer.shown || this.heldWindowOpen) return;
@@ -2574,10 +2630,13 @@ export class VaultRetrievalApp {
       ? [t("confirm.heldRebuild.unreadable")]
       : [t("confirm.heldRebuild.message", atRisk.length), ...atRisk.slice(0, 5), ...(atRisk.length > 5 ? [t("confirm.heldRebuild.more", atRisk.length - 5)] : [])];
     let ok = false;
+    const abort = new AbortController();
+    this.heldWindowAbort = abort;
     try {
-      ok = await confirmAction(this.app, { title: t("confirm.heldRebuild.title"), message: lines, confirmLabel: t("confirm.heldRebuild.confirm"), cancelLabel: t("confirm.heldRebuild.cancel"), warning: true });
+      ok = await confirmAction(this.app, { title: t("confirm.heldRebuild.title"), message: lines, confirmLabel: t("confirm.heldRebuild.confirm"), cancelLabel: t("confirm.heldRebuild.cancel"), warning: true, signal: abort.signal });
     } finally {
       this.heldWindowOpen = false;
+      this.heldWindowAbort = null;
     }
     await this.answerHeldOffer(id, ok);
     this.showHeldOffer();

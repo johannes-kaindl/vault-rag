@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { App, ButtonComponent, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
 import type { LmStudioDetails } from "../../../kit/model-context";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
@@ -38,22 +38,12 @@ import type { StampGapView } from "../core/stamp_gap";
 import { linkSettingDefinitions, type LinkSettingKey } from "../../../kit-obsidian/link-settings";
 import { chatArchiveSettingDefinitions } from "../../../kit-obsidian/chat-archive-settings";
 import { chatInputSettingDefinitions } from "../../../kit-obsidian/chat-input-settings";
+import { applyDestructive } from "../../../kit-obsidian/confirm";
 
 export { DEFAULT_SETTINGS };
 export type { VaultRagSettings };
 // Endpunkt-Helfer werden hier NICHT durchgereicht: sie kommen direkt aus `endpoint_config.ts`
 // (eine öffentliche Fläche pro Wahrheit).
-
-/** Roter/destruktiver Button, versionssicher: setDestructive() ab Obsidian 1.13, sonst die
- *  mod-warning-DOM-Klasse (kein deprecated setWarning, kein Lint-Warning, roter Look überall).
- *  Der Cast auf einen anonymen Typ nimmt `obsidianmd/no-unsupported-api` die Sicht auf
- *  ButtonComponent.setDestructive (1.13-only). */
-export function applyDestructive(b: ButtonComponent): ButtonComponent {
-  const bx = b as unknown as { setDestructive?: () => void };
-  if (typeof bx.setDestructive === "function") bx.setDestructive();
-  else b.buttonEl.addClass("mod-warning");
-  return b;
-}
 
 /** Platzhalter des Vorlagen-Ordners, wenn Obsidian keinen kennt: der Ordner, der dann gilt (`effectiveTemplateDir`). */
 const DEFAULT_TEMPLATE_PLACEHOLDER = "Templates/";   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnername)
@@ -888,6 +878,10 @@ export class VaultRagSettingTab extends PluginSettingTab {
       secretChange: kit.secretChange,
       secretClear: kit.secretClear,
       secretUnavailable: kit.secretUnavailable,
+      // Freigabe „unverschlüsselt im Heimnetz“: Wortlaut des Kits.
+      insecureHttp: kit.insecureHttp,
+      insecureHttpDesc: kit.insecureHttpDesc,
+      insecureHttpBlocked: kit.insecureHttpBlocked,
       addPlaceholder: t("settings.endpoint.addPlaceholder"),
       // Platzhalter ist die Kit-Vorgabe (Welle 36): ein längerer Text wird im schmalen Feld abgeschnitten; „leer = lokaler Server“ steht in der Beschreibung der Liste.
       apiKeyPlaceholder: kit.apiKeyPlaceholder,

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/tool_provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/core/tool_provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { getLang, setLang, t, type Lang } from "../../../kit/i18n";
 import type { ObjectSchema } from "../../../kit/validate-input";
 import type { ProviderResult, ToolLang, ToolProviderApi } from "../../../kit/tool-provider";

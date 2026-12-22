@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/context_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/core/context_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t } from "../../../kit/i18n";
+import { makeActivatable } from "../../../kit-obsidian/activatable";
 
 export interface ContextPanelDeps {
   embed: (q: string) => Promise<Float32Array>;
@@ -127,11 +128,11 @@ export class ContextPanel {
     el.toggleClass("is-collapsed", n > COLLAPSE_ABOVE && !this.expanded);
     for (const p of this.pinned) {
       const chip = el.createSpan({ cls: "vault-rag-ctx-chip is-pinned", text: `📌 ${this.basename(p)} ✕` });
-      chip.addEventListener("click", () => this.unpin(p));
+      makeActivatable(chip, () => this.unpin(p));
     }
     for (const p of this.autoDocs) {
       const chip = el.createSpan({ cls: "vault-rag-ctx-chip is-auto", text: `${this.basename(p)} ✕` });
-      chip.addEventListener("click", () => this.excludeAuto(p));
+      makeActivatable(chip, () => this.excludeAuto(p));
     }
   }
 

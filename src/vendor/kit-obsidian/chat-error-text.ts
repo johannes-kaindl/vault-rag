@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/chat-error-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/chat-error-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Gescheiterte Chat-Anfrage → ein Satz für den Nutzer (W47 E9), eine reine Funktion über `ChatResult`. Kein Import aus `obsidian`; liegt hier, weil die Sätze in
  *  `chat-window-strings` wohnen (`CHAT_WINDOW_STRINGS_EN/DE`, `resolveChatWindowStrings`).
  *

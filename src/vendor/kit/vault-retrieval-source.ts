@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/pure/vault-retrieval-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/pure/vault-retrieval-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Öffentlicher Vertrag der Plugin-API von `vault-retrieval` (vault-rag): EINE Quelle für Anbieter und Abnehmer, Muster `pure/endpoint-source`.
  *  Träger: vault-retrieval `core/plugin_api.ts` (Anbieter, Vorlage), koda-agent `core/tools/retrieval.ts` und `obsidian/retrieval.ts`
  *  (Abnehmer). Angeglichen ohne Grund zur Abweichung: koda deklarierte eine Teilmenge (`ApiStatus` ohne `reindexing`/`paused`, kein

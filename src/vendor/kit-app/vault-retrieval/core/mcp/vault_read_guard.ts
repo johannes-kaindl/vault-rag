@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/core/mcp/vault_read_guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/core/mcp/vault_read_guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Schutz für den MCP-Lesezugriff: es passieren nur Pfade, die Obsidian selbst als
  *  Vault-Datei kennt. Die Vault-Mitgliedschaft wird injiziert, damit diese Datei weder
  *  `obsidian` noch ein node:-Builtin importiert (Mobile lädt keine Node-Builtins, und der

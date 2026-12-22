@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Styles der App; `styles.css` des Plugins ist eine Kopie dieser Konstante (reines Literal). */
 export const VAULT_RETRIEVAL_CSS = `.okit-hit { display: flex; justify-content: space-between; padding: 4px 8px; cursor: pointer; border-radius: 4px; }
 .okit-hit:hover { background: var(--background-modifier-hover); }
 .okit-hit-score { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .okit-hit-split { cursor: default; }
 .okit-hit-split .okit-hit-title { cursor: pointer; }
+.okit-hit:focus-visible, .okit-hit-title:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .vault-rag-empty { color: var(--text-muted); padding: 8px; }
 .vault-rag-search-input { width: 100%; margin-bottom: 8px; }
 .vault-rag-search-state { color: var(--text-muted); padding: 4px 0; }
@@ -780,4 +781,5 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 .okit-setting-status { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
 .okit-setting-status:empty { display: none; }
 .okit-setting-status .okit-status-label { overflow-wrap: anywhere; }
+.vault-rag-ctx-chip:focus-visible, .vault-rag-sa-rank-row:focus-visible, .vault-rag-sa-rank-more:focus-visible, .vault-rag-sa-conn:focus-visible, .vault-rag-sa-conn-refresh:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 `;

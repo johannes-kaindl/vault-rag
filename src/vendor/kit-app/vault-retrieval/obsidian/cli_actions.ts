@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Aktionen des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, angemeldet über obsidian-kit `registerCliActions`).
  *
  *  Die Handler übersetzen nur: Parameter hinein, `CliOutcome` heraus. Gelesen wird über die Plugin-API v1 (`related`, `search`, `status`),
@@ -9,7 +9,7 @@
  *  ein Token oder Notizinhalt. */
 
 import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
-import { CliActionError, cliLimit, cliNumberParam, cliStateText, type CliOutcome } from "../../../kit/cli-contract";
+import { CliActionError, cliCount, cliLimit, cliNumberParam, cliStateText, type CliOutcome } from "../../../kit/cli-contract";
 import { errorMessage } from "../../../kit/error-message";
 import { EmbeddingPauseStorageError, type EmbeddingPause } from "../core/embedding_pause";
 import type { VaultRetrievalResult, VaultRetrievalApi } from "../../../kit/vault-retrieval-source";
@@ -179,7 +179,6 @@ function pauseSwitch(host: CliHost, paused: boolean): CliAction {
   };
 }
 
-const notes = (n: number) => `${n} note${n === 1 ? "" : "s"}`;
 const modelName = (model: string) => cliStateText(model) || "the configured embedding model";
 
 function alreadyRunning(): CliActionError {
@@ -208,7 +207,7 @@ function reindexOutcome(plan: ReindexPlan, verb: "Would start" | "Started"): Cli
   return {
     summary: n === 0
       ? "There is no note to index."
-      : `${verb} a full reindex: ${notes(n)} embedded again with ${modelName(plan.model)}, the index files are overwritten.`,
+      : `${verb} a full reindex: ${cliCount(n, "note")} embedded again with ${modelName(plan.model)}, the index files are overwritten.`,
     effect: n === 0 ? "unchanged" : "started",
     data: { notes: n, model: cliStateText(plan.model) },
   };

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/apps/vault-retrieval/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vault Retrieval als App im Kit (Welle 42): Index über den Vault (Embeddings über den konfigurierten Endpunkt), verwandte Notizen, semantische Suche, Chat mit Kontext, Smart Apply, Umformatieren,
  *  Verlinkungs-Vorschläge, Einstellungs-Tab, Befehle, Obsidian-CLI, MCP-Server und die Plugin-API (Kit-Vertrag `tool-provider`). Das Plugin trägt nur noch Manifest, `main.ts` (`extends Plugin`, ruft
  *  `mountVaultRetrieval`), `styles.css` (Kopie von `VAULT_RETRIEVAL_CSS` aus `./css`, nicht aus diesem Index), Doku, den GUI-Smoke und den Messrahmen; vendort wird `src/apps/vault-retrieval/` über
@@ -8,6 +8,7 @@
 import type { Plugin } from "obsidian";
 import { VaultRetrievalApp } from "./obsidian/app";
 import { exposeSeam } from "../../kit-obsidian/expose-seam";
+import { watchExternalSettings } from "../../kit-obsidian/external-settings";
 
 export { VAULT_RETRIEVAL_STRINGS, VAULT_RETRIEVAL_STRINGS_EN, VAULT_RETRIEVAL_STRINGS_DE } from "./strings";
 export { VaultRetrievalApp } from "./obsidian/app";
@@ -36,6 +37,9 @@ export function attachVaultRetrieval(plugin: Plugin): VaultRetrievalApp {
 /** Aufrufort: `onload`. Rückgabe ist die App (Zustand) für den Verdrahtungstest. */
 export async function mountVaultRetrieval(plugin: Plugin): Promise<VaultRetrievalApp> {
   const app = attachVaultRetrieval(plugin);
+  // Vor dem ersten loadData: Sync vom anderen Gerät neu einlesen (Kit `external-settings`).
+  const external = watchExternalSettings(plugin, () => app.settings, (data) => app.reloadSettings(data));
   await app.onload();
+  external.ready();
   return app;
 }

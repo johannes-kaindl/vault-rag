@@ -83,6 +83,8 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { cwd } from "node:process";
 import { decodeContainer, encodeContainer } from "../src/vendor/kit/index-container";
@@ -335,6 +337,21 @@ const POPOUT_PUNKT = "Der Index-Ordner wird im Hauptfenster ausgeblendet, auch w
     smart: "Gesendeter Body: Smart Apply (structured) trägt die Modus-Temperatur 0,1 und das Plugin-Budget",
   };
 
+/** Abbruchsicheres Schreiben, „keine Notiz offen“ und die Frist von `modelInfo` am echten Obsidian (Welle 48). Die Punkte laden das Plugin neu und stehen darum am Ende, vor dem Ladetest. */
+const W48_PUNKTE = [
+  "pending.json: Abbruch nach dem Beiseitelegen (nur .prev) - eine neue Warteschlange lädt 3 Pfade",
+  "pending.json: Abbruch beim Schreiben (Ziel heil, .tmp abgeschnitten) - lädt 3 Pfade",
+  "pending.json: nur eine abgeschnittene .tmp - wird nicht geglaubt (0 Pfade)",
+  "pending.json: Kontrolle - ein Leser, der nur das Ziel kennt, sähe die Liste leer",
+  "pending.json: Plugin neu geladen mit nur .prev - Warteschlange nicht leer",
+  "integrator.json: Plugin neu geladen mit nur .prev und abgeschnittener .tmp - Speicher unverändert",
+  "integrator.json: Kontrolle - ein leerer Start sähe anders aus",
+  "Umformatieren ohne offene Notiz zeigt den Hinweis",
+  "Umformatieren: Kontrolle - mit offener Notiz und Markierung öffnet sich die Auswahl ohne Hinweis",
+  "modelInfo: Endpunkt antwortet nie - endet binnen Frist mit null",
+  "modelInfo: Kontrolle - ein antwortender Endpunkt liefert die Details sofort",
+] as const;
+
 /** Soll-Liste aller Prüfpunkte (der Nenner der Bilanz): ein Name, der hier fehlt, lässt `createBilanz` werfen; ein
  *  Punkt, der nie aufgezeichnet wird, zählt als „nichts gemessen“. */
 /** Die übrigen Punkte lesen die flach gelegten Seiten (`openSettings`); dieser eine fährt die Übersicht, wie der Nutzer sie sieht. */
@@ -400,6 +417,7 @@ const PUNKTE = [
   ...PAUSE_PUNKTE,
   POPOUT_PUNKT,
   LADEN_PUNKT,
+  ...W48_PUNKTE,
   HUB_ORT_PUNKT,
   UNTERSEITE_PUNKT,
   HUB_ZUSTAND_PUNKT,
@@ -570,6 +588,135 @@ interface SelfFindProbe {
 }
 
 /** Muss im HAUPTfenster laufen — nur dort existiert `app`. */
+/** Endpunkt, der die Modellliste beantwortet (sonst gälte er als tot), aber die Modelldetails nie. */
+function hoertNieAuf(): Promise<{ url: string; server: Server; verbindungen: () => number }> {
+  let n = 0;
+  const server = createServer((req, res) => {
+    if (req.url?.startsWith("/v1/models")) { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ data: [{ id: "w48-modell" }] })); }
+    else n++;
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server, verbindungen: () => n })));
+}
+function antwortetMitDetails(): Promise<{ url: string; server: Server }> {
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url?.startsWith("/api/v0/models")) res.end(JSON.stringify({ data: [{ id: "w48-modell", type: "llm", arch: "qwen3", max_context_length: 40960, loaded_context_length: 8192, state: "loaded" }] }));
+    else if (req.url?.startsWith("/v1/models")) res.end(JSON.stringify({ data: [{ id: "w48-modell" }] }));
+    else { res.statusCode = 404; res.end("{}"); }
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server })));
+}
+
+async function messeW48(main: Cdp): Promise<void> {
+  const [pA, pB, pC, pNaiv, pReload, iReload, iKontrolle, noNote, noNoteKontrolle, mi, miKontrolle] = W48_PUNKTE;
+  const P = JSON.stringify(PLUGIN_ID);
+  const hang = await hoertNieAuf();
+  const ok = await antwortetMitDetails();
+  // Pausiert, damit das neu geladene Plugin die eingelegte Warteschlange nicht sofort einbettet und leert.
+  const gesichert = await main.evaluate<{ chat: string; paused: boolean; pf: string; pendingText: string | null; inf: string; integr: string | null }>(`
+    const p = app.plugins.plugins[${P}]; const a = app.vault.adapter;
+    const pf = p.settings.indexDir + "/pending.json"; const inf = ((p.manifest.dir || (app.vault.configDir + "/plugins/" + p.manifest.id)) + "/integrator.json");
+    const paused = p.embeddingPaused(); p.setEmbeddingPaused(true);
+    return { chat: JSON.stringify(p.settings.chatEndpoints), paused, pf, inf,
+      pendingText: (await a.exists(pf)) ? await a.read(pf) : null, integr: (await a.exists(inf)) ? await a.read(inf) : null };`);
+  try {
+    const b9 = await main.evaluate<{ a: number; b: number; c: number; naiv: number; dateien: string[] }>(`
+      const p = app.plugins.plugins[${P}]; const a = app.vault.adapter; const dir = "_w48scratch";
+      const PQ = p.pendingQueue.constructor;
+      const sauber = async () => { for (const f of ["pending.json", "pending.json.tmp", "pending.json.prev"]) if (await a.exists(dir + "/" + f)) await a.remove(dir + "/" + f); };
+      if (!(await a.exists(dir))) await a.mkdir(dir);
+      await sauber();
+      const q = new PQ(a, dir); await q.addMany(["n/eins.md", "n/zwei.md", "n/drei.md"]);
+      const dateien = (await a.list(dir)).files;
+      const voll = await a.read(dir + "/pending.json");
+      await a.rename(dir + "/pending.json", dir + "/pending.json.prev");
+      await a.write(dir + "/pending.json.tmp", voll.slice(0, 9));
+      const naiv = (await a.exists(dir + "/pending.json")) ? 3 : 0;
+      const qa = new PQ(a, dir); await qa.load();
+      await sauber(); await a.write(dir + "/pending.json", voll); await a.write(dir + "/pending.json.tmp", voll.slice(0, 9));
+      const qb = new PQ(a, dir); await qb.load();
+      await sauber(); await a.write(dir + "/pending.json.tmp", voll.slice(0, 9));
+      const qc = new PQ(a, dir); await qc.load();
+      await sauber(); try { await a.rmdir(dir, false); } catch {}
+      return { a: qa.size, b: qb.size, c: qc.size, naiv, dateien };`);
+    record(pA, b9.a === 3, `geladen ${b9.a} (Soll 3); Dateien nach dem Schreiben: ${b9.dateien.join(", ")}`);
+    record(pB, b9.b === 3, `geladen ${b9.b} (Soll 3)`);
+    record(pC, b9.c === 0, `geladen ${b9.c} (Soll 0)`);
+    record(pNaiv, b9.naiv === 0, `Leser nur mit Ziel: ${b9.naiv} Pfade im Zustand nach dem Beiseitelegen (Soll 0)`);
+
+    const vor = await main.evaluate<string>(`
+      const p = app.plugins.plugins[${P}]; const a = app.vault.adapter;
+      p.embedAfterQuiet?.cancel?.();
+      p.pendingQueue.drain(); await p.pendingQueue.addMany(["Notes/Atomic notes.md", "Notes/Zettelkasten.md", "Notes/Evergreen notes.md"]);
+      p.integratorStore.resolve("W48/probe.md", "W48/ziel-probe.md", "rejected");
+      await p.saveIntegratorStore();
+      const soll = p.integratorStore.serialize();
+      for (const f of [${JSON.stringify(gesichert.pf)}, ${JSON.stringify(gesichert.inf)}]) { const t = await a.read(f); await a.rename(f, f + ".prev"); await a.write(f + ".tmp", t.slice(0, 7)); }
+      return soll;`);
+    await main.evaluate(`await app.plugins.disablePlugin(${P}); await new Promise(r => setTimeout(r, 500)); await app.plugins.enablePlugin(${P}); return true;`);
+    const nach = await pollUntil<{ size: number; store: string }>(main, `
+      const p = app.plugins.plugins[${P}];
+      if (!p || !p.pendingQueue || !p.integratorStore || p.pendingQueue.size === 0) return null;
+      return { size: p.pendingQueue.size, store: p.integratorStore.serialize() };`, 30_000, 300);
+    if (!nach) for (const n of [pReload, iReload, iKontrolle]) unmeasured(n, "nach dem Neuladen blieb die Warteschlange 30 s leer oder das Plugin fehlt");
+    else {
+      record(pReload, nach.size >= 3, `Warteschlange nach dem Neuladen: ${nach.size} (Soll >= 3)`);
+      record(iReload, nach.store === vor && nach.store.includes("W48/ziel-probe.md"), `Speicher gleich vorher: ${nach.store === vor}, trägt die Probe: ${nach.store.includes("W48/ziel-probe.md")}`);
+      const leer = await main.evaluate<string>(`const S = app.plugins.plugins[${P}].integratorStore.constructor; return new S().serialize();`);
+      record(iKontrolle, leer !== "" && leer !== vor, `leerer Start sähe so aus: ${leer.slice(0, 60)}`);
+    }
+
+    const ohne = await main.evaluate<{ hinweis: string }>(`
+      const p = app.plugins.plugins[${P}];
+      for (const t of ["markdown", "empty"]) app.workspace.detachLeavesOfType(t);
+      document.querySelectorAll(".notice").forEach(n => n.remove());
+      app.commands.executeCommandById(${P} + ":reformat-selection");
+      await new Promise(r => setTimeout(r, 700));
+      return { hinweis: [...document.querySelectorAll(".notice")].map(n => n.textContent).join(" | ") };`);
+    const HINWEISE = [EN["reformat.noEditor"], DE["reformat.noEditor"]];
+    record(noNote, HINWEISE.some((h) => ohne.hinweis.includes(h)), `Hinweis ${JSON.stringify(ohne.hinweis)}`);
+    const mit = await main.evaluate<{ hinweis: string; modal: boolean }>(`
+      document.querySelectorAll(".notice").forEach(n => n.remove());
+      const f = app.vault.getAbstractFileByPath("Notes/Atomic notes.md");
+      await app.workspace.getLeaf(false).openFile(f, { state: { mode: "source" } });
+      await new Promise(r => setTimeout(r, 600));
+      const ed = app.workspace.activeEditor?.editor; ed.focus(); ed.setSelection({ line: 0, ch: 0 }, { line: 0, ch: 5 });
+      await new Promise(r => setTimeout(r, 300));
+      app.commands.executeCommandById(${P} + ":reformat-selection");
+      await new Promise(r => setTimeout(r, 900));
+      const hinweis = [...document.querySelectorAll(".notice")].map(n => n.textContent).join(" | ");
+      const modal = !!document.querySelector(".modal-container, .prompt");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise(r => setTimeout(r, 300));
+      app.workspace.detachLeavesOfType("markdown");
+      return { hinweis, modal };`);
+    record(noNoteKontrolle, mit.modal && !HINWEISE.some((h) => mit.hinweis.includes(h)), `Hinweis ${JSON.stringify(mit.hinweis)}, Auswahlfenster offen ${mit.modal}`);
+
+    const frage = (url: string): Promise<{ ms: number; wert: unknown }> => main.evaluate<{ ms: number; wert: unknown }>(`
+      const p = app.plugins.plugins[${P}];
+      // Die Verbindung merkt sich den aufgelösten Endpunkt: nach dem Wechsel der Liste neu auflösen lassen.
+      p.settings.chatEndpoints = [{ url: ${JSON.stringify(url)}, model: "w48-modell" }]; p.llm.invalidate(); await p.llm.resolve();
+      const t0 = performance.now(); let wert;
+      try { wert = await p.chatClient.modelInfo("w48-modell"); } catch (e) { wert = "WURF " + e; }
+      return { ms: Math.round(performance.now() - t0), wert };`);
+    const tot = await frage(hang.url);
+    record(mi, tot.wert === null && tot.ms >= 3000 && tot.ms <= 7000 && hang.verbindungen() >= 1, `modelInfo ${JSON.stringify(tot.wert)} nach ${tot.ms} ms (Soll null, 3000 bis 7000 ms; Dummy sah ${hang.verbindungen()} Anfrage(n))`);
+    const gut = await frage(ok.url);
+    record(miKontrolle, gut.wert !== null && typeof gut.wert === "object" && gut.ms < 2000, `modelInfo ${JSON.stringify(gut.wert)} nach ${gut.ms} ms`);
+  } finally {
+    hang.server.closeAllConnections(); hang.server.close(); ok.server.close();
+    await main.evaluate(`
+      const p = app.plugins.plugins[${P}]; const a = app.vault.adapter; const g = ${JSON.stringify(gesichert)};
+      p.settings.chatEndpoints = JSON.parse(g.chat); p.llm.invalidate();
+      for (const f of [g.pf, g.inf]) for (const s of ["", ".tmp", ".prev"]) if (await a.exists(f + s)) await a.remove(f + s);
+      if (g.pendingText !== null) await a.write(g.pf, g.pendingText);
+      if (g.integr !== null) await a.write(g.inf, g.integr);
+      p.pendingQueue.drain(); await p.pendingQueue.load();
+      p.setEmbeddingPaused(g.paused);
+      return true;`).catch((e) => console.log(`  ! Zurückschreiben nach den Welle-48-Punkten: ${String(e)}`));
+  }
+}
+
 async function openSettings(main: Cdp): Promise<void> {
   // Seit der Kit-Einstellungs-Übersicht (2026-12-06) liegen die Bereiche auf Unterseiten; die Prüfpunkte lesen eine Seite. Nur in der laufenden Testinstanz legt der
   // Treiber die Unterseiten flach hintereinander (dieselben Zeilen und render-Hatches). `status` wird dabei gelesen, weil das Plugin damit die Endpunkte auflöst.
@@ -1133,7 +1280,9 @@ async function main(): Promise<void> {
     const KEINE: TabZeilen = { zeilen: 0, ueberlauf: false, breite: 0, gesamt: 0, sichtbar: 0, versteckt: 0, mehrKnopf: false, aktivSichtbar: false };
     const rowsAfter = async (px: number): Promise<TabZeilen> => {
       await main.evaluate(`app.workspace.rightSplit.setSize(${px}); return true;`);
-      const r = await pollUntil<TabZeilen>(main, TAB_ROWS(px), 5000, 200);
+      let r = await pollUntil<TabZeilen>(main, TAB_ROWS(px), 5000, 200);
+      // Die Breite ist angekommen, die Verteilung auf Leiste und Menü folgt erst mit dem ResizeObserver (ein Zeichenschritt später): auf sie warten.
+      if (r) r = (await pollUntil<TabZeilen>(main, TAB_ROWS(px).replace("return { zeilen:", "if (boxen.some(b => b.right > leiste.right + 1)) return null;\n      return { zeilen:"), 3000, 200)) ?? r;
       // Kommt hier null zurueck, ist die Breite nie angekommen. Die 0 im Detailtext ist dann das
       // Signal „Mutation wirkungslos" — nicht „Hub ist 0 breit" (CORE-TEST-14).
       return r ?? KEINE;
@@ -1197,6 +1346,14 @@ async function main(): Promise<void> {
       // Die GEMESSENE Breite steht mit im Detail: wirkt die Mutation nicht, sieht man es hier,
       // statt einen Layout-Defekt im Plugin zu suchen (CORE-TEST-14).
       // Die schmale Breite trägt die Aussage (240 px kommen an, gemessen); die weite ist Beigabe: das Fenster (1024 px) klemmt die Seitenleiste, setSize(420) kam in zwei Läufen nicht an („ist 0px“).
+      // Messlage (Task „Tab-Leiste bei 240 px“): meldet der ResizeObserver überhaupt, und ist das Fenster sichtbar? Ein eigener Beobachter an derselben Leiste beantwortet das.
+      const lage = await main.evaluate<string>(`
+        const bar = document.querySelector(".okit-hub-bar") ?? document.querySelector(".okit-hub-tabs");
+        if (!bar) return "keine Leiste";
+        let gemeldet = 0; const o = new ResizeObserver(() => { gemeldet++; }); o.observe(bar);
+        await new Promise(r => setTimeout(r, 500)); o.disconnect();
+        return "Dokument " + document.visibilityState + " · Fenster " + window.innerWidth + " px · Leiste " + bar.clientWidth + " px · ResizeObserver " + (gemeldet > 0 ? "meldet" : "STUMM");
+      `).catch((e) => String(e));
       if (narrow.breite === 0) {
         for (const n of ["Tab-Leiste bleibt bei schmaler Sidebar einzeilig, der Rest liegt hinter dem Menü-Knopf", "Kein Tab rutscht aus der Leiste heraus"] as const)
           unmeasured(n, `Sidebar-Breite nicht angekommen: ${NARROW}px (ist ${narrow.breite}px)`);
@@ -1204,10 +1361,10 @@ async function main(): Promise<void> {
         const weit = wide.breite > 0 ? `${WIDE}px (ist ${wide.breite}px): ${wide.zeilen} Zeile · ${wide.sichtbar} sichtbar + ${wide.versteckt} im Menü` : `${WIDE}px: nicht angekommen (Beigabe)`;
         record("Tab-Leiste bleibt bei schmaler Sidebar einzeilig, der Rest liegt hinter dem Menü-Knopf",
           narrow.zeilen === 1 && narrow.versteckt > 0 && narrow.mehrKnopf && narrow.sichtbar + narrow.versteckt === narrow.gesamt && narrow.aktivSichtbar,
-          `${NARROW}px (ist ${narrow.breite}px): ${narrow.zeilen} Zeile · ${narrow.sichtbar} sichtbar + ${narrow.versteckt} im Menü von ${narrow.gesamt} · Knopf ${narrow.mehrKnopf ? "da" : "fehlt"} · aktiver Tab ${narrow.aktivSichtbar ? "sichtbar" : "NICHT sichtbar"} · ${weit}`);
+          `${NARROW}px (ist ${narrow.breite}px): ${narrow.zeilen} Zeile · ${narrow.sichtbar} sichtbar + ${narrow.versteckt} im Menü von ${narrow.gesamt} · Knopf ${narrow.mehrKnopf ? "da" : "fehlt"} · aktiver Tab ${narrow.aktivSichtbar ? "sichtbar" : "NICHT sichtbar"} · ${weit} · ${lage}`);
         record("Kein Tab rutscht aus der Leiste heraus",
           !narrow.ueberlauf && (wide.breite === 0 || (!wide.ueberlauf && wide.zeilen === 1)),
-          `kein horizontaler Überlauf (${NARROW}px${wide.breite > 0 ? ` und ${wide.breite}px` : ""})`);
+          `kein horizontaler Überlauf (${NARROW}px${wide.breite > 0 ? ` und ${wide.breite}px` : ""}) · ${lage}`);
       }
       if (menu === null) unmeasured("Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar", "kein Menü-Knopf in der schmalen Leiste");
       else if (!menu.geoeffnet) unmeasured("Ein über das Menü gewählter Tab rückt in die Zeile und bleibt sichtbar", "der letzte Tab war schon sichtbar oder das Menü steht nicht im DOM");
@@ -4607,6 +4764,13 @@ async function main(): Promise<void> {
         record(HEAL_ALT_PUNKT, alt.names > 0 && !nach.indexed && nach.onDisk && nennt,
           `${alt.names} Backup(s) auf „vor 8 Tagen“ · Index geladen: ${nach.indexed} · Container auf Platte noch defekt: ${nach.onDisk} · Notice mit Grund: ${nennt}${eigene.length ? "" : " (keine eigene Notice)"}`);
       }
+    }
+
+    // --- 8c. Abbruchsicherheit, „keine Notiz offen“, modelInfo-Frist (Welle 48) ---------------------------------------
+    try {
+      await messeW48(main);
+    } catch (e) {
+      for (const n of W48_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
     }
 
     // Laden ohne Fehler (Welle 30): ganz am Ende, weil das Neuladen den nicht gespeicherten Zustand der Stub-Lage verwirft (am Anfang kippten 25 spätere Punkte). Die Konsole wird per Haken auf console.error gelesen.

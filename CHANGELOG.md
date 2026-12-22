@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Smart Apply can use its own endpoint: with the LLM Endpoint Manager its model row groups models by endpoint; by default it follows the chat.
+
+### Changed
+
+- LLM Lab records now include the request parameters Vault Retrieval sent.
+
+### Fixed
+
+- Smart Apply sends nothing and says why when its chosen endpoint is switched off, deleted or has no key; without the endpoint manager it uses the chat's endpoint and model.
+- With "allow insecure http" switched on for a home-network endpoint, embeddings with a key work again.
+- The help text of reindex-cancel now says that it ends a paused run at once.
+
+### Docs
+
+- On Windows, write 127.0.0.1 instead of localhost if a running server is reported as unreachable.
+
 ## [0.59.2] — 2026-12-17
 
 ### Security

@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.60.1] — 2026-12-22
+
 ### Changed
 
 - README: install from Community plugins first; settings screenshot updated.

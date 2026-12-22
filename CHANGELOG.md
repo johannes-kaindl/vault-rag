@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.60.0] — 2026-12-22
+
 ### Added
 
 - Smart Apply can use its own endpoint: with the LLM Endpoint Manager its model row groups models by endpoint; by default it follows the chat.

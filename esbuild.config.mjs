@@ -5,7 +5,7 @@ import { nodeBuiltinRequire } from "./scripts/vendor/node-builtin-require.mjs";
 // MCP-Server importiert die `node:`-präfixierte Form, die muss explizit external sein.
 const builtins = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 const prod = process.argv[2] === "production";
-const common = { bundle: true, sourcemap: prod ? false : "inline", logLevel: "info" };
+const common = { bundle: true, minify: prod, sourcemap: prod ? false : "inline", logLevel: "info" };
 
 // http_server.ts lädt node:http über einen `Platform.isDesktop`-guarded `await import()` —
 // die einzige Source-Form, die BEIDE obsidianmd-Store-Regeln besteht (no-nodejs-modules +

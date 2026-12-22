@@ -55,9 +55,13 @@ Alles lebt in **einer Sidebar-Ansicht** mit Tabs: Ähnlich, Suche, Chat, Umforma
 
 ## Installation
 
-### Plugin-Katalog (empfohlen)
+### Community-Plugins (empfohlen)
 
-Dieses Plugin wird über einen eigenen Katalog verteilt, nicht über Obsidians Community-Verzeichnis. [AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader) installieren, den Katalog `https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json` eintragen, daraus **Vault Retrieval** installieren und unter **Einstellungen → Community-Plugins** aktivieren.
+**Einstellungen → Community-Plugins → Durchsuchen**, nach **Vault Retrieval** suchen, **Installieren**, **Aktivieren**.
+
+### Plugin-Katalog
+
+Das Plugin gibt es außerdem über den eigenen Katalog des Autors. [AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader) installieren, den Katalog `https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json` eintragen, daraus **Vault Retrieval** installieren und unter **Einstellungen → Community-Plugins** aktivieren.
 
 ### Manuell
 

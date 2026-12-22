@@ -55,9 +55,13 @@ Everything lives in **one sidebar view** (on a phone or tablet it opens as a tab
 
 ## Install
 
-### Plugin catalog (recommended)
+### Community plugins (recommended)
 
-This plugin is distributed through its own catalog rather than Obsidian's community directory. Install [AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader), add the catalog `https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json`, then install **Vault Retrieval** from it and enable it under **Settings → Community plugins**.
+**Settings → Community plugins → Browse**, search for **Vault Retrieval**, **Install**, **Enable**.
+
+### Plugin catalog
+
+The plugin is also available through the author's own catalog. Install [AnySource Sideloader](https://github.com/johannes-kaindl/anysource-sideloader), add the catalog `https://git.jkaindl.de/jkaindl/obsidian-catalog/raw/branch/main/catalog.json`, then install **Vault Retrieval** from it and enable it under **Settings → Community plugins**.
 
 ### Manual
 

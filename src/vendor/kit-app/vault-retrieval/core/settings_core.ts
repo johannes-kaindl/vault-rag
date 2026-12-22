@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { RequestSettings } from "../../../kit/sampling-profiles";
 import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
@@ -52,6 +52,8 @@ export interface VaultRagSettings {
   /** Vorlagen-Ordner für Smart Apply. Leer = der Vorlagenordner von Obsidian (Regel „keine Doppelungen“, E10); ein gespeicherter Wert übersteuert ihn. */
   templateDir: string;
   smartApplyModel: string;
+  /** Endpunkt des LLM Endpoint Managers, den Smart Apply statt des Chat-Endpunkts nimmt; leer = folgt dem Chat. Ohne Manager ohne Wirkung. */
+  smartApplyEndpoint: string;
   /** Budget des PLUGINS fuer Smart Apply (`max_tokens`); das Kit kann es auf die Reserve der
    *  Familie anheben. Die uebrigen Sampling-Werte stehen in `request`. */
   smartApplyMaxTokens: number;
@@ -209,6 +211,7 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   smartApplyEnabled: false,
   templateDir: "",
   smartApplyModel: "",
+  smartApplyEndpoint: "",
   smartApplyMaxTokens: 4096,
   smartApplyDefaultMode: "deterministisch",
   reformatPresets: [],

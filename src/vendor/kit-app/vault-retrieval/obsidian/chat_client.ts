@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { fetchCapabilities, type Capabilities } from "../../../kit/capabilities";
 import { requestUrlCapabilityFetch } from "../../../kit-obsidian/backend-probe";
@@ -12,6 +12,7 @@ import { readLabApi } from "../../../kit-obsidian/lab-client";
 import { secondsFromDetail } from "../../../kit-obsidian/chat-error-text";
 import { redactExchange, JIT_FIRST_CHUNK_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS } from "../../../kit-obsidian/chat-client";
 import type { LlmConnection, LlmResult } from "../../../kit-obsidian/llm-connection";
+import type { EndpointSourceResult } from "../../../kit/endpoint-source";
 import { ChatHttpError, ChatNetworkError, ChatNoEndpointError, ChatTimeoutError } from "../core/chat_error";
 
 export interface ChatMessage { role: "system" | "user" | "assistant"; content: string; reasoning?: string; sources?: string[]; error?: string }
@@ -34,7 +35,11 @@ export interface ChatTrace { feature: string; app: unknown; contextPaths?: strin
  *  Hilfsabfragen am aktiven Endpunkt (Probe, Modellliste, Modelldetails, Fähigkeiten) und die Meldung
  *  an das LLM Lab. */
 export class ChatClient {
-  constructor(private readonly llm: Pick<LlmConnection, "complete" | "resolve" | "models">) {}
+  constructor(
+    private readonly llm: Pick<LlmConnection, "complete" | "resolve" | "models">,
+    /** Sperre je Aufruf: ein Fehler hier heißt, die aufgelöste Quelle darf nichts bekommen. Geprüft vor dem Senden. */
+    private readonly refuse?: (source: EndpointSourceResult) => Error | null,
+  ) {}
 
   /** Der aktive Endpunkt mit Schlüssel (nur im Speicher), oder null, wenn die Verbindung keinen kennt. */
   private async active(): Promise<EndpointConfig | null> {
@@ -87,7 +92,13 @@ export class ChatClient {
     signal?: AbortSignal,
     opts?: { model?: string; mode?: ModeId; restoreContent?: "text" | "json"; normalizeChars?: boolean; trace?: ChatTrace; onContentReset?: () => void },
   ): Promise<{ content: string; reasoning: string; finishReason?: string }> {
-    const res = await this.llm.complete({ messages }, {
+    const res = await this.llm.complete({
+      buildMessages: (source) => {
+        const no = this.refuse?.(source);
+        if (no) throw no;
+        return messages;
+      },
+    }, {
       onToken: onContent,
       onReasoning,
       // Gemma 4 schreibt das Denken ohne Öffner in den Antworttext; erweist es sich als Denken, verwirft der Aufrufer den bisher gezeigten Text.
@@ -114,7 +125,8 @@ export class ChatClient {
     }
 
     // Auch der gescheiterte Lauf wird gemeldet — er ist der interessante Debug-Fall, samt Teiltext.
-    const err = this.failure(res);
+    // „Kein Endpunkt“ kommt ohne `buildMessages`: der Grund der Sperre sagt mehr als „keiner erreichbar“.
+    const err = (res.kind === "no-endpoint" ? this.refuse?.(res.source) : null) ?? this.failure(res);
     this.reportToLab(opts, messages, res, { content: res.partial, reasoning: res.reasoning, errorRaw: err }, latency, ttft);
     throw err;
   }
@@ -177,6 +189,8 @@ export class ChatClient {
         messages: ex.messages.slice(0, n) as ChatMessage[],
         latencyMs,
         ...(ttftMs !== undefined ? { ttftMs } : {}),
+        // Was an den Transport ging (Kit `LlmResult.params`); beim Kurzbefehl-Transport fehlt es.
+        ...(res.params && Object.keys(res.params).length > 0 ? { params: res.params } : {}),
         ...(apiKey ? { secrets: [apiKey] } : {}),
         ...(opts.trace.contextPaths?.length ? { contextPaths: opts.trace.contextPaths } : {}),
         ...(promptTemplate ? { promptTemplate } : {}),

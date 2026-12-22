@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/join-soft-breaks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.1, src/ts/pure/join-soft-breaks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (Welle 48, E22): `removeLineBreaks` of vault-rag `core/reformat_mechanical.ts`, the better of two copies: the block-start
 // markers came from obsidian-transmute `core/presets/remove-newlines.ts`, which applies them as one regex without state and therefore joins
 // lines between two fences. This one reads line by line and knows the fence state. THE RESULT IS WRITTEN INTO A NOTE.

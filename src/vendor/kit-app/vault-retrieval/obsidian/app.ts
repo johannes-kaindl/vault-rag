@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -17,7 +17,7 @@ import { DEFAULT_SETTINGS, VaultRagSettings, VaultRagSettingTab, RestoreBackupMo
 // Endpunkt-Wahrheit direkt aus dem puren Modul, nicht durch das obsidian-gekoppelte ./settings.
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
 import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
-import { describeModel, type EndpointSourceResult } from "../../../kit/endpoint-source";
+import { describeModel, sanitizeChoice, type EndpointSourceResult } from "../../../kit/endpoint-source";
 import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { readIntegratorStore, writeIntegratorStore } from "./integrator_file";
 import { createLlmConnection, type LlmConnection } from "../../../kit-obsidian/llm-connection";
@@ -33,7 +33,7 @@ import { createChatArchive, type ChatArchive } from "../../../kit/chat-archive-s
 import { clampChatKeep } from "../../../kit-obsidian/chat-archive-settings";
 import { sanitizeRequestSettings, thinkingFor, onLevelFor, type FamilyId, type ModeId, type RequestSettings } from "../../../kit/sampling-profiles";
 import { migrateLegacySampling, MODE_CHAT, MODE_SMART_APPLY, MODE_REFORMAT } from "../core/request_profile";
-import { chatConnectionOptions } from "./connection_options";
+import { chatConnectionOptions, smartApplyConnectionOptions } from "./connection_options";
 import { requestText } from "../core/request_text";
 import { rowModel, migrateEndpointList, type EndpointConfig } from "../core/endpoint_config";
 import { fillMissingRowModels } from "../../../kit/endpoint_config";
@@ -221,6 +221,9 @@ export class VaultRetrievalApp {
    *  „Endpunkte“ und „Anfrage“ (Kit `createLlmConnection`, Welle 15). Das Embedding hat seine eigene
    *  Verbindung (`emb`) mit dem Index-Guard als `accept`. */
   llm!: LlmConnection;
+  /** Smart Apply mit eigenem Endpunkt (`smartApplyEndpoint`); gelesen nur über `smartApplyRoute()`. */
+  private saLlm!: LlmConnection;
+  private saClient!: ChatClient;
   /** Der Verlauf vergangener Chats: eine `.json` je Chat im Vault-Ordner der Einstellung `chatFolder` (Getter, damit eine Änderung ohne Neuaufbau wirkt). */
   private archive!: ChatArchive;
   /** Zähler der Chat-Auflösungen: nur der jüngste Lauf schreibt `activeChatEndpoint`. */
@@ -450,6 +453,8 @@ export class VaultRetrievalApp {
     // Verlauf vergangener Chats: ein Wert, der keine Zahl ist, bleibt aus (0), nie die 50 des Kits; eine Zahl wird auf 0 bis 500 begrenzt.
     normalizeChatArchiveSettings(this.settings, clampChatKeep);
     normalizeEmbedThrottle(this.settings);
+    // Feld seit der Endpunkt-Wahl für Smart Apply: alte data.json ohne Feld folgt dem Chat (Vorgabe), ein falscher Typ auch.
+    if (typeof this.settings.smartApplyEndpoint !== "string") this.settings.smartApplyEndpoint = "";
     // Migration: alte Einzel-Endpoint-Settings und Prä-0.19-String-Listen → EndpointConfig-Listen.
     this.settings.embeddingEndpoints = migrateEndpointList(loaded?.embeddingEndpoint, loaded?.embeddingEndpoints);
     this.settings.chatEndpoints = migrateEndpointList(loaded?.chatEndpoint, loaded?.chatEndpoints);
@@ -590,6 +595,14 @@ export class VaultRetrievalApp {
       onResolved: (r) => { void this.applyChatResolution(r); },
     }));
     this.chatClient = new ChatClient(this.llm);
+    this.saLlm = createLlmConnection(smartApplyConnectionOptions({
+      app: this.app,
+      pluginId: this.manifest.id,
+      settings: () => this.settings,
+      save: () => this.saveSettings(),
+      lang: () => getLang(),
+    }));
+    this.saClient = this.newSmartApplyClient(this.saLlm);
     this.archive = createChatArchive({
       adapter: this.app.vault.adapter,
       folder: () => this.settings.chatFolder,
@@ -692,8 +705,8 @@ export class VaultRetrievalApp {
           },
           app: () => this.app,
         },
-        () => this.chatClient,
-        () => ({ model: this.settings.smartApplyModel ?? "", maxTokens: this.settings.smartApplyMaxTokens }),
+        () => this.smartApplyRoute().client,
+        () => this.smartApplyParams(),
       );
       this.templateRanker = new TemplateRanker({
         read: (p) => this.app.vault.adapter.read(p),
@@ -955,9 +968,9 @@ export class VaultRetrievalApp {
         },
         app: this.app,
         llm: this.smartApplyModelBarLlm(),
-        ping: () => this.chatReady(),
+        ping: () => this.smartApplyReady(),
         rankTemplates: (notePath: string): Promise<TemplateRank[]> => this.templateRanker!.rank(notePath),
-        thinking: this.thinkingDeps(MODE_SMART_APPLY, () => this.smartApplyModelInUse),
+        thinking: this.thinkingDeps(MODE_SMART_APPLY, () => this.smartApplyModelInUse, () => this.smartApplyRoute().llm),
         templateDefaultMode: (templatePath: string) => this.templateDefaultMode(templatePath),
       }));
     }
@@ -1163,8 +1176,8 @@ export class VaultRetrievalApp {
 
   /** Familie für die Denk-Steuerung eines Panels: weicht das Modell vom aufgelösten ab (Dropdown,
    *  eigenes Smart-Apply-Modell), gilt die Familie DIESES Modells, nicht die des Endpunkts. */
-  familyFor(model: string): FamilyId | null {
-    const s = this.llm.source();
+  familyFor(model: string, llm: LlmConnection = this.llm): FamilyId | null {
+    const s = llm.source();
     if (model === "" || model === s.model || model === s.sentModel) return s.family;
     return describeModel(model, undefined).family;
   }
@@ -1176,10 +1189,10 @@ export class VaultRetrievalApp {
 
   /** Denk-Steuerung eines Panels (Kit `thinking-control`): Stufe und Einschalt-Stufe je Modus,
    *  Speichern in `request`. Die Texte entstehen erst beim Zeichnen (`t()` im Aufruf), nie hier. */
-  private thinkingDeps(mode: ModeId, modelOf: () => string): Omit<ThinkingControlOptions, "containerEl"> {
+  private thinkingDeps(mode: ModeId, modelOf: () => string, llmOf: () => LlmConnection = () => this.llm): Omit<ThinkingControlOptions, "containerEl"> {
     return {
-      family: () => this.familyFor(modelOf()),
-      backend: () => this.llm.source().backend,
+      family: () => this.familyFor(modelOf(), llmOf()),
+      backend: () => llmOf().source().backend,
       current: () => thinkingFor(this.settings.request, mode),
       onLevel: () => onLevelFor(this.settings.request, mode),
       setLevel: async (level) => {
@@ -1212,29 +1225,110 @@ export class VaultRetrievalApp {
     return this.llm.modelInUse();
   }
 
-  /** Die Verbindung der Smart-Apply-Modellzeile: Liste und Endpunkt kommen von der Chat-Verbindung, die Wahl steht in `smartApplyModel` (kein Wechsel des
-   *  Speicherorts). `modelInUse` ist die WAHL: leer heißt „folgt dem Chat“ und zeigt sich als „Automatisch (<Chat-Modell>)“, nicht als dessen Name
+  /** Womit Smart Apply anfragt: mit gewähltem Endpunkt (und vorhandenem Manager) die eigene Verbindung, sonst die des Chats. */
+  smartApplyRoute(): { llm: LlmConnection; client: ChatClient; own: boolean } {
+    const own = !!this.settings.smartApplyEndpoint && findEndpointManager(this.app) !== null;
+    return own ? { llm: this.saLlm, client: this.saClient, own } : { llm: this.llm, client: this.chatClient, own };
+  }
+
+  /** Der Client des eigenen Smart-Apply-Endpunkts. Ist die Wahl nicht wirksam (abgeschaltet, gelöscht, ohne Schlüssel), weicht das Kit auf „Automatisch“
+   *  des Managers aus; der Notiztext ginge dann an einen nie gewählten Endpunkt. Deshalb wird dann nicht gesendet. */
+  private newSmartApplyClient(llm: LlmConnection): ChatClient {
+    return new ChatClient(llm, (source) => source.reason === undefined ? null : new Error(this.smartApplyUnavailable(source.reason)));
+  }
+
+  /** Klartext dazu, warum der gewählte Smart-Apply-Endpunkt nicht gilt (Smart-Apply-Fehlerbox und Einstellungs-Tab). */
+  smartApplyUnavailable(reason: string): string {
+    const why = reason === "disabled" ? "smartApply.endpointReason.disabled"
+      : reason === "not-found" ? "smartApply.endpointReason.notFound"
+        : reason === "secret-missing" ? "smartApply.endpointReason.secretMissing"
+          : "smartApply.endpointReason.other";
+    return t("smartApply.endpointUnavailable", t(why));
+  }
+
+  /** Die gespeicherte Modellwahl, soweit sie gilt: gehört sie zu einem Endpunkt und fehlt der Manager, nimmt Smart Apply den Chat samt dessen Modell. */
+  smartApplyModelChoice(): string {
+    if (this.settings.smartApplyEndpoint && !this.smartApplyRoute().own) return "";
+    return this.settings.smartApplyModel?.trim() ?? "";
+  }
+
+  private smartApplyParams(): { model: string; maxTokens: number } {
+    return { model: this.smartApplyModelChoice(), maxTokens: this.settings.smartApplyMaxTokens };
+  }
+
+  /** Modellwahl ohne Endpunkt-Gruppen (Zeile ohne Manager, Einstellungs-Tab). Ohne Manager bindet eine neue Wahl an den Chat. */
+  async setSmartApplyModel(model: string): Promise<void> {
+    await this.keepSmartApplyChoiceOnFailure(async () => {
+      if (!this.smartApplyRoute().own) this.settings.smartApplyEndpoint = "";
+      this.settings.smartApplyModel = model;
+      await this.saveSettings();
+    });
+  }
+
+  /** „Automatisch“: Smart Apply folgt wieder dem Chat. */
+  async followChatForSmartApply(model = ""): Promise<void> {
+    await this.keepSmartApplyChoiceOnFailure(async () => {
+      this.settings.smartApplyEndpoint = "";
+      this.settings.smartApplyModel = model;
+      await this.saveSettings();
+    });
+  }
+
+  /** Scheitert das Speichern, gilt im Speicher wieder, was auf der Platte steht. */
+  private async keepSmartApplyChoiceOnFailure(write: () => Promise<void>): Promise<void> {
+    const { smartApplyEndpoint, smartApplyModel } = this.settings;
+    try {
+      await write();
+    } catch (e) {
+      Object.assign(this.settings, { smartApplyEndpoint, smartApplyModel });
+      this.saLlm.invalidate();
+      throw e;
+    }
+  }
+
+  /** Erreichbarkeit des Endpunkts, den Smart Apply wirklich nimmt, mit einem Re-Resolve-Retry wie `chatReady`. */
+  private async smartApplyReady(): Promise<boolean> {
+    const route = this.smartApplyRoute();
+    if (!route.own) return this.chatReady();
+    if (await route.client.ping()) return true;
+    route.llm.invalidate();
+    return route.client.ping();
+  }
+
+  /** Die Verbindung der Smart-Apply-Modellzeile: Endpunkt-Gruppen wie im Chat, die Wahl steht in `smartApplyEndpoint` und `smartApplyModel`.
+   *  `modelInUse` ist die WAHL: leer heißt „folgt dem Chat“ und zeigt sich als „Automatisch (<Chat-Modell>)“, nicht als dessen Name
    *  (sonst spränge die Anzeige nach „Automatisch“ auf ein Modell). */
   private smartApplyModelBarLlm(): ModelBarConnection {
+    const listeners = new Set<() => void>();
     return {
-      models: (opts) => this.llm.models(opts),
-      source: () => ({ ...this.llm.source(), defaultModel: this.chatModelInUse }),
-      modelInUse: () => this.settings.smartApplyModel?.trim() ?? "",
-      setModel: async (m) => { this.settings.smartApplyModel = m; await this.saveSettings(); },
-      // Seit Kit 0.87.0 Pflicht. Smart Apply hält nur einen Modellnamen (`smartApplyModel`), keine Endpunkt-Wahl: die Zeile bleibt eine Liste ohne Gruppen, der Endpunkt folgt dem Chat.
-      endpoints: () => [],
-      activeEndpointId: () => this.llm.activeEndpointId(),
+      models: (opts) => this.smartApplyRoute().llm.models(opts),
+      source: () => this.smartApplyRoute().own ? this.saLlm.source() : { ...this.llm.source(), defaultModel: this.chatModelInUse },
+      modelInUse: () => this.smartApplyModelChoice(),
+      setModel: (m) => this.setSmartApplyModel(m),
+      endpoints: () => this.llm.endpoints(),
+      activeEndpointId: () => this.smartApplyRoute().llm.activeEndpointId(),
       modelsOf: (id, opts) => this.llm.modelsOf(id, opts),
-      choice: () => ({}),
-      setChoice: () => Promise.reject(new Error("Smart Apply speichert keinen Endpunkt")),
-      subscribe: (cb) => this.llm.subscribe(cb),
+      choice: () => sanitizeChoice({ endpointId: this.settings.smartApplyEndpoint, model: this.smartApplyModelChoice() }),
+      setChoice: async (c) => {
+        const next = sanitizeChoice(c);
+        if (next.endpointId) { await this.keepSmartApplyChoiceOnFailure(() => this.saLlm.setChoice(next)); return; }
+        // „Automatisch“: die eigene Verbindung wird dafür nicht gefragt, also melden wir selbst.
+        await this.followChatForSmartApply(next.model ?? "");
+        for (const cb of [...listeners]) cb();
+      },
+      subscribe: (cb) => {
+        listeners.add(cb);
+        const off = [this.llm.subscribe(cb), this.saLlm.subscribe(cb)];
+        return () => { listeners.delete(cb); for (const f of off) f(); };
+      },
     };
   }
 
   /** `smartApplyModel` schlägt das Zeilen-Modell (E1): kennt ein Fallback-Endpunkt den Namen nicht,
    *  scheitert Smart Apply LAUT in seiner Fehlerbox, während der Chat weiterläuft. */
   private get smartApplyModelInUse(): string {
-    return this.settings.smartApplyModel?.trim() || this.chatModelInUse;
+    const route = this.smartApplyRoute();
+    return this.smartApplyModelChoice() || (route.own ? route.llm.modelInUse() : this.chatModelInUse);
   }
 
   /** Embedding-Modell des geladenen Index — für den Modell-Guard der Einstellungs-UI.
@@ -1601,15 +1695,13 @@ export class VaultRetrievalApp {
       const staleSeen = this.staleFindings.observe(stale);
       if (stale.length > 0) {
         this.announceFindings(stale, staleSeen, "main.staleVectorsFound");
-        try { await this.pendingQueue.addMany(stale); }
-        catch (e) { console.error("vault-rag: veraltete Index-Zeilen konnten nicht vorgemerkt werden", e); }
+        await this.pendingQueue.addMany(stale);
       }
       const dead = findDeadVectorPaths([...this.index.paths], this.index.vectors, this.index.dim);
       const deadSeen = this.deadFindings.observe(dead);
       if (dead.length > 0) {
         this.announceFindings(dead, deadSeen, "main.deadVectorsFound");
-        try { await this.pendingQueue.addMany(dead); }
-        catch (e) { console.error("vault-rag: tote Index-Zeilen konnten nicht vorgemerkt werden", e); }
+        await this.pendingQueue.addMany(dead);
       }
       // Konservativ: nur bei substanzieller Lücke laut werden (>5% UND >20 Notizen),
       // und nur wenn der Embedder erreichbar ist (sonst ist die Lücke evtl. temporär).
@@ -2289,8 +2381,7 @@ export class VaultRetrievalApp {
         }
         if (failed.length > 0) {
           this.drainEmbedFailures += failed.length;
-          try { await this.pendingQueue.addMany(failed); }
-          catch (e) { console.warn("vault-rag: nicht eingebettete Notizen nicht zurückgelegt", e); }
+          await this.pendingQueue.addMany(failed);
           const neu = failed.filter((p) => !this.drainFailedReported.has(p));
           for (const p of neu) this.drainFailedReported.add(p);
           if (neu.length > 0) new Notice(t("main.drainEmbedFailed", neu.length));
@@ -2304,8 +2395,7 @@ export class VaultRetrievalApp {
         // `drain()` leerte nur den Speicher: ohne diesen Schreibvorgang zeigt `pending.json` im gesyncten Index-Ordner weiter alle
         // Pfade, und ein Neustart oder ein anderes Gerät bettet sie noch einmal ein. Einmal je Drain, mit dem Stand von jetzt
         // (Pfade, die während des Laufs hineinkamen, bleiben).
-        try { await this.pendingQueue.flush(); }
-        catch (e) { console.warn("vault-rag: pending.json nach dem Drain nicht neu geschrieben", e); }
+        await this.pendingQueue.flush();
         this.index = li.buildIndex();
         this.indexHealthy = true;
         this.syncProgress();
@@ -2319,8 +2409,7 @@ export class VaultRetrievalApp {
         // ein. Das trifft besonders den Auto-Heal-Restore, dessen Notice genau diese
         // Nachbesserung zusagt: dort hängen dreistellig viele Pfade an einem einzigen Lauf.
         // Erneutes Embedden der bereits im Speicher aktualisierten Notizen ist der Preis.
-        try { await this.pendingQueue.addMany(paths); }
-        catch (e) { console.warn("vault-rag: Pending-Liste nach geblocktem Persist nicht zurückgelegt", e); }
+        await this.pendingQueue.addMany(paths);
         this.syncProgress();
       } finally {
         this.embeddingProgress.isEmbedding = false;

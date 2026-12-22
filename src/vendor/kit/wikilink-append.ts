@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/pure/wikilink-append.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/pure/wikilink-append.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einen Wikilink idempotent an eine Notiz hängen: an eine Frontmatter-Liste oder an die Liste unter einer Überschrift. Kein obsidian-Import; das Schreiben (atomar) gehört dem Aufrufer.
 // Herkunft: App `vault-retrieval` `core/link_writer.ts` (gehoben Welle 48, E21). Aufgebaut auf `appendFrontmatterListItem` (`frontmatter-patch`) und `appendUnderHeading` (`section-append`).
 // Fehler der Vorlage beim Abschnitt, die damit entfallen: eine `##`-Zeile in einem Code-Zaun galt als Überschrift, und jede Zeile mit `#` am Anfang (auch ein `#tag`) beendete den Abschnitt.

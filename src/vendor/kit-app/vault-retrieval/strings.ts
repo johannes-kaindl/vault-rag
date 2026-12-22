@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -54,7 +54,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.capabilities.name": "Capabilities",
   "settings.contextBudget.desc": "Maximum total length of note context in characters, {0}–{1} (distributed proportionally). The ceiling follows the model window.",
   "settings.smartApplyModel.name": "Smart Apply model",
-  "settings.smartApplyModel.desc": "Model for the reorder call. Empty = the model of the active chat endpoint. A set value wins over the endpoint's model — if a fallback endpoint doesn't know it, Smart Apply fails loudly.",
+  "settings.smartApplyModel.desc": "Model for the reorder call. Empty = the model of the active chat endpoint. The model row in Smart Apply can also pick another endpoint of the LLM Endpoint Manager. A set value wins over the endpoint's model — if a fallback endpoint doesn't know it, Smart Apply fails loudly.",
   "settings.endpointSaveFailed": "Endpoint change could not be saved — please try again.",
   "tools.search.description": "Find notes in the vault by meaning, not by wording. Use it when you know what a note is about but not what it says: it surfaces notes that share no literal words with the query. Returns note paths with a similarity score, best first.",
   "tools.search.query": "What to look for, in natural language",
@@ -207,6 +207,12 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   // smart_apply_view.ts
   "smartApply.noActiveNote": "No active markdown note — open a note and try again.",
   "smartApply.error": "Smart Apply: {0}",
+  "smartApply.endpointUnavailable": "The endpoint chosen for Smart Apply is not available ({0}). Nothing was sent. Choose another endpoint in the Smart Apply tab, or Automatic to follow the chat.",
+  "smartApply.endpointReason.disabled": "it is switched off",
+  "smartApply.endpointReason.notFound": "it no longer exists",
+  "smartApply.endpointReason.secretMissing": "its key is missing",
+  "smartApply.endpointReason.other": "it cannot be resolved",
+  "settings.smartApplyModel.followChat": "Follow the chat",
   "smartApply.undoNoteChanged": "The note changed after Smart Apply — nothing was overwritten.",
   "smartApply.label": "Smart Apply",
   "smartApply.runLabel": "Apply to active note",
@@ -469,6 +475,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.restore.button": "Restore",
   "settings.restore.empty": "No backups available.",
   "settings.smartApplyModel.emptyLabel": "Use the chat endpoint's model",
+  "settings.smartApplyModel.emptyLabelOwn": "Default model of the chosen endpoint",
   "settings.smartApplyModel.placeholder": "empty = chat endpoint's model",
   "settings.thinking.alwaysOn": "Thinking (always on)",
 
@@ -611,7 +618,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.capabilities.name": "Fähigkeiten",
   "settings.contextBudget.desc": "Maximale Gesamtlänge des Notiz-Kontexts in Zeichen, {0}–{1} (anteilig verteilt). Die Obergrenze richtet sich nach dem Modell-Fenster.",
   "settings.smartApplyModel.name": "Smart-Apply-Modell",
-  "settings.smartApplyModel.desc": "Modell für den Umsortier-Call. Leer = Modell des aktiven Chat-Endpunkts. Ein gesetzter Wert schlägt das Endpunkt-Modell — kennt ein Fallback-Endpunkt ihn nicht, scheitert Smart Apply laut.",
+  "settings.smartApplyModel.desc": "Modell für den Umsortier-Call. Leer = Modell des aktiven Chat-Endpunkts. In der Modellzeile von Smart Apply lässt sich auch ein anderer Endpunkt des LLM Endpoint Managers wählen. Ein gesetzter Wert schlägt das Endpunkt-Modell — kennt ein Fallback-Endpunkt ihn nicht, scheitert Smart Apply laut.",
   "settings.endpointSaveFailed": "Endpunkt-Änderung konnte nicht gespeichert werden — bitte erneut versuchen.",
   "tools.search.description": "Findet Notizen im Vault nach Bedeutung, nicht nach Wortlaut. Nutze es, wenn du weißt, worum es in einer Notiz geht, aber nicht, was sie wörtlich sagt: es findet auch Notizen, die kein Wort mit der Anfrage teilen. Liefert Notizpfade mit Ähnlichkeitswert, beste zuerst.",
   "tools.search.query": "Wonach gesucht wird, in natürlicher Sprache",
@@ -761,6 +768,12 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
 
   "smartApply.noActiveNote": "Keine aktive Markdown-Notiz — öffne eine Notiz und versuche es erneut.",
   "smartApply.error": "Smart Apply: {0}",
+  "smartApply.endpointUnavailable": "Der für Smart Apply gewählte Endpunkt ist nicht verfügbar ({0}). Es wurde nichts gesendet. Wähle im Smart-Apply-Tab einen anderen Endpunkt oder „Automatisch“, um dem Chat zu folgen.",
+  "smartApply.endpointReason.disabled": "er ist abgeschaltet",
+  "smartApply.endpointReason.notFound": "es gibt ihn nicht mehr",
+  "smartApply.endpointReason.secretMissing": "sein Schlüssel fehlt",
+  "smartApply.endpointReason.other": "er lässt sich nicht auflösen",
+  "settings.smartApplyModel.followChat": "Wie der Chat",
   "smartApply.undoNoteChanged": "Die Notiz hat sich nach Smart Apply geändert — nichts wurde überschrieben.",
   "smartApply.label": "Smart Apply",
   "smartApply.runLabel": "Auf aktive Notiz anwenden",
@@ -1020,6 +1033,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.restore.button": "Wiederherstellen",
   "settings.restore.empty": "Keine Backups vorhanden.",
   "settings.smartApplyModel.emptyLabel": "Modell des Chat-Endpunkts verwenden",
+  "settings.smartApplyModel.emptyLabelOwn": "Standardmodell des gewählten Endpunkts",
   "settings.smartApplyModel.placeholder": "leer = Modell des Chat-Endpunkts",
   "settings.thinking.alwaysOn": "Thinking (immer an)",
 

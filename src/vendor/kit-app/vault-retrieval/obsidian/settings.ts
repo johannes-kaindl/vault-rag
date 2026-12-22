@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
 import type { LmStudioDetails } from "../../../kit/model-context";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
@@ -62,6 +62,12 @@ export interface VaultRagPluginHost {
   /** Die Embedding-Anbindung (Kit): zeichnet den Abschnitt „Embedding-Endpunkte“. */
   readonly emb: EmbeddingConnection;
   chatClient: ChatClient;
+  /** Verbindung, Client und „eigener Endpunkt?“ für Smart Apply (die Modell-Auswahl im Tab lädt die Liste dieses Endpunkts). */
+  smartApplyModelChoice(): string;
+  setSmartApplyModel(model: string): Promise<void>;
+  followChatForSmartApply(): Promise<void>;
+  smartApplyUnavailable(reason: string): string;
+  smartApplyRoute(): { llm: LlmConnection; client: ChatClient; own: boolean };
   /** Die Chat-Anbindung (Kit `createLlmConnection`): zeichnet die Abschnitte „Endpunkte“ und „Anfrage“. */
   readonly llm: LlmConnection;
   /** Der offene Tab hängt hier die Zeilen ein, die dem aufgelösten Chat-Endpunkt folgen (Modelldetails, Fähigkeiten). */
@@ -819,10 +825,24 @@ export class VaultRagSettingTab extends PluginSettingTab {
     // Der Cache-Schlüssel ist der Endpunkt, den die Verbindung JETZT auflöst (nicht ein zweites,
     // womöglich veraltetes Feld): die Kit-Liste ändert die Auflösung, ohne uns zu fragen.
     const key = { value: "" };
-    void this.plugin.llm.resolve().then((r) => { key.value = r.config?.url ?? ""; return this.modelCache.load(key.value, this.plugin.chatClient); }).then(({ models, reachable }) => {
-      if (gen !== this.modelCache.generation()) return;
-      const choice = resolveModelChoice({ reachable, models, current: this.plugin.settings.smartApplyModel, allowEmpty: true });
-      const emptyLabel = t("settings.smartApplyModel.emptyLabel");
+    const route = this.plugin.smartApplyRoute();
+    void route.llm.resolve().then(async (r) => {
+      // Gewählter Endpunkt nicht wirksam: die Liste käme vom automatischen. Stattdessen der Grund und der Weg zurück.
+      if (route.own && r.reason !== undefined) {
+        if (gen !== this.modelCache.generation()) return null;
+        s.setDesc(this.plugin.smartApplyUnavailable(r.reason));
+        s.addButton((b) => b.setButtonText(t("settings.smartApplyModel.followChat"))
+          .onClick(() => { void this.plugin.followChatForSmartApply().then(() => this.refreshUi()); }));
+        return null;
+      }
+      key.value = r.config?.url ?? "";
+      return this.modelCache.load(key.value, route.client);
+    }).then((loaded) => {
+      if (!loaded || gen !== this.modelCache.generation()) return;
+      const { models, reachable } = loaded;
+      const choice = resolveModelChoice({ reachable, models, current: this.plugin.smartApplyModelChoice(), allowEmpty: true });
+      // Mit eigenem Endpunkt heißt leer „Standard dieses Endpunkts“, nicht „wie der Chat“.
+      const emptyLabel = t(route.own ? "settings.smartApplyModel.emptyLabelOwn" : "settings.smartApplyModel.emptyLabel");
       renderModelPicker({
         setting: s,
         choice: { ...choice, options: choice.options.map(o => o.value === "" ? { ...o, label: emptyLabel } : o) },
@@ -832,8 +852,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
         savedSuffix: t("modelChoice.savedSuffix"),
         refreshTooltip: t("settings.button.fetchModels"),
         onPick: (v: string) => {
-          this.plugin.settings.smartApplyModel = v;
-          void this.plugin.saveSettings();
+          void this.plugin.setSmartApplyModel(v);
         },
         onRefresh: () => { this.modelCache.invalidate(key.value); this.refreshUi(); },
       });

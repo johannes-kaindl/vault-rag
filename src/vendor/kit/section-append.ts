@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/pure/section-append.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/pure/section-append.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Text ans Ende des Abschnitts unter einer benannten Überschrift einfügen (Welle 47, Import des pseudonymizer, Zielregel „anhängen“). Kein obsidian-Import.
 // Vorlagen: vault-crews `core/action-executor.ts` `appendContent` und vault-rag `link_writer.ts` `appendSectionLink`; beide bleiben vorerst, weil vault-crews offene Änderungsmarken bewacht und vault-rag eine Zeile pflegt.
 // Regeln: Überschriften zählen nur außerhalb von Code-Zäunen und des Frontmatter-Blocks. Der Abschnitt reicht bis zur nächsten Überschrift derselben oder höheren Ebene (Unterabschnitte gehören dazu);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { EndpointSourceResult } from "../../../kit/endpoint-source";
 import type { LlmConnectionOptions } from "../../../kit-obsidian/llm-connection";
 import type { VaultRagSettings } from "../core/settings_core";
@@ -47,6 +47,27 @@ export function chatConnectionOptions(h: ChatConnectionHost): LlmConnectionOptio
       const s = h.settings();
       if (patch.endpoints) s.chatEndpoints = patch.endpoints;
       if (patch.choice) s.chatChoice = patch.choice;
+      if (patch.request) s.request = patch.request;
+      return h.save();
+    },
+  };
+}
+
+/** Die Verbindung für Smart Apply mit eigenem Endpunkt: dieselben Listen, Schlüssel und Anfrage-Profile wie der Chat, aber eine eigene Wahl
+ *  (`smartApplyEndpoint`/`smartApplyModel`). Sie wird nur benutzt, solange ein Endpunkt gewählt und ein Manager da ist; sonst folgt Smart Apply der Chat-Verbindung. */
+export function smartApplyConnectionOptions(h: ChatConnectionHost): LlmConnectionOptions {
+  const chat = chatConnectionOptions(h);
+  return {
+    ...chat,
+    mode: MODE_SMART_APPLY,
+    getSettings: () => {
+      const s = h.settings();
+      return { ...chat.getSettings(), choice: { ...(s.smartApplyEndpoint ? { endpointId: s.smartApplyEndpoint } : {}), ...(s.smartApplyModel ? { model: s.smartApplyModel } : {}) } };
+    },
+    persist: (patch) => {
+      const s = h.settings();
+      if (patch.endpoints) s.chatEndpoints = patch.endpoints;
+      if (patch.choice) { s.smartApplyEndpoint = patch.choice.endpointId ?? ""; s.smartApplyModel = patch.choice.model ?? ""; }
       if (patch.request) s.request = patch.request;
       return h.save();
     },

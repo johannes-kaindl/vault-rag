@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
@@ -33,7 +33,7 @@ export interface SmartApplyViewDeps {
   activeNotePath: () => string | null;
   app: App;
   /** Modell und Endpunkt dieser Aufgabe für die Modellzeile (Kit `buildModelBar`): ein Adapter, weil Smart Apply sein Modell in einem eigenen Feld hält
-   *  (`smartApplyModel`) und sonst dem Chat folgt. */
+   *  (`smartApplyEndpoint`, `smartApplyModel`) und sonst dem Chat folgt. */
   llm: ModelBarConnection;
   rankTemplates: (notePath: string) => Promise<TemplateRank[]>;
   /** Denk-Steuerung (Kit `thinking-control`) in der Modellzeile, Modus `structured`. */

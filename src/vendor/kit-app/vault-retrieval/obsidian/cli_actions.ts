@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Aktionen des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, angemeldet über obsidian-kit `registerCliActions`).
  *
  *  Die Handler übersetzen nur: Parameter hinein, `CliOutcome` heraus. Gelesen wird über die Plugin-API v1 (`related`, `search`, `status`),
@@ -276,8 +276,8 @@ function reindexCancel(host: CliHost): CliAction {
   };
   return {
     name: "reindex-cancel",
-    description: "Stop a running full reindex. It takes effect at the next group boundary: a request already sent is waited for (it has no deadline of its own), "
-      + "and while embedding is paused it takes effect only after resume. Afterwards the index holds the new rows computed so far and the old rows for the rest; "
+    description: "Stop a running full reindex. It takes effect at the next group boundary: a request already sent is waited for (it has no deadline of its own); "
+      + "while embedding is paused it ends the waiting run at once. Afterwards the index holds the new rows computed so far and the old rows for the rest; "
       + "if the index on disk was built with another embedding model or cannot be read, nothing is written, the old index stays and the new rows are lost. "
       + "Adding missing notes is not stopped by this.",
     writes: true,

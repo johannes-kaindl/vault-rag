@@ -1,6 +1,6 @@
 {
   "name": "vault-retrieval",
-  "version": "0.60.1",
+  "version": "0.60.2",
   "description": "Retrieval over your vault — related notes offline from a local index, semantic search through your embedding endpoint — plus grounded chat with the LLM endpoint you configure.",
   "author": "Johannes Kaindl",
   "keywords": [

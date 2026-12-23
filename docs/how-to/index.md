@@ -60,6 +60,25 @@ Smart Apply is off by default. Enable it under **Settings → Vault Retrieval �
 
 The body is rebuilt from **your** bytes — the model decides where blocks go, not what they say. Templates can describe themselves to the model through `%%` comments, which are stripped from the result.
 
+### Tell the model what a template means
+
+A template can carry two more hints. Both are optional.
+
+- **A comment behind a frontmatter key** explains what belongs in that property. The model gets it as a hint; the comment itself is not part of the value. The `#` needs a space before it (or sits where the value would start), and it works for top-level keys only. A value that itself contains ` #` has to be quoted.
+- **`smartapply_modus`** sets the mode the panel preselects when you switch to a note and this template is the preselected one: `deterministisch` (assign only) or `additiv` (assign and infer). Without the key, or with any other value, it is `deterministisch`. The key is not copied into your note.
+
+```markdown
+---
+type: meeting
+date: # day the meeting took place, as YYYY-MM-DD
+attendees: [] # first names only
+smartapply_modus: additiv
+---
+
+## Decisions
+%% one bullet per decision, name who owns it %%
+```
+
 ## Pause embedding (free the embedding model)
 
 A loaded embedding model can hold gigabytes of memory — noticeable when you render images or run another large model next to Obsidian.

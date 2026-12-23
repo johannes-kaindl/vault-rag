@@ -220,6 +220,17 @@ async function hub(cdp: Cdp, tab: string): Promise<void> {
   await warte(cdp, `return ${V(".okit-hub-root")}.length === 1;`, `Panel mit Tab ${tab} erscheint nicht`);
 }
 
+/**
+ * `bereichSetzen` für das Notizblatt über dem geteilten Panel: Eine Änderung der Fensterhöhe geht dort je zur Hälfte an beide Blätter, der Rest
+ * halbiert sich deshalb nur je Schritt, und die vier Schritte des Bausteins reichen nicht (gemessen: 304 statt 300). Jeder weitere Anlauf setzt
+ * beim erreichten Maß an; die Grenze des Bausteins (2 px) bleibt.
+ */
+async function bereichImTeiler(cdp: Cdp, breite: number, hoehe: number): Promise<void> {
+  for (let anlauf = 1; ; anlauf++) {
+    try { await bereichSetzen(cdp, breite, hoehe); return; } catch (e) { if (anlauf >= 3) throw e; }
+  }
+}
+
 /** Notiz links, Panel rechts in der Seitenleiste; der Ausschnitt ist `breite` × `hoehe`. */
 async function daneben(cdp: Cdp, pfad: string, tab: string, breite: number, hoehe: number, leiste: number): Promise<Rect> {
   await notiz(cdp, pfad);
@@ -309,7 +320,7 @@ const VORLAGEN: Vorlage[] = [
         await new Promise((r) => setTimeout(r, 800));
         return true;
       `);
-      await bereichSetzen(cdp, 360, 300);
+      await bereichImTeiler(cdp, 360, 300);
       await sleep(600);
       const box = await cdp.evaluate<Rect>(`
         const o = app.workspace.getMostRecentLeaf(app.workspace.rootSplit).view.contentEl.getBoundingClientRect();

@@ -6,6 +6,11 @@ const kit = JSON.parse(readFileSync("src/vendor/kit-app/VENDOR.json", "utf8"));
 const out = await build({
   stdin: { contents: 'export { VAULT_RETRIEVAL_CSS } from "./src/vendor/kit-app/vault-retrieval/css";', resolveDir: process.cwd(), loader: "ts" },
   bundle: true, write: false, format: "esm", platform: "node", logLevel: "error",
+  // Die CSS-Konstanten liegen neben Bausteinen, die `obsidian` importieren: für die Kopie genügt ein leerer Ersatz.
+  plugins: [{ name: "no-obsidian", setup(b) {
+    b.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "empty" }));
+    b.onLoad({ filter: /.*/, namespace: "empty" }, () => ({ contents: "module.exports = {};", loader: "js" }));
+  } }],
 });
 const { VAULT_RETRIEVAL_CSS } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const head = `/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit ${kit.version}, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann \`npm run styles\`. */\n`;

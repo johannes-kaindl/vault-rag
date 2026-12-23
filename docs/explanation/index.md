@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: explanation
+summary: "Three separate AI plugins can happily compute three separate sets of embeddings over the same vault with the same model."
+---
+
 # Explanation
 
 > **Diátaxis: Explanation.** Understanding-oriented: why the plugin is built this way, and what the trade-offs are. Nothing here is required to use it — see the [Tutorial](../tutorial.md).

@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: internal
+summary: "Das Warum von vault-rag: Designentscheidungen und begründete Abweichungen von der Leitkonvention."
+---
+
 # Entscheidungen
 
 Das Warum von `vault-rag`: Designentscheidungen und begründete Abweichungen von der Leitkonvention. Lädt nie von selbst; der Kern der `AGENTS.md` verweist hierher. Die Herleitung bleibt im Cockpit.

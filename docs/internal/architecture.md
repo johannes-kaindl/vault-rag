@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: internal
+summary: "Modul-Layout, Obsidian-Grenze und gevendorte Kit-Module von vault-rag."
+---
+
 # Architektur
 
 Modul-Layout, Obsidian-Grenze und gevendorte Kit-Module von `vault-rag`. Lädt nie von selbst; der Kern der `AGENTS.md` verweist hierher.

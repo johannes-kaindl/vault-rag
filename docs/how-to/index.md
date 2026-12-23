@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: how-to
+summary: "Chat needs a second endpoint: a local LLM that generates text (embeddings alone can't answer questions)."
+---
+
 # How-to guides
 
 > **Diátaxis: How-to.** Task-oriented: how to accomplish a specific thing. Assumes you have a working index — if not, start with the [Tutorial](../tutorial.md).

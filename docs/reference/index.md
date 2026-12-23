@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: reference
+summary: "Commands carry no default hotkeys — assign your own under Settings → Hotkeys."
+---
+
 # Reference
 
 > **Diátaxis: Reference.** Information-oriented: what exists, what it is called, what the defaults are. For narrative see the [Tutorial](../tutorial.md) and [How-to guides](../how-to/index.md).

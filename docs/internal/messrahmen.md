@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: internal
+summary: "Messrahmen für die Trefferqualität von Suche, Chat-Kontext und verwandten Notizen."
+---
+
 # Messrahmen Suche, Chat-Kontext und verwandte Notizen
 
 Seit Welle 38 (2026-11-25). Code unter `scripts/messrahmen/`, Tests in `tests/messrahmen.test.ts`. Anlass ist der Abgleich mit dem Stand der Technik vom 2026-11-25 (Cockpit, `_SDD/`): vault-rag hatte keine Messung der Trefferqualität, nur Selbstfindung (`scripts/index-probe.ts`) und Format-Wächter.

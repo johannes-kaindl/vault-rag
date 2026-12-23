@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: internal
+summary: "Der Treiber ist scripts/gui-smoke.ts (npm run smoke:gui); was er prüft und warum, steht in seinem Kopf-Kommentar."
+---
+
 # GUI-Smoke — Durchlauf-Protokoll
 
 Der Treiber ist `scripts/gui-smoke.ts` (`npm run smoke:gui`); was er prüft und warum, steht in seinem Kopf-Kommentar. Hier stehen nur die **gefahrenen Läufe** — CORE-TEST-02 (b) verlangt den festgehaltenen Lauf als Nachweis, und ohne Baseline ist ein grüner Lauf nach einem Umbau nicht von „anders grün" zu unterscheiden.

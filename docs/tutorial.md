@@ -1,3 +1,9 @@
+---
+plugin: vault-retrieval
+bereich: tutorial
+summary: "By the end of this you will have an embedding index in your vault and a sidebar that shows, for any note you open, which other notes are about the same thing."
+---
+
 # Tutorial — from zero to your first related notes
 
 > **Diátaxis: Tutorial.** Learning-oriented: one guaranteed-to-work pass from nothing to a working index. Not a complete reference — see [Reference](reference/index.md) for that.

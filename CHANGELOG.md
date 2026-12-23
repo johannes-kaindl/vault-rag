@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.60.3] — 2026-12-23
+
 ### Fixed
 
 - Docs: a third party receives data whenever an endpoint is theirs, with or without an API key; how Smart Apply reads frontmatter comments and smartapply_modus is now documented.

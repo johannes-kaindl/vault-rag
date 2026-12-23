@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ERSATZFRAGEN, fremdeModelle, ollamaHat, rangUrteil, SUCHFRAGE, titelWoerter, wortsucheFindet } from "../scripts/listing-kern";
+import { bisRuhig, ERSATZFRAGEN, fremdeModelle, ollamaHat, rangUrteil, SUCHFRAGE, titelWoerter, wortsucheFindet } from "../scripts/listing-kern";
 
 const ordner = join(__dirname, "..", "docs", "images", "fixture", "listing", "notes", "Notes");
 const notizen = readdirSync(ordner).map((f) => ({ name: f.replace(/\.md$/, ""), text: readFileSync(join(ordner, f), "utf-8") }));
@@ -36,5 +36,18 @@ describe("listing: Urteile", () => {
     expect(ollamaHat({ models: [{ name: "x:1b" }] }, "x:1b")).toBe(true);
     expect(ollamaHat({}, "x:1b")).toBe(false);
     expect(fremdeModelle(JSON.stringify([{ identifier: "e", type: "embedding" }, { identifier: "a" }, { identifier: "b" }]), "a")).toEqual(["b"]);
+  });
+});
+
+describe("listing: Ruhe vor dem Aufräumen", () => {
+  const zeit = { ruheMs: 40, fristMs: 400, schrittMs: 5 };
+  it("wartet, bis nicht mehr geschrieben wird", async () => {
+    let n = 0;
+    expect(await bisRuhig(() => String(Math.min(n++, 5)), zeit)).toBe(true);
+    expect(n).toBeGreaterThan(6);
+  });
+  it("meldet einen Ordner, der nie zur Ruhe kommt", async () => {
+    let n = 0;
+    expect(await bisRuhig(() => String(n++), zeit)).toBe(false);
   });
 });

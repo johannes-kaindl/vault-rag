@@ -18,7 +18,7 @@
  * `VAULT_RAG_MODELL` wählt das Sprachmodell.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { argv, cwd, env, exit } from "node:process";
@@ -31,7 +31,7 @@ import type { Schritt } from "../../../tools/obsidian-cdp/sequenz.js";
 import { aufnehmen, ergebnisSchreiben, tasteSenden } from "../../../tools/obsidian-cdp/sequenz-aufnahme.js";
 import { capture, setWindowSize, type Rect } from "../../../tools/obsidian-cdp/shot.js";
 import { buildHerkunft, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
-import { EMBEDDING_MODELL, ERSATZFRAGEN, ErkennungsFehler, fremdeModelle, OBEN, ollamaHat, rangUrteil, SUCHFRAGE } from "./listing-kern.js";
+import { bisRuhig, EMBEDDING_MODELL, ERSATZFRAGEN, ErkennungsFehler, fremdeModelle, OBEN, ollamaHat, rangUrteil, SUCHFRAGE } from "./listing-kern.js";
 
 const PLUGIN_ID = "vault-retrieval";
 const REPO_NAME = "vault-rag";
@@ -103,6 +103,22 @@ function modellBereit(): () => void {
 
 // --- Vault und Plugin ------------------------------------------------------------
 
+/** Löschen mit begrenzter Wiederholung: Ein Nachzügler des Plugins lässt `rmSync` sonst mit ENOTEMPTY abbrechen. */
+const loesche = (pfad: string): void => rmSync(pfad, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+
+/** Vault-Inhalt ohne `.obsidian` samt Größe und Änderungszeit. */
+function vaultStand(): string {
+  return (readdirSync(vaultDir(), { recursive: true }) as string[])
+    .filter((e) => !e.startsWith(".obsidian"))
+    .map((e) => { const s = statSync(join(vaultDir(), e), { throwIfNoEntry: false }); return `${e} ${s?.size} ${s?.mtimeMs}`; })
+    .sort().join("\n");
+}
+
+/** Vor jedem Aufräumen: Das Plugin ist aus, und sein letzter Schreibvorgang (`_vaultrag/pending.json`) ist durch. */
+async function vaultRuhig(): Promise<void> {
+  if (!(await bisRuhig(vaultStand))) throw new Error("Der Vault kommt nicht zur Ruhe: es wird noch geschrieben");
+}
+
 /** Vault-Inhalt ohne `.obsidian` und der Plugin-Ordner, zum Zurücklegen. */
 function sichern(): () => void {
   const ziel = mkdtempSync(join(tmpdir(), "vault-rag-listing-"));
@@ -110,9 +126,9 @@ function sichern(): () => void {
   for (const e of inhalt()) cpSync(join(vaultDir(), e), join(ziel, "vault", e), { recursive: true });
   cpSync(pluginDir(), join(ziel, "plugin"), { recursive: true });
   return () => {
-    for (const e of inhalt()) rmSync(join(vaultDir(), e), { recursive: true, force: true });
+    for (const e of inhalt()) loesche(join(vaultDir(), e));
     if (existsSync(join(ziel, "vault"))) cpSync(join(ziel, "vault"), vaultDir(), { recursive: true });
-    rmSync(pluginDir(), { recursive: true, force: true });
+    loesche(pluginDir());
     cpSync(join(ziel, "plugin"), pluginDir(), { recursive: true });
     rmSync(ziel, { recursive: true, force: true });
   };
@@ -149,7 +165,8 @@ async function einstellen(cdp: Cdp, s: Stand): Promise<void> {
 
 async function beispielvault(cdp: Cdp): Promise<void> {
   await aus(cdp);
-  for (const e of readdirSync(vaultDir())) if (e !== ".obsidian") rmSync(join(vaultDir(), e), { recursive: true, force: true });
+  await vaultRuhig();
+  for (const e of readdirSync(vaultDir())) if (e !== ".obsidian") loesche(join(vaultDir(), e));
   cpSync(join(cwd(), NOTIZEN), vaultDir(), { recursive: true });
   // Vorschläge und Warteschlange früherer Läufe gehören nicht zu diesen Notizen.
   for (const e of readdirSync(pluginDir())) if (!["main.js", "manifest.json", "styles.css", "data.json", ".hotreload"].includes(e)) rmSync(join(pluginDir(), e), { recursive: true, force: true });
@@ -780,6 +797,8 @@ async function main(): Promise<void> {
         await dialogeZu(cdp).catch(() => undefined);
         await cdp.evaluate(`window.__suche?.wache.disconnect(); app.workspace.detachLeavesOfType(${JSON.stringify(HUB)}); return true;`);
         await aus(cdp);
+        // Zurückgelegt wird auch dann, wenn noch geschrieben wird; der Lauf bleibt dabei rot.
+        await vaultRuhig().catch((e: Error) => { fehler++; console.log(`  ✗ ${e.message}`); });
         zurueck();
         await cdp.evaluate(`
           const werte = ${JSON.stringify(konfig)};

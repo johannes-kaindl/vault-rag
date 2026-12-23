@@ -50,3 +50,20 @@ export function ollamaHat(tags: unknown, modell: string): boolean {
 export function fremdeModelle(ps: string, eigenes: string): string[] {
   return (JSON.parse(ps) as { identifier: string; type?: string }[]).filter((m) => m.type !== "embedding" && m.identifier !== eigenes).map((m) => m.identifier);
 }
+
+/**
+ * Wartet, bis `stand` sich `ruheMs` lang nicht ändert; das Plugin schreibt nach dem Abschalten noch in seinen Indexordner. `false`, wenn nach
+ * `fristMs` noch geschrieben wird.
+ */
+export async function bisRuhig(stand: () => string, { ruheMs = 2000, fristMs = 30_000, schrittMs = 250 } = {}): Promise<boolean> {
+  const ende = Date.now() + fristMs;
+  let zuletzt = stand();
+  let seit = Date.now();
+  while (Date.now() < ende) {
+    await new Promise((r) => setTimeout(r, schrittMs));
+    const jetzt = stand();
+    if (jetzt !== zuletzt) { zuletzt = jetzt; seit = Date.now(); }
+    else if (Date.now() - seit >= ruheMs) return true;
+  }
+  return false;
+}

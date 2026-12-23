@@ -127,7 +127,7 @@ claude mcp add --transport http vault-retrieval http://127.0.0.1:8123/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Three read-only tools are exposed: `search`, `related` and `read_note`. The server binds to `127.0.0.1`, requires the bearer token on every request, runs only while Obsidian is open, and never writes to your vault. Excluded folders are respected, and only real vault Markdown files can be read.
+Six read-only tools are exposed: `search`, `related`, `read_note`, `note_links`, `orphan_notes` and `central_notes`. The server binds to `127.0.0.1`, requires the bearer token on every request, runs only while Obsidian is open, and never writes to your vault. Excluded folders are respected, and only real vault Markdown files can be read.
 
 ## Sync the index across devices
 

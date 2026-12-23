@@ -156,13 +156,16 @@ Die ausführlichen Guides liegen in [`docs/`](https://github.com/johannes-kaindl
 
 ## MCP-Server (Index aus Claude Code & anderen Agenten nutzen, nur Desktop)
 
-Der Embedding-Index taugt auch als Retrieval-Backend für MCP-Clients. Ein Plugin-interner HTTP-Server (Streamable HTTP, nur Loopback) stellt drei nur-lesende Tools bereit:
+Der Embedding-Index taugt auch als Retrieval-Backend für MCP-Clients. Ein Plugin-interner HTTP-Server (Streamable HTTP, nur Loopback) stellt sechs nur-lesende Tools bereit:
 
 | Tool | Wirkung | Braucht Endpunkt? |
 |---|---|---|
 | `search` | Semantische Suche über das Vault (Query → `{path, score}`) | ja (bettet die Anfrage ein) |
 | `related` | Notizen, die einer gegebenen ähneln (direkt aus dem Index) | nein — offline |
 | `read_note` | Volltext einer Notiz (`.md`, Ausschlüsse werden respektiert) | nein — offline |
+| `note_links` | Verweise aus und auf eine Notiz, mit Anzahl | nein — offline |
+| `orphan_notes` | Notizen ohne Verweise, auf Wunsch in einem Ordner | nein — offline |
+| `central_notes` | Die am stärksten verbundenen Notizen eines Themas oder Ordners | nur mit `query` |
 
 In den Einstellungen unter „MCP-Server" aktivieren (nur Desktop). Der Server bindet an `127.0.0.1` auf einem konfigurierbaren Port (Default `8123`) und verlangt bei jeder Anfrage einen Bearer-Token. Ein Knopf erzeugt den fertigen Registrierungs-Befehl; ist der Port beim Einschalten belegt, wird der nächste freie genommen:
 

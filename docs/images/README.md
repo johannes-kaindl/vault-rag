@@ -106,3 +106,30 @@ Die CDP-Brücke liegt zentral im Dach (`tools/obsidian-cdp/`) und wird importier
 ## Wenn ein Bild nicht zustande kommt
 
 Dann gehört es **mit Begründung** hierher, nicht stillschweigend gestrichen — `shots:check` meldet es dann bei jedem Lauf. Und die Frage davor lohnt sich: *antwortet der Prüfling gerade?* Ein Bild verlangt, dass ein Feature wirklich durchläuft; Unit-Tests, Endpunkt-Proben und Hand-Smokes können das alle umgehen. Wer beim Aufnehmen auf einen leeren Kasten stößt, hat deshalb vermutlich keinen Aufnahme-Fehler gefunden, sondern einen Befund.
+
+## Store listing
+
+`npm run listing` (`scripts/listing.ts`, reine Teile in `scripts/listing-kern.ts`) nimmt die Rohbilder und die Sequenz für die Store-Bilder und den README-Clip auf; clipwerk setzt daraus die Bilder. Sie landen unter `out/listing/` und gehören nicht ins Git. Die README-Bilder oben bleiben bei `shots.ts`.
+
+Die Notizen unter `fixture/listing/notes/` sind erfunden. Der Treiber legt sie für den Lauf in den Staging-Vault (`npm run shots -- --setup`) und stellt danach dessen Inhalt und den Plugin-Ordner wieder her. Keine Notiz enthält „forget“ oder „book“: Die Frage „why do I forget books“ hat damit für Obsidians Wortsuche keinen Treffer (geprüft in `tests/listing-kern.test.ts` und im Lauf).
+
+Voraussetzungen: Ollama mit `qwen3-embedding:8b` läuft. Für `chat`, `reformat` und `smart-apply` lädt der Treiber ein Modell in LM Studio (`VAULT_RAG_MODELL`, Standard `qwen/qwen3.8-27b`) und entlädt es wieder; ist ein fremdes Sprachmodell geladen, bricht er ab.
+
+`npm run listing -- --port <p> --only messung` schreibt ohne Bilder und ohne Sprachmodell Rangfolge, Ähnlichkeitswerte und Wartezeiten nach `messung.json` (in `LISTING_DIAGNOSE`, sonst `out/listing/`).
+
+| Motiv | muss zeigen | geprüft wird |
+| --- | --- | --- |
+| `ergebnis` | offene Notiz, darunter ihre verwandten Notizen mit Werten | Tab-Leiste und mindestens vier Treffer liegen ganz im Ausschnitt |
+| `vorher` | Obsidians Wortsuche ohne Treffer | „No matches found“ steht da |
+| `nachher` | dieselbe Frage in der Bedeutungssuche | oben steht eine der erwarteten Notizen, fünf Treffer ganz im Ausschnitt |
+| `bedienung` | angenommener Link in der Notiz, weitere Vorschläge | nach echtem Klick auf „Accept“ steht `## Related notes` in der Datei |
+| `chat` | Antwort mit Quellen | Antwort ohne Fehler, 20 bis 420 Zeichen, mindestens zwei Quellen |
+| `reformat` | Vorschau Prosa zu Tabelle | das Ergebnis enthält eine Tabelle |
+| `smart-apply` | Vorschlag mit Unterschieden | die Besprechungsvorlage ist vorgewählt, ein Unterschied erscheint |
+| `suche-oeffnen` | Frage tippen, Treffer erscheinen, oberster wird geöffnet | Rangfolge, fünf Treffer im Ausschnitt, der Klick öffnet die Notiz |
+| `ergebnis-mobil`, `nachher-mobil` | verwandte Notizen am Telefon | mindestens vier Treffer im Bild |
+| `vorher-mobil` | die Notiz zu `nachher-mobil` | die Notiz ist geöffnet |
+| `bedienung-mobil` | Vorschläge nach „Accept“ | wie `bedienung` |
+| `umformatieren-mobil` | aus der markierten Tabelle wird eine Liste, ohne Modell | der Befehl ersetzt die Tabelle |
+
+Erkennt der Treiber einen Zustand nicht, bricht er den Lauf ab und schreibt die Stelle als `<name>-unbekannt.html` in den Diagnose-Ordner. Ein erkannter, aber unbrauchbarer Zustand (falsche Rangfolge, keine Tabelle) macht nur das Motiv rot; dann wird kein Bild geschrieben.

@@ -10,6 +10,7 @@ index-backups/
 .gui-smoke.mjs
 .chat-layout.mjs
 .shots.mjs
+.listing.mjs
 
 # Wegwerf-Skripte einer Session (Watcher, Messsonden). Nie committen — und weil sie
 # waehrend eines Laufs gebraucht werden, duerfen sie auch nicht weggestasht werden:
@@ -19,3 +20,4 @@ scripts/_tmp_*
 .modell-runde.mjs
 .blick-en.mjs
 .fensterprobe.mjs
+out/

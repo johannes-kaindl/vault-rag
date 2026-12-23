@@ -3,7 +3,7 @@
   "name": "Vault Retrieval",
   "version": "0.60.1",
   "minAppVersion": "1.15.1",
-  "description": "On-device retrieval over your vault — related notes, semantic search — plus grounded chat with the LLM endpoint you configure.",
+  "description": "Retrieval over your vault — related notes offline from a local index, semantic search through your embedding endpoint — plus grounded chat with the LLM endpoint you configure.",
   "author": "Johannes Kaindl",
   "authorUrl": "https://github.com/johannes-kaindl",
   "isDesktopOnly": false

@@ -2,13 +2,13 @@
 
 > [🇬🇧 English](https://github.com/johannes-kaindl/vault-rag/blob/main/README.md) · 🇩🇪 Deutsch
 
-**Retrieval über dein eigenes Vault — verwandte Notizen und semantische Suche, immer on-device — dazu gegroundeter Chat mit dem LLM-Endpunkt, den du einträgst.**
+**Retrieval über dein eigenes Vault — verwandte Notizen offline aus einem lokalen Index, semantische Suche über deinen Embedding-Endpunkt — dazu gegroundeter Chat mit dem LLM-Endpunkt, den du einträgst.**
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero.png" width="820" alt="Obsidian mit einer geöffneten Notiz links und der Vault-Retrieval-Sidebar rechts, die die ähnlichsten Notizen mit ihren Ähnlichkeitswerten auflistet">
 
-Vault Retrieval macht deine Notizen durchsuchbar. Retrieval — verwandte Notizen, semantische Suche — läuft immer auf deinem Gerät. Es hält einen kleinen Embedding-Index **im Vault** — synct mit ihm, lesbar auf jedem Gerät — und beantwortet drei Fragen: *Was habe ich sonst dazu geschrieben? Wo habe ich sowas mal gesagt? Was weiß mein Vault über X?* Embedding und Chat sprechen den LLM-Endpunkt an, den du einträgst — standardmäßig einen unter deiner Kontrolle, lokal oder im eigenen Netz. Trägst du den Schlüssel eines Anbieters ein, gehen diese Inhalte an ihn.
+Vault Retrieval macht deine Notizen durchsuchbar. Verwandte Notizen kommen direkt aus einem lokalen Index und funktionieren offline. Die semantische Suche bewertet denselben Index auf deinem Gerät, schickt deine Anfrage aber zuerst an den Embedding-Endpunkt. Das Plugin hält einen kleinen Embedding-Index **im Vault** — synct mit ihm, lesbar auf jedem Gerät — und beantwortet drei Fragen: *Was habe ich sonst dazu geschrieben? Wo habe ich sowas mal gesagt? Was weiß mein Vault über X?* Embedding und Chat sprechen den LLM-Endpunkt an, den du einträgst — standardmäßig einen unter deiner Kontrolle, lokal oder im eigenen Netz. Trägst du den Schlüssel eines Anbieters ein, gehen diese Inhalte an ihn.
 
 > **Sprache der Oberfläche:** die UI folgt Obsidians eigener Spracheinstellung — Deutsch bei deutschem Obsidian, sonst Englisch. Eine Handvoll Diagnose-Texte (Endpunkt-Tooltips, Smart-Apply-Guard-Details) ist noch fest deutsch; das wird nachgezogen.
 
@@ -50,7 +50,7 @@ Alles lebt in **einer Sidebar-Ansicht** mit Tabs: Ähnlich, Suche, Chat, Umforma
 
 - **Obsidian 1.15.1+** (Desktop oder Mobil). Der Einstellungs-Tab rendert über Obsidians native, durchsuchbare Settings-API.
 - Ein **Embedding-Endpunkt** — ein OpenAI-kompatibler Server, lokal wie [Ollama](https://ollama.com) oder ein gehosteter Anbieter, wenn du einen API-Schlüssel einträgst — um den Index zu bauen und zu pflegen. Einmal `Vault neu indizieren` ausführen, und das Plugin bettet dein Vault selbst nach `<vault>/_vaultrag/` ein; danach wird beim Speichern nachgezogen. Alternativ einen extern erzeugten Index desselben Formats ins Vault legen.
-- **Sonst nichts fürs Retrieval.** Sobald der Index existiert, laufen verwandte Notizen und semantische Suche vollständig on-device — kein Server, kein Daemon, offline, auch mobil.
+- **Sonst nichts für verwandte Notizen.** Sobald der Index existiert, kommen sie direkt aus ihm — kein Server, kein Daemon, offline, auch mobil. Die **semantische Suche** braucht zusätzlich einen erreichbaren Embedding-Endpunkt: Jede Anfrage wird dort eingebettet, nur die Bewertung läuft auf deinem Gerät.
 - Für **Chat**, **Smart Apply** und LLM-gestütztes Umformatieren: ein **OpenAI-kompatibler LLM-Endpunkt** — ein lokaler Server wie [LM Studio](https://lmstudio.ai), oder ein gehosteter Anbieter, wenn du einen API-Schlüssel einträgst. Neu bei lokalen LLMs? Der **[Setup-Guide](https://jkaindl.de/uplink/llm-setup/)** führt dich durch. In den Einstellungen konfigurierbar — spricht den Endpunkt an, den du einträgst, und erreicht einen Drittanbieter nur, wenn du dessen API-Schlüssel einträgst.
 
 ## Installation
@@ -134,7 +134,7 @@ Die Namen unten sind die deutschen — auf einem englischen Obsidian heißen die
 
 ## Wie es funktioniert
 
-Der Index in `<vault>/_vaultrag/` ist ein portabler **Matryoshka-256-int8-Mini-Index** auf Notiz-Ebene — ein 256-dimensionaler int8-Vektor pro Notiz, rund 1,4 MB für einige tausend Notizen. Klein genug, um mit dem Vault zu synchronisieren, und genau darum geht es: das Plugin lädt ihn und rechnet **Brute-Force-Cosinus lokal**, sodass Retrieval auf jedem gesyncten Gerät identisch funktioniert — kein Daemon, kein VPN, kein On-Device-LLM. Was das Gerät verlässt, ist Text: jede gespeicherte Notiz geht zum Neu-Einbetten an den **Embedding-Endpunkt**, und Chat, Smart Apply und LLM-Umformatierung schicken Prompt und Kontext an den **Chat-Endpunkt**. Beides sind Endpunkte, die du einträgst — standardmäßig welche unter deiner Kontrolle — und bei einem Drittanbieter landet davon erst etwas, sobald du dessen API-Schlüssel hinterlegst.
+Der Index in `<vault>/_vaultrag/` ist ein portabler **Matryoshka-256-int8-Mini-Index** auf Notiz-Ebene — ein 256-dimensionaler int8-Vektor pro Notiz, rund 1,4 MB für einige tausend Notizen. Klein genug, um mit dem Vault zu synchronisieren, und genau darum geht es: das Plugin lädt ihn und rechnet **Brute-Force-Cosinus lokal**, sodass Retrieval auf jedem gesyncten Gerät identisch funktioniert — kein Daemon, kein VPN, kein On-Device-LLM. Was das Gerät verlässt, ist Text: jede gespeicherte Notiz geht zum Neu-Einbetten an den **Embedding-Endpunkt**, ebenso jede Suchanfrage, und Chat, Smart Apply und LLM-Umformatierung schicken Prompt und Kontext an den **Chat-Endpunkt**. Beides sind Endpunkte, die du einträgst — standardmäßig welche unter deiner Kontrolle — und bei einem Drittanbieter landet davon erst etwas, sobald du dessen API-Schlüssel hinterlegst.
 
 Das Plugin schreibt diesen Index selbst, als eine einzige Container-Datei (`_vaultrag/index.bin`, bei jedem Laden per CRC geprüft — eine Datei statt mehrerer heißt: ein Sync-Dienst kann nie eine gemischte Generation ausliefern), und liest jeden Index desselben Formats (in der Referenz dokumentiert), egal wer ihn geschrieben hat.
 

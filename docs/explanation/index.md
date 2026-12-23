@@ -19,7 +19,7 @@ Every part of that is a deliberate trade:
 - **int8 instead of float32.** A quarter of the size, and the quantisation error is well below the differences that decide a ranking. Vectors are renormalised after dequantisation to undo the drift quantisation introduces.
 - **Brute-force cosine, no ANN index.** A few thousand dot products over a contiguous typed array is microseconds of work. An approximate-nearest-neighbour structure would add build time, memory, complexity and a second thing that can be corrupted — to speed up something that is already imperceptible.
 
-The result is small enough to sync with the vault. That is the whole point: **your phone gets the same retrieval as your laptop**, with no server, no VPN and no on-device model.
+The result is small enough to sync with the vault. That is the whole point: **your phone gets the same related notes as your laptop**, with no server, no VPN and no on-device model. Semantic search ranks the same index, but needs the embedding endpoint to embed the query.
 
 ## Why the index defends itself
 

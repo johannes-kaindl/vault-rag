@@ -108,6 +108,6 @@ Three read-only tools are exposed: `search`, `related` and `read_note`. The serv
 
 The index is a normal folder in your vault, so any sync mechanism carries it. With **Obsidian Sync**, enable **"Sync all other file types"** — otherwise `_vaultrag/` is skipped and your other devices have no index.
 
-On a device that receives the index by sync, retrieval works immediately and offline. No endpoint is needed there unless you want that device to *update* the index too.
+On a device that receives the index by sync, related notes work immediately and offline. Semantic search (and chat) need a reachable endpoint there, because each query is embedded first; so does *updating* the index.
 
-> **Known limitation:** the index is three files (`notes.i8`, `paths.json`, `manifest.json`) and sync resolves conflicts per file. A device writing while another syncs can produce a mixed state. The plugin detects this on load, refuses to write, and tells you — see [Explanation → Why the index defends itself](../explanation/index.md#why-the-index-defends-itself).
+The index is a single container file (`index.bin`), so a sync service cannot deliver a mixed generation. See [Explanation → Why the index defends itself](../explanation/index.md#why-the-index-defends-itself).

@@ -48,7 +48,7 @@ Everything lives in **one sidebar view** (on a phone or tablet it opens as a tab
 
 ## Requirements
 
-- **Obsidian 1.15.1+** (desktop or mobile). The settings tab renders through Obsidian's native, searchable settings API.
+- **Obsidian 1.16.2+** (desktop or mobile). The settings tab renders through Obsidian's native, searchable settings API.
 - An **embedding endpoint** — an OpenAI-compatible server, local such as [Ollama](https://ollama.com), or a hosted provider if you add an API key — to build and maintain the index. Run the full-reindex command once and the plugin embeds your vault into `<vault>/_vaultrag/` itself; from then on notes are re-embedded on save. Alternatively, drop in an index produced by an external backend and synced with the vault — the format is the same.
 - **Nothing else for related notes.** Once the index exists, they come straight from it — no server, no daemon, offline, including on mobile. **Semantic search** additionally needs the embedding endpoint to be reachable: every query is sent there to be embedded, and only the ranking runs on your device.
 - For **chat**, **Smart Apply** and LLM-backed reformatting: an **OpenAI-compatible LLM endpoint** — a local server such as [LM Studio](https://lmstudio.ai), or a hosted provider if you add an API key. New to local LLMs? The **[local LLM setup guide](https://jkaindl.de/uplink/llm-setup/)** walks you through it. Configurable in settings — talks to whatever endpoint you configure, and only reaches a third party if you add that provider's API key.

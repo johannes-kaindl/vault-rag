@@ -48,7 +48,7 @@ Alles lebt in **einer Sidebar-Ansicht** mit Tabs: Ähnlich, Suche, Chat, Umforma
 
 ## Voraussetzungen
 
-- **Obsidian 1.15.1+** (Desktop oder Mobil). Der Einstellungs-Tab rendert über Obsidians native, durchsuchbare Settings-API.
+- **Obsidian 1.16.2+** (Desktop oder Mobil). Der Einstellungs-Tab rendert über Obsidians native, durchsuchbare Settings-API.
 - Ein **Embedding-Endpunkt** — ein OpenAI-kompatibler Server, lokal wie [Ollama](https://ollama.com) oder ein gehosteter Anbieter, wenn du einen API-Schlüssel einträgst — um den Index zu bauen und zu pflegen. Einmal `Vault neu indizieren` ausführen, und das Plugin bettet dein Vault selbst nach `<vault>/_vaultrag/` ein; danach wird beim Speichern nachgezogen. Alternativ einen extern erzeugten Index desselben Formats ins Vault legen.
 - **Sonst nichts für verwandte Notizen.** Sobald der Index existiert, kommen sie direkt aus ihm — kein Server, kein Daemon, offline, auch mobil. Die **semantische Suche** braucht zusätzlich einen erreichbaren Embedding-Endpunkt: Jede Anfrage wird dort eingebettet, nur die Bewertung läuft auf deinem Gerät.
 - Für **Chat**, **Smart Apply** und LLM-gestütztes Umformatieren: ein **OpenAI-kompatibler LLM-Endpunkt** — ein lokaler Server wie [LM Studio](https://lmstudio.ai), oder ein gehosteter Anbieter, wenn du einen API-Schlüssel einträgst. Neu bei lokalen LLMs? Der **[Setup-Guide](https://jkaindl.de/uplink/llm-setup/)** führt dich durch. In den Einstellungen konfigurierbar — spricht den Endpunkt an, den du einträgst, und erreicht einen Drittanbieter nur, wenn du dessen API-Schlüssel einträgst.

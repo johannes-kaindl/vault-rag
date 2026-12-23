@@ -2,7 +2,7 @@
   "id": "vault-retrieval",
   "name": "Vault Retrieval",
   "version": "0.60.1",
-  "minAppVersion": "1.15.1",
+  "minAppVersion": "1.16.2",
   "description": "Retrieval over your vault — related notes offline from a local index, semantic search through your embedding endpoint — plus grounded chat with the LLM endpoint you configure.",
   "author": "Johannes Kaindl",
   "authorUrl": "https://github.com/johannes-kaindl",

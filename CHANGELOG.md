@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Obsidian 1.16.2 or later.
+
+### Fixed
+
+- Docs and plugin description now say that related notes work offline while semantic search sends each query to your embedding endpoint.
+
 ## [0.60.1] — 2026-12-22
 
 ### Changed

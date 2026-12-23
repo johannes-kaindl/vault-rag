@@ -31,7 +31,7 @@
  * python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label vault-rag --intent "Bilder" --exclusive focus --port 9399 --ttl 900
  *
  * npm run shots -- --port 9399                      # alles aufnehmen
- * npm run shots -- --port 9399 --only hero.png      # ein Bild nachziehen
+ * npm run shots -- --port 9399 --only search.png    # ein Bild nachziehen
  * ```
  *
  * ## Was dieses Plugin von den Nachbarn unterscheidet
@@ -65,7 +65,6 @@ import {
   pollUntil,
   requireUntil,
   schliesseEinstellungen,
-  setAppConfig,
   setPluginSetting,
 } from "../../../tools/obsidian-cdp/cdp.js";
 import { istZerstoerendJs } from "../../../tools/obsidian-cdp/knoepfe.js";
@@ -242,22 +241,6 @@ async function statusleisteAus(cdp: Cdp): Promise<void> {
   `);
 }
 
-/** Den Ordner `Notes` im Datei-Explorer aufklappen.
- *
- *  Ein zugeklappter Baum laesst ein Drittel des Hero-Bildes leer und verschweigt, dass hier
- *  ein Vault mit Notizen steht — die Voraussetzung, ueber die das ganze Plugin spricht. */
-async function baumAufklappen(cdp: Cdp): Promise<void> {
-  await cdp.evaluate(`
-    const ex = app.workspace.getLeavesOfType("file-explorer")[0]?.view;
-    if (!ex) return false;
-    for (const [pfad, eintrag] of Object.entries(ex.fileItems ?? {})) {
-      if (pfad === "Notes" && eintrag.setCollapsed) await eintrag.setCollapsed(false);
-    }
-    await new Promise((r) => setTimeout(r, 300));
-    return true;
-  `);
-}
-
 /**
  * Ausschnitt des Hub-Panels — auf den INHALT gekappt, nicht auf den Container.
  *
@@ -399,30 +382,6 @@ async function lage(cdp: Cdp): Promise<string> {
 }
 
 const SHOTS: Shot[] = [
-  {
-    name: "hero.png",
-    klasse: "hero",
-    async run(cdp) {
-      await setAppConfig(cdp, "livePreview", true);
-      if (!(await openExisting(cdp, HERO_NOTIZ, "preview"))) return null;
-      await closeExtraLeaves(cdp);
-      if (!(await hubTab(cdp, "related"))) return null;
-      await sidebarBreit(cdp, 420);
-      await baumAufklappen(cdp);
-      await statusleisteAus(cdp);
-      // Auf echte Treffer warten — ein leeres Related-Panel ist das Bild, das dieses
-      // Plugin am meisten missversteht.
-      const treffer = await pollUntil<number>(cdp, `
-        return document.querySelectorAll(".okit-hit").length;
-      `, 20_000, 500);
-      if (!treffer) {
-        console.log("      · Related-Panel bleibt leer — Index gebaut? (Reindex-Befehl)");
-        return null;
-      }
-      // Ganzes Fenster: Notiz UND verwandte Notizen nebeneinander sind die Aussage.
-      return { art: "fenster" };
-    },
-  },
   {
     name: "search.png",
     klasse: "feature",

@@ -6,7 +6,9 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.16.2%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
-<img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero.png" width="820" alt="Obsidian with a note open on the left and the Vault Retrieval sidebar on the right, listing the most similar notes with their similarity scores">
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero-clip.webp" width="800" alt="A note with the search tab beside it: the question “why do I forget books” is typed, five notes appear ranked by similarity, and a click on the best match opens the note Reading workflow"></p>
+
+Type a question in your own words and open the best match. Results appeared 0.5 s after the last key (embeddings: `qwen3-embedding:8b` in Ollama, Apple M5 Pro).
 
 Vault Retrieval turns your notes into a searchable knowledge base. Related notes come straight from a local index and work offline. Semantic search ranks the same index on your device, but first sends your query to the embedding endpoint. The plugin keeps a small embedding index inside your vault, synced along with it and readable on every device, and answers three questions: *What else have I written about this? Where did I say something like that? What does my vault know about X?* Embedding and chat talk to whatever LLM endpoint you configure — one under your control, local or on your own network, by default. Point an endpoint at a hosted provider, and that traffic goes to them instead.
 

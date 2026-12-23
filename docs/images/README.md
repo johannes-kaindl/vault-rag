@@ -16,11 +16,13 @@ Geprüft wird der Vertrag automatisch: `readme_lint.py` (Workspace-Werkzeug) gle
 
 **2026-12-02 (Welle 40): `chat.png`, `thinking.png` und `settings.png` neu aufgenommen** (`qwen/qwen3.6-35b-a3b` auf LM Studio, Obsidian 1.15.1, Index mit `qwen3-embedding:8b`): sie zeigen die neue Kontextzeile („5 notes“, Symbolknöpfe) und in den Einstellungen die Zeile „Preview before applying“. In `thinking.png` passt jetzt auch die Antwort ins Bild (H/B 1,46), die Zeile unten gilt damit nicht mehr streng. `smart-apply.png` bleibt vorerst der Stand vom 2026-11-01: die Vorlagen-Rangliste wählt seither für die Notiz mit `type: meeting` „Project note“ vor „Meeting note“ (100 zu 98 %, vorher 100 zu 89 % für Meeting), das Bild soll nicht eine fragwürdige Vorwahl zeigen (Task im Cockpit).
 
+**2026-12-23: Im Kopf der README steht jetzt der Clip `hero-clip.webp` statt `hero.png`;** `hero.png` und sein Motiv in `shots.ts` sind entfallen. Die Angaben oben über „neun Bilder“ gelten für die Stände davor.
+
 ## Die Bilder
 
 | Datei | Klasse | referenziert von | muss zeigen |
 | --- | --- | --- | --- |
-| `hero.png` | hero | README (oben) | Ganzes Fenster: eine Notiz links, der Sidebar-Hub rechts auf dem Tab **Related** mit gefüllter Trefferliste. Das Bild muss ohne Bildunterschrift erklären, was das Plugin ist — Notiz und thematisch verwandte Notizen nebeneinander. |
+| `hero-clip.webp` | hero-video | README.md, README.de.md | Der README-Clip aus clipwerk (`plugins/vault-retrieval`, gebaut mit `bin/plugin-stueck vault-retrieval`) aus der Aufnahme `suche-oeffnen` (§ Store listing; Aufnahme-Commit `b94b5a1b`, Vault Retrieval 0.60.3, Obsidian 1.16.2, `qwen3-embedding:8b` in Ollama, Apple M5 Pro): Frage tippen, fünf Treffer, Klick auf den obersten, die Notiz öffnet sich. Jede Handlung wird angesagt, bevor sie geschieht. Die Wartezeit bis zu den Treffern steht im Clip wie gemessen (523 ms, 400 ms Pause des Panels inbegriffen) und in der Unterschrift. 11 s, 1280 px breit, animiertes WebP. Nicht von `npm run shots` aufgenommen. |
 | `search.png` | feature | README § Features | Den Tab **Search** mit einer Anfrage, die *nach Bedeutung* trifft: die Suchzeile enthält keine der Wörter, die in den Titeln der Treffer stehen. Genau das ist die Aussage — sonst zeigt das Bild eine Volltextsuche. |
 | `chat.png` | feature | README § Features | Den Tab **Chat** mit einer fertigen, gestreamten Antwort *und* dem Live-Kontext-Panel darüber: welche Notizen die Antwort tragen, als anklickbare Chips. Beide Hälften müssen im Bild sein — die Antwort allein wäre ein beliebiges Chat-Fenster. Seit Welle 26 (Kit-Chat-Fenster) steht oben die Modellzeile (Modell, Neu laden, Thinking-Schalter), unten die Zustandszeile mit der Dauer. |
 | `thinking.png` | feature | README § Features | Den aufgeklappten `💭 Thoughts`-Block **von oben** — Label sichtbar, Gedanken lesbar — **und** den Thinking-Schalter in der Modellzeile der Kopfzeile. Aussage: das Denken ist sichtbar, und es ist abschaltbar. Bewusst **ohne** die Antwort: beides zusammen passt nicht unter `max_ratio`, und `chat.png` trägt Antwort und Quellen bereits. Zwei Bilder, zwei Aussagen. |
@@ -52,9 +54,9 @@ Die Vorlagen sind repariert. Zusätzlich bricht Smart Apply eine Vorlage ohne er
 
 ## Was der Lauf voraussetzt
 
-Anders als in den meisten Nachbar-Repos ist die Aufnahme hier nicht mit einem laufenden Obsidian getan. Vier der acht Bilder brauchen echte Server, und zwar aus einem Grund, der auch für den Nutzer gilt: **dieses Plugin rechnet nichts vor, es ruft ab.**
+Anders als in den meisten Nachbar-Repos ist die Aufnahme hier nicht mit einem laufenden Obsidian getan. Mehrere Bilder brauchen echte Server, und zwar aus einem Grund, der auch für den Nutzer gilt: **dieses Plugin rechnet nichts vor, es ruft ab.**
 
-1. **Ein Embedding-Endpunkt** (`http://localhost:11434`, Ollama, Modell `qwen3-embedding:8b`). Ohne ihn gibt es keinen Index, und ohne Index sind `hero.png`, `search.png`, `chat.png` und `smart-apply.png` leere Panels. Der Aufnahme-Lauf baut den Index selbst (`--setup` legt die Notizen, der Reindex-Befehl embedded sie) — bei achtzehn Fixture-Notizen dauert das Sekunden.
+1. **Ein Embedding-Endpunkt** (`http://localhost:11434`, Ollama, Modell `qwen3-embedding:8b`). Ohne ihn gibt es keinen Index, und ohne Index sind `search.png`, `chat.png` und `smart-apply.png` leere Panels. Der Aufnahme-Lauf baut den Index selbst (`--setup` legt die Notizen, der Reindex-Befehl embedded sie) — bei achtzehn Fixture-Notizen dauert das Sekunden.
 2. **Ein Chat-Endpunkt** (`http://localhost:1234`, LM Studio) **mit aktiviertem CORS**:
    ```bash
    lms server start --cors
@@ -94,7 +96,7 @@ lsof -nP -iTCP:9399 -sTCP:LISTEN && echo "Port belegt — anderen nehmen"
 #   ... den Aufnahme-Vault öffnen und einmalig als vertrauenswürdig markieren, Reindex laufen lassen
 
 npm run shots -- --port 9399                      # alles aufnehmen
-npm run shots -- --port 9399 --only hero.png      # ein Bild nachziehen
+npm run shots -- --port 9399 --only search.png    # ein Bild nachziehen
 npm run shots -- --list                           # Vertrag anzeigen
 npm run shots:check                               # Bild-Standard pruefen
 ```

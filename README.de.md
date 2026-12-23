@@ -6,7 +6,9 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.16.2%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
 
-<img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero.png" width="820" alt="Obsidian mit einer geöffneten Notiz links und der Vault-Retrieval-Sidebar rechts, die die ähnlichsten Notizen mit ihren Ähnlichkeitswerten auflistet">
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero-clip.webp" width="800" alt="Eine Notiz mit dem Such-Tab daneben (englische Oberfläche): die Frage „why do I forget books“ wird getippt, fünf Notizen erscheinen nach Ähnlichkeit sortiert, und ein Klick auf den besten Treffer öffnet die Notiz Reading workflow"></p>
+
+Frage in eigenen Worten tippen und den besten Treffer öffnen. Die Treffer standen 0,5 s nach der letzten Taste da (Embeddings: `qwen3-embedding:8b` in Ollama, Apple M5 Pro).
 
 Vault Retrieval macht deine Notizen durchsuchbar. Verwandte Notizen kommen direkt aus einem lokalen Index und funktionieren offline. Die semantische Suche bewertet denselben Index auf deinem Gerät, schickt deine Anfrage aber zuerst an den Embedding-Endpunkt. Das Plugin hält einen kleinen Embedding-Index **im Vault** — synct mit ihm, lesbar auf jedem Gerät — und beantwortet drei Fragen: *Was habe ich sonst dazu geschrieben? Wo habe ich sowas mal gesagt? Was weiß mein Vault über X?* Embedding und Chat sprechen den LLM-Endpunkt an, den du einträgst — standardmäßig einen unter deiner Kontrolle, lokal oder im eigenen Netz. Zeigt ein Endpunkt auf einen gehosteten Anbieter, gehen diese Inhalte an ihn.
 

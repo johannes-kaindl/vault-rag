@@ -4,7 +4,7 @@
 
 **Retrieval über dein eigenes Vault — verwandte Notizen offline aus einem lokalen Index, semantische Suche über deinen Embedding-Endpunkt — dazu gegroundeter Chat mit dem LLM-Endpunkt, den du einträgst.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/vault-rag/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/vault-rag?label=release)](https://github.com/johannes-kaindl/vault-rag/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.16.2%2B%20·%20Desktop%20%26%20Mobil-7c3aed)
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/hero.png" width="820" alt="Obsidian mit einer geöffneten Notiz links und der Vault-Retrieval-Sidebar rechts, die die ähnlichsten Notizen mit ihren Ähnlichkeitswerten auflistet">
 

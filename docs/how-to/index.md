@@ -135,4 +135,4 @@ The index is a normal folder in your vault, so any sync mechanism carries it. Wi
 
 On a device that receives the index by sync, related notes work immediately and offline. Semantic search (and chat) need a reachable endpoint there, because each query is embedded first; so does *updating* the index.
 
-The index is a single container file (`index.bin`), so a sync service cannot deliver a mixed generation. See [Explanation → Why the index defends itself](../explanation/index.md#why-the-index-defends-itself).
+The index is a single container file (`index.bin`), so a sync service cannot deliver a mixed generation. While saving, short-lived `.tmp` and `.prev` files can appear next to it and may be synced as well; they are harmless, because a reader takes `index.bin` first and the next save cleans them up. See [Explanation → Why the index defends itself](../explanation/index.md#why-the-index-defends-itself).

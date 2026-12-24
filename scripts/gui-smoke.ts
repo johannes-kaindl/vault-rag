@@ -213,7 +213,7 @@ const W26_PUNKTE = {
   links: "Chat: Links mit javascript:, data:, file:, obsidian: und app: erscheinen nicht als klickbarer Link (Linkschutz des Kits, Standard)",
   modellChat: "Chat: die Modellzeile wechselt das Modell, und die nächste Anfrage trägt es",
   sperreChat: "Chat: die Modellzeile ist während des Laufs gesperrt und danach frei",
-  modellSa: "Smart Apply: die Modellzeile wechselt smartApplyModel, „Automatisch“ stellt es zurück",
+  modellSa: "Smart Apply: die Modellzeile wechselt das Modell der Funktion, „Automatisch“ stellt es zurück",
   sperreSa: "Smart Apply: die Modellzeile ist während des Laufs gesperrt",
   escape: "Chat: Escape bricht den laufenden Strom ab (Zustandszeile, Hinweis, Verbindung geschlossen)",
   eingabe: "Chat: die Eingabe steht auf Wunsch oben und unten (Einstellung, neuer Hub)",
@@ -276,6 +276,7 @@ const STREAM_PUNKTE = {
 /** Welle 27 (V2): der Reload-Wächter und `pending.json`. Alle vier laufen am Drain der Stub-Lage; die Zwischenstände von
  *  `reindexAll` (alle 250 Notizen) erzeugt das Fixture mit 20 Notizen nicht, dieser Punkt bleibt darum „nichts gemessen“. */
 const W27_PUNKTE = {
+  modellJeFunktion: "Einstellungen: „Modell je Funktion“ steht zugeklappt unter Verbindung und hat je eine Zeile für Smart Apply und Umformatieren",
   reloadEigen: "Index-Reload: nach einem eigenen Drain-Persist lädt maybeReload den Index nicht neu",
   reloadLauf: "Index-Reload: während ein eigener Drain läuft und schreibt, lädt maybeReload nicht neu",
   reloadFremd: "Index-Reload: eine fremde Änderung von index.bin lädt genau einmal neu (Gegenprobe)",
@@ -2839,15 +2840,15 @@ async function main(): Promise<void> {
         ...Array.from({ length: 14 }, (_, i) => `Absatz ${i + 1}: noch mehr Text, damit der Strom lange genug läuft.\n\n`),
       ];
       const w26Stub = await startLlmStub({ models: ["fake-model", "fake-model-2"], antwort: (_a, n) => (n === 2 ? { stuecke: ["Kurz."], takt: 50 } : { stuecke: lang, takt: 450 }) });
-      const w26Gesichert = await main.evaluate<{ endpoints: unknown; sa: string; position: string }>(`
+      const w26Gesichert = await main.evaluate<{ endpoints: unknown; functions: unknown; position: string }>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
-        return { endpoints: JSON.parse(JSON.stringify(p.settings.chatEndpoints)), sa: p.settings.smartApplyModel || "", position: p.settings.chatInputPosition };`);
+        return { endpoints: JSON.parse(JSON.stringify(p.settings.chatEndpoints)), functions: p.settings.functions ?? null, position: p.settings.chatInputPosition };`);
       const w26Zurueck = async (): Promise<void> => {
         await main.evaluate(`
           const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
           await ${NEU_JS}();
           p.settings.chatEndpoints = ${JSON.stringify(w26Gesichert.endpoints)};
-          p.settings.smartApplyModel = ${JSON.stringify(w26Gesichert.sa)};
+          p.settings.functions = ${JSON.stringify(w26Gesichert.functions)} ?? undefined;
           p.settings.chatInputPosition = ${JSON.stringify(w26Gesichert.position)};
           await p.saveSettings(); p.llm.invalidate(); await p.resolveAndReconnectChat();
           return true;`).catch(() => undefined);
@@ -3070,11 +3071,11 @@ async function main(): Promise<void> {
           if (!sel) return { da: false, gewaehlt: null, zurueck: null };
           sel.value = "fake-model-2"; sel.dispatchEvent(new Event("change", { bubbles: true }));
           await new Promise(r => setTimeout(r, 800));
-          const gewaehlt = p.settings.smartApplyModel ?? null;
+          const gewaehlt = p.settings.functions?.["smart-apply"]?.model ?? null;
           const s2 = document.querySelector(".vault-rag-sa-root .okit-model-bar-select");
           s2.value = ""; s2.dispatchEvent(new Event("change", { bubbles: true }));
           await new Promise(r => setTimeout(r, 800));
-          return { da: true, gewaehlt, zurueck: p.settings.smartApplyModel ?? null };`);
+          return { da: true, gewaehlt, zurueck: p.settings.functions?.["smart-apply"]?.model ?? null };`);
         if (!sa.da) { unmeasured(N26.modellSa, "kein Smart-Apply-Tab im Hub (Smart Apply aus?) — nichts gemessen"); }
         else record(N26.modellSa, sa.gewaehlt === "fake-model-2" && (sa.zurueck ?? "") === "", `gewählt: ${String(sa.gewaehlt)} · Automatisch: „${String(sa.zurueck)}“`);
         // Umformatieren (Welle 27, V5): die Zeile teilt die Wahl mit dem Chat. Vorher steht das Standardmodell; nach dem Wechsel im Umformatier-Tab das
@@ -4588,6 +4589,15 @@ async function main(): Promise<void> {
             const zurueck = await liesWerte();
             record(N27.linkEinstellung, dom.zeilen === 2 && vorher.links === false && vorher.bilder === false && dom.an.every((x) => x === false) && an.links === true && an.bilder === false && zurueck.links === false,
               `Zeilen ${dom.zeilen} · vorher links ${String(vorher.links)}/Bilder ${String(vorher.bilder)} · nach dem Klick links ${String(an.links)} · zurück ${String(zurueck.links)}`);
+            // Die Modellliste kommt nachgeladen: auf die Bedienelemente warten.
+            const gruppe = await pollUntil(sicht, `
+              const d = document.querySelector("details.okit-function-models");
+              if (!d) return null;
+              const zeilen = [...d.querySelectorAll(".setting-item")];
+              if (zeilen.length !== 2 || !zeilen.every((z) => z.querySelector("select, input"))) return null;
+              return { offen: d.open, namen: zeilen.map((z) => z.querySelector(".setting-item-name")?.textContent ?? "") };`, 8000, 300) as { offen: boolean; namen: string[] } | null;
+            record(N27.modellJeFunktion, !!gruppe && gruppe.offen === false,
+              gruppe ? `offen ${String(gruppe.offen)} · Zeilen ${gruppe.namen.join(" | ")}` : "Gruppe oder Bedienelemente fehlen");
           } finally { sicht.close(); await schliesseEinstellungen(main); }
         }
       } catch (e) {

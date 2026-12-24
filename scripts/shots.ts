@@ -513,7 +513,7 @@ const SHOTS: Shot[] = [
       // zusehen kann. Ueberschreibbar per `--sa-modell`.
       const saModell = arg("sa-modell");
       if (saModell) {
-        await setPluginSetting(cdp, PLUGIN_ID, "smartApplyModel", saModell);
+        await setPluginSetting(cdp, PLUGIN_ID, "functions", { "smart-apply": { model: saModell } });
         console.log(`      · Smart-Apply-Modell: ${saModell}`);
       }
       await cdp.evaluate(`

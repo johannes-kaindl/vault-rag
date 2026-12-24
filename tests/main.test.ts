@@ -12,7 +12,7 @@ import { makeFakeApp } from "./__mocks__/obsidian";
 type Mock = { commands: { id: string }[]; views: Record<string, unknown>; settingTabs: unknown[]; cliHandlers: Record<string, unknown>; registered: Array<() => unknown> };
 
 const COMMANDS = [
-  "pause-embedding", "reindex-vault", "heal-index", "restore-index-backup", "open-related", "open-semantic-search", "open-vault-chat", "toggle-thinking", "smart-apply-active-note", "reformat-selection", "annotate-template", "derive-template",
+  "pause-embedding", "reindex-vault", "heal-index", "restore-index-backup", "open-related", "open-semantic-search", "open-vault-chat", "toggle-thinking", "smart-apply-active-note", "reformat-selection", "annotate-template", "derive-template", "open-sidebar", "smart-apply-run",
 ];
 const CLI = ["status", "related", "search", "pause", "resume", "reindex", "reindex-cancel"];
 

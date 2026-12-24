@@ -157,6 +157,9 @@ Chat, Smart Apply and reformat requests are masked before they are sent: tokens,
 | `search` | Semantic search over the vault → `{path, score}` | yes (embeds the query) |
 | `related` | Notes related to a given note | no — served from the index |
 | `read_note` | Full Markdown of a note (`.md` only, excludes respected) | no |
+| `note_links` | Links out of and into a note, with counts | no — works offline |
+| `orphan_notes` | Notes without any link, optionally in a folder | no — works offline |
+| `central_notes` | The most connected notes of a topic or folder | only with a `query` |
 
 Read access is limited to real vault Markdown files; deleted notes (`.trash/`) and paths outside the vault are refused. The server never writes.
 

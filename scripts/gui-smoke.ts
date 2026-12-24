@@ -1031,6 +1031,8 @@ async function main(): Promise<void> {
       console.log(`  Instanz vorbereitet: ${r.hinweis}`);
       active = r.plugins[PLUGIN_ID] === "geladen";
     }
+    // Die Unterseiten-Punkte messen den Aufbau „pages“; die Vorgabe seit Welle 50 ist das Sprungmenü.
+    if (active) await main.evaluate(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; p.settings.settingsLayout = "pages"; await p.saveSettings(); return true;`);
     if (!active) throw new Error(`Plugin ${PLUGIN_ID} ist nicht aktiv (${hinweis || "keine Vorbereitung"}). Frischer Vault im Restricted Mode? Der Treiber schaltet nur im Staging-Vault „${STAGING_VAULT}“ frei; sonst erst \`npm run deploy\`.`);
 
     // Laeuft dieser Lauf ueberhaupt gegen den eigenen Stand? `manifest.version` ist dagegen
@@ -3557,10 +3559,13 @@ async function main(): Promise<void> {
         const popDoc = window.__vrPop.view.containerEl.ownerDocument;
         return { popIsOther: popDoc !== app.workspace.rootSplit.doc, popIsActive: activeDocument === popDoc };
       `);
-      await main.evaluate(`
-        await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});
-        await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});
-      `);
+      const zaehle = `const needle = 'data-path=' + JSON.stringify(app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]?.settings.indexDir ?? "_vaultrag");
+        return app.workspace.rootSplit.doc.adoptedStyleSheets.filter(sh => [...sh.cssRules].some(r => r.cssText.includes(needle))).length;`;
+      const vorDem = await main.evaluate<number>(zaehle);
+      await main.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});`);
+      const aus = await main.evaluate<number>(zaehle);
+      await main.evaluate(`await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});`);
+      console.log(`  Blätter im Hauptfenster: vor dem Ausschalten ${vorDem}, aus ${aus}`);
       await pollUntil(main, `return !!app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]?.api?.status().indexed;`, 30_000, 500).catch(() => false);
       const where = await main.evaluate<{ root: number; pop: number }>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];

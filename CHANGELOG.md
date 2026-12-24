@@ -7,8 +7,23 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - New commands “Annotate template” (the model adds a `%%` hint per heading and a `# comment` per property; your template text stays unchanged; preview and undo) and “Derive template from notes” (builds a template from the headings and properties of notes with the same type, without a model).
-- New tools for the model: `note_links`, `orphan_notes` and `central_notes` (links of a note, notes without links, most linked notes).
+- MCP tools and tools for other plugins: `note_links`, `orphan_notes` and `central_notes` answer questions about the link graph.
+- Claude endpoints from the LLM Endpoint Manager can be chosen for chat, Smart Apply and reformatting; "Automatic" never picks one.
+- A "Continue in Koda" button under a chat (when Koda is installed): the conversation is put into Koda's input field, nothing is sent until you send it.
+- Commands to accept or reject all link suggestions and to run Smart Apply.
+- All side views: command "Open sidebar".
 
+### Changed
+
+- Obsidian's "Excluded files" are left out of the index, the suggestions and the search results.
+- "Reformat → list" keeps nested levels.
+- Keychain entries are now separate per vault.
+- Text is only sent to the endpoint you chose; if it is unavailable, nothing is sent.
+
+### Fixed
+
+- Semantic search refuses to query with an embedding model other than the one the index was built with.
+- A Smart Apply endpoint choice that could not be saved is rolled back and reported.
 
 ## [0.60.3] — 2026-12-23
 

@@ -158,13 +158,16 @@ Full guides live in [`docs/`](https://github.com/johannes-kaindl/vault-rag/blob/
 
 ## MCP server (use your index from Claude Code & other agents, desktop only)
 
-The plugin's embedding index doubles as a retrieval backend for MCP clients (Claude Code, OpenClaw, …). An in-plugin HTTP server (Streamable HTTP, loopback-only) exposes three read-only tools:
+The plugin's embedding index doubles as a retrieval backend for MCP clients (Claude Code, OpenClaw, …). An in-plugin HTTP server (Streamable HTTP, loopback-only) exposes six read-only tools:
 
 | Tool | What it does | Needs endpoint? |
 |---|---|---|
 | `search` | Semantic search over the vault (query → `{path, score}` hits) | yes (embeds the query) |
 | `related` | Notes related to a given note (straight from the index) | no — works offline |
 | `read_note` | Full markdown text of a note (`.md` only, excludes respected) | no — works offline |
+| `note_links` | Links out of and into a note, with counts | no — works offline |
+| `orphan_notes` | Notes without any link, optionally in a folder | no — works offline |
+| `central_notes` | The most connected notes of a topic or folder | only with a `query` |
 
 Enable it in the plugin settings under "MCP-Server" (desktop only — the toggle and server are disabled on mobile). The server binds to `127.0.0.1` on a configurable port (default `8123`) and requires a Bearer token on every request. The settings section has a "copy command" button that generates the registration command for you; if the port is taken when you turn the server on, the next free one is used. E.g.:
 

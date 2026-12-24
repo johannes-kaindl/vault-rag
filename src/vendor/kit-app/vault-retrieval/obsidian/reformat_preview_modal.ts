@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/reformat_preview_modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/reformat_preview_modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, ButtonComponent, Notice } from "obsidian";
 import { waitingMessage, truncationKey, canApplyWithoutReview } from "../core/reformat_progress";
 import { t } from "../../../kit/i18n";
@@ -21,6 +21,10 @@ export interface ReformatPreviewOpts {
    *  Fortschrittsanzeige mit Abbrechen (Verwerfen) und ist nur dann eine Vorschau, wenn das Ergebnis abgeschnitten, leer oder von der
    *  Link-Zählung beanstandet ist. „Neu generieren“ setzt immer eine Vorschau voraus. */
   autoApply?: boolean;
+  /** Überschrift der Vorschau statt „Umformatieren – Vorschau“. */
+  title?: string;
+  /** Beschriftung über `original` statt „Original“. */
+  originalLabel?: string;
 }
 
 /** Zeigt Ur-Text vs. gestreamtes Ergebnis; Anwenden/Neu generieren/Kopieren/Verwerfen.
@@ -51,8 +55,8 @@ export class ReformatPreviewModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.addClass("vault-rag-reformat-modal");
-    contentEl.createEl("h2", { text: t(this.opts.autoApply === true ? "reformatPreview.titleAuto" : "reformatPreview.title") });
-    contentEl.createEl("p", { cls: "vault-rag-reformat-label", text: t("reformatPreview.original") });
+    contentEl.createEl("h2", { text: this.opts.title ?? t(this.opts.autoApply === true ? "reformatPreview.titleAuto" : "reformatPreview.title") });
+    contentEl.createEl("p", { cls: "vault-rag-reformat-label", text: this.opts.originalLabel ?? t("reformatPreview.original") });
     contentEl.createEl("pre", { cls: "vault-rag-reformat-original", text: this.opts.original });
     contentEl.createEl("p", { cls: "vault-rag-reformat-label", text: t("reformatPreview.result") });
     this.area = buildStreamArea(contentEl, {
@@ -120,7 +124,7 @@ export class ReformatPreviewModal extends Modal {
       this.stopWaitTimer();
       this.result = out.text;
       if (auto && canApplyWithoutReview(out)) { this.opts.onApply(out.text); this.close(); return; }
-      this.contentEl.querySelector("h2")?.setText(t("reformatPreview.title")); // das Ergebnis braucht eine Prüfung: ab hier ist es eine Vorschau
+      this.contentEl.querySelector("h2")?.setText(this.opts.title ?? t("reformatPreview.title")); // das Ergebnis braucht eine Prüfung: ab hier ist es eine Vorschau
       this.area?.setTail(out.text);
       // Abgeschnitten ist nicht kaputt: der Text bleibt anwendbar, der Hinweis nennt nur den Grund.
       const key = truncationKey(out.finishReason);
@@ -130,7 +134,7 @@ export class ReformatPreviewModal extends Modal {
     } catch (e) {
       if (!run.isCurrent()) return;
       this.stopWaitTimer();
-      this.contentEl.querySelector("h2")?.setText(t("reformatPreview.title"));
+      this.contentEl.querySelector("h2")?.setText(this.opts.title ?? t("reformatPreview.title"));
       this.area?.setTail(t("reformatPreview.error", errorMessage(e)));
       this.applyBtn?.setDisabled(true);
       this.copyBtn?.setDisabled(true);

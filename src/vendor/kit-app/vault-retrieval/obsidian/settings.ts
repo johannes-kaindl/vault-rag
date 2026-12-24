@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
+import { errorMessage } from "../../../kit/error-message";
 import type { LmStudioDetails } from "../../../kit/model-context";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
 import type { ChatClient } from "./chat_client";
@@ -21,13 +22,14 @@ import { applyNumberSetting, type NumberSettingOptions } from "../../../kit-obsi
 import { statusBarSettingDefinition } from "../../../kit-obsidian/status-bar-item";
 import { readTemplatesFolder } from "../../../kit-obsidian/templates-folder";
 import { capText } from "../../../kit/text-clip";
-import { DEFAULT_SETTINGS, type ReformatPreset, countExcluded, templateDirToStore, type VaultRagSettings, SHIPPED_SYSTEM_PROMPT_VARIANTS, shippedSystemPrompt } from "../core/settings_core";
+import { DEFAULT_SETTINGS, FUNCTION_REFORMAT, FUNCTION_SMART_APPLY, type ReformatPreset, countExcluded, templateDirToStore, type VaultRagSettings, SHIPPED_SYSTEM_PROMPT_VARIANTS, shippedSystemPrompt } from "../core/settings_core";
 import { systemPromptSettingDefinition } from "../../../kit-obsidian/system-prompt-setting";
 import type { EmbeddingConnection } from "../../../kit-obsidian/embedding-connection";
 import type { EndpointListStrings } from "../../../kit-obsidian/endpoint-list";
 import { resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
 import { resolveModelChoice, type ModelHintKey } from "../../../kit/model-choice";
 import { renderModelPicker } from "../../../kit-obsidian/model-picker";
+import { renderFunctionModels } from "../../../kit-obsidian/function-models-setting";
 import { createModelListCache, type ModelListCache } from "../../../kit/model-list-cache";
 import { MCP_CLIENTS, buildClientSnippet, maskToken, type McpClientId } from "../core/mcp/client_snippets";
 import { debounced } from "../../../kit/debounce";
@@ -65,6 +67,8 @@ export interface VaultRagPluginHost {
   /** Verbindung, Client und „eigener Endpunkt?“ für Smart Apply (die Modell-Auswahl im Tab lädt die Liste dieses Endpunkts). */
   smartApplyModelChoice(): string;
   setSmartApplyModel(model: string): Promise<void>;
+  reformatModelChoice(): string;
+  setReformatModel(model: string): Promise<void>;
   followChatForSmartApply(): Promise<void>;
   smartApplyUnavailable(reason: string): string;
   smartApplyRoute(): { llm: LlmConnection; client: ChatClient; own: boolean };
@@ -195,7 +199,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
     super(app, plugin.plugin);
     // Beim erneuten Zeigen die Definitionen neu lesen (gemessen an 1.15.1: sonst bleibt die alte Liste stehen): der Platzhalter des Vorlagenordners folgt Obsidians Einstellung auch dann, wenn sie zwischen zwei Besuchen geändert wurde.
     installUpdateOnShow(this);
-    installSettingsOverviewRefresh(this, () => this.areas());
+    installSettingsOverviewRefresh(this, () => this.areas(), plugin.plugin);
     this.mcpTest = createConnectionTest({
       lang: getLang(),
       name: t("settings.mcpTestConnection.name"),
@@ -278,7 +282,20 @@ export class VaultRagSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    return settingsOverviewDefinitions({ help: { repo: "vault-rag", lang: getLang() }, areas: this.areas(), lang: getLang() });
+    return settingsOverviewDefinitions({
+      help: { repo: "vault-rag", lang: getLang() }, areas: this.areas(), lang: getLang(),
+      // Zeile „Aufbau der Einstellungen“ in der Darstellung; ein Wert des Settings Assistant geht vor.
+      layout: {
+        tab: this,
+        value: () => this.plugin.settings.settingsLayout,
+        onChange: async (value) => {
+          const before = this.plugin.settings.settingsLayout;
+          this.plugin.settings.settingsLayout = value;
+          // Scheitert das Speichern, gilt weiter der gespeicherte Stand (der Baustein meldet den Fehler und zeichnet neu).
+          try { await this.plugin.saveSettings(); } catch (e) { this.plugin.settings.settingsLayout = before; throw e; }
+        },
+      },
+    });
   }
 
   /** Die Bereiche der Einstellungsseite (UI-STANDARD § 8, Einstellungs-Übersicht): zuerst die Fachbereiche des Plugins, dann fest Ablage, Darstellung, Verbindung, Erweitert. Wird bei jedem Zeichnen
@@ -412,6 +429,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
       { name: t("settings.embeddingEndpoints.label"), desc: "", render: this.renderEmbeddingEndpoints },
       { name: t("settings.embeddingStatus.name"), desc: "", render: this.renderEmbeddingStatus },
       { name: t("settings.chatEndpoints.label"), desc: "", render: this.renderChatConnection },
+      { name: t("settings.functionModels.name"), desc: t("settings.functionModels.desc"), render: this.renderFunctionModelGroup },
       { name: t("settings.modelDetails.name"), desc: "", render: this.renderModelDetails },
       { name: t("settings.capabilities.name"), desc: "", render: this.renderCapsRow },
     ];
@@ -543,8 +561,6 @@ export class VaultRagSettingTab extends PluginSettingTab {
       { name: t("settings.smartApply.templateDir.name"),
         desc: t("settings.smartApply.templateDir.desc"),
         control: { type: "folder", key: "templateDir", placeholder: this.obsidianTemplates || DEFAULT_TEMPLATE_PLACEHOLDER } },
-      { name: t("settings.smartApplyModel.name"), desc: t("settings.smartApply.modelRow.desc"),
-        render: this.renderSmartApplyModel },
       { name: t("settings.smartApply.maxTokens.name"),
         desc: t("settings.smartApply.maxTokens.desc"),
         control: { type: "number", key: "smartApplyMaxTokens", min: 512, max: 16384, step: 512, defaultValue: DEFAULT_SETTINGS.smartApplyMaxTokens } },
@@ -572,7 +588,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
         control: { type: "dropdown", key: "linkTarget",
           options: { section: t("settings.integrator.target.optionSection"), frontmatter: t("settings.integrator.target.optionFrontmatter") } } },
       { name: t("settings.integrator.heading.name"), desc: t("settings.integrator.heading.desc"),
-        control: { type: "text", key: "linkHeading", placeholder: "Verwandte Notizen" } },   // i18n-exempt: Vault-Inhalt
+        control: { type: "text", key: "linkHeading", placeholder: getLang() === "de" ? "Verwandte Notizen" : "Related notes" } },   // i18n-exempt: Vault-Inhalt
       { name: t("settings.integrator.field.name"), desc: t("settings.integrator.field.desc"),
         control: { type: "text", key: "linkField", placeholder: "related" } },   // i18n-exempt: Frontmatter-Schluessel
       { name: t("settings.integrator.k.name"), desc: t("settings.integrator.k.desc"),
@@ -814,13 +830,14 @@ export class VaultRagSettingTab extends PluginSettingTab {
     return commit;
   };
 
+  private noticeSaveFailed(e: unknown): void {
+    new Notice(t("settings.saveFailed", errorMessage(e)));
+  }
+
   /** render-Hatch: Smart-Apply-Modell. Der leere Wert ist bedeutungstragend (= Modell des
    *  aktiven Chat-Endpunkts), deshalb allowEmpty; das Label der Leer-Option setzt der Host,
    *  das Kit formuliert nicht. */
-  private renderSmartApplyModel = (setting: Setting): void => {
-    const host = settingBodyHost(setting);
-    const s = new Setting(host).setName(t("settings.smartApplyModel.name"))
-      .setDesc(t("settings.smartApplyModel.desc"));
+  private renderSmartApplyModel = (s: Setting): void => {
     const gen = this.modelCache.generation();
     // Der Cache-Schlüssel ist der Endpunkt, den die Verbindung JETZT auflöst (nicht ein zweites,
     // womöglich veraltetes Feld): die Kit-Liste ändert die Auflösung, ohne uns zu fragen.
@@ -832,7 +849,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
         if (gen !== this.modelCache.generation()) return null;
         s.setDesc(this.plugin.smartApplyUnavailable(r.reason));
         s.addButton((b) => b.setButtonText(t("settings.smartApplyModel.followChat"))
-          .onClick(() => { void this.plugin.followChatForSmartApply().then(() => this.refreshUi()); }));
+          .onClick(() => { void this.plugin.followChatForSmartApply().then(() => this.refreshUi()).catch((e: unknown) => { this.noticeSaveFailed(e); }); }));
         return null;
       }
       key.value = r.config?.url ?? "";
@@ -852,8 +869,44 @@ export class VaultRagSettingTab extends PluginSettingTab {
         savedSuffix: t("modelChoice.savedSuffix"),
         refreshTooltip: t("settings.button.fetchModels"),
         onPick: (v: string) => {
-          void this.plugin.setSmartApplyModel(v);
+          void this.plugin.setSmartApplyModel(v).catch((e: unknown) => { this.noticeSaveFailed(e); });
         },
+        onRefresh: () => { this.modelCache.invalidate(key.value); this.refreshUi(); },
+      });
+    });
+  };
+
+  /** render-Hatch: die zugeklappte Gruppe „Modell je Funktion“ (Kit `renderFunctionModels`). */
+  private renderFunctionModelGroup = (setting: Setting): void => {
+    renderFunctionModels(settingBodyHost(setting), {
+      title: t("settings.functionModels.name"),
+      desc: t("settings.functionModels.desc"),
+      rows: [
+        { id: FUNCTION_SMART_APPLY, name: t("settings.smartApplyModel.name"), desc: t("settings.smartApplyModel.desc"), render: this.renderSmartApplyModel },
+        { id: FUNCTION_REFORMAT, name: t("settings.reformatModel.name"), desc: t("settings.reformatModel.desc"), render: this.renderReformatModel },
+      ],
+    });
+  };
+
+  /** Das Modell fürs Umformatieren; leer = Modell des Chats. Die Liste kommt vom Chat-Endpunkt, an den die Anfrage geht. */
+  private renderReformatModel = (s: Setting): void => {
+    const gen = this.modelCache.generation();
+    const key = { value: "" };
+    void this.plugin.llm.resolve().then(async (r) => {
+      key.value = r.config?.url ?? "";
+      return this.modelCache.load(key.value, this.plugin.chatClient);
+    }).then(({ models, reachable }) => {
+      if (gen !== this.modelCache.generation()) return;
+      const choice = resolveModelChoice({ reachable, models, current: this.plugin.reformatModelChoice(), allowEmpty: true });
+      renderModelPicker({
+        setting: s,
+        choice: { ...choice, options: choice.options.map(o => o.value === "" ? { ...o, label: t("settings.smartApplyModel.emptyLabel") } : o) },
+        ariaLabel: t("settings.reformatModel.name"),
+        placeholder: t("settings.smartApplyModel.placeholder"),
+        hint: this.modelHint(choice.hintKey),
+        savedSuffix: t("modelChoice.savedSuffix"),
+        refreshTooltip: t("settings.button.fetchModels"),
+        onPick: (v: string) => { void this.plugin.setReformatModel(v).catch((e: unknown) => { this.noticeSaveFailed(e); }); },
         onRefresh: () => { this.modelCache.invalidate(key.value); this.refreshUi(); },
       });
     });

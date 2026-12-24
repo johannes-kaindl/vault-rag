@@ -1,8 +1,10 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { readTextOrPrev, replaceTextSafely, type ReplaceFileAdapter } from "../../../kit-obsidian/replace-file-safely";
 
 export class PendingQueue {
   private pending = new Set<string>();
+  /** Von `drain()` herausgegeben und noch nicht per `settle()` erledigt: sie stehen weiter in `pending.json`, ein Abbruch mitten im Drain verliert keinen Pfad. */
+  private inflight = new Set<string>();
 
   constructor(private adapter: ReplaceFileAdapter, private dir: string) {}
 
@@ -29,28 +31,35 @@ export class PendingQueue {
     await this.save();
   }
 
-  has(path: string): boolean { return this.pending.has(path); }
+  has(path: string): boolean { return this.pending.has(path) || this.inflight.has(path); }
 
-  /** Schreibt den AKTUELLEN Stand nach `pending.json` — anders als `clear()` bleiben Pfade, die seit `drain()` neu hineinkamen.
-   *  `drain()` leert nur den Speicher; wer einen Drain erfolgreich beendet hat, ruft das einmal auf (die Datei liegt im
-   *  gesyncten Index-Ordner: kein Schreiben je Pfad). */
-  async flush(): Promise<void> { await this.save(); }
+  /** Die Pfade sind erledigt (Index geschrieben oder nichts zu tun): aus `pending.json` streichen. Was seit `drain()` neu vorgemerkt wurde, bleibt.
+   *  Gebündelt aufrufen: die Datei liegt im gesyncten Index-Ordner, kein Schreiben je Pfad. */
+  async settle(paths: readonly string[]): Promise<void> {
+    for (const p of paths) this.inflight.delete(p);
+    await this.save();
+  }
+
+  /** Alles Vorgemerkte samt dem, was ein laufender Drain gerade hält (Wechsel des Index-Ordners). */
+  all(): string[] { return [...new Set([...this.inflight, ...this.pending])]; }
 
   drain(): string[] {
     const paths = [...this.pending];
+    for (const p of paths) this.inflight.add(p);
     this.pending.clear();
     return paths;
   }
 
   async clear(): Promise<void> {
     this.pending.clear();
+    this.inflight.clear();
     await this.write("[]");
   }
 
   get size(): number { return this.pending.size; }
 
   private async save(): Promise<void> {
-    await this.write(JSON.stringify([...this.pending]));
+    await this.write(JSON.stringify([...new Set([...this.inflight, ...this.pending])]));
   }
 
   /** Den Index-Ordner legt sonst erst der erste Indexlauf an; bis dahin scheiterte jedes Vormerken. Ein Schreibfehler wird gemeldet, nicht geworfen:

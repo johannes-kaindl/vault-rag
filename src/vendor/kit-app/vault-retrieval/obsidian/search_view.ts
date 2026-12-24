@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/search_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/search_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Hit } from "../../../kit/vector-index";
 import { debounced } from "../../../kit/debounce";
 import { renderHitList } from "../../../kit-obsidian/hit-list";
@@ -11,6 +11,7 @@ export type SearchResult =
   | { kind: "hits"; hits: Hit[] }
   | { kind: "offline" }
   | { kind: "paused" }
+  | { kind: "wrong-model" }
   | { kind: "no-index" };
 
 export interface SearchDeps {
@@ -68,6 +69,7 @@ export class SearchPanel implements HubPanel {
   renderResult(result: SearchResult): void {
     if (result.kind === "offline") return this.renderState(t("panel.search.offline"));
     if (result.kind === "paused") return this.renderPaused();
+    if (result.kind === "wrong-model") return this.renderState(t("panel.search.wrongModel"));
     if (result.kind === "no-index") return this.renderState(t("panel.search.noIndex"));
     if (result.hits.length === 0) return this.renderState(t("panel.search.noHits"));
     const el = this.resultsEl!; el.empty();

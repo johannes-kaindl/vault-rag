@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/integrator_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/integrator_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Sechster Hub-Tab: Review-Inbox des Integrators (Spec §7). Einziger obsidian-Import: setIcon.
 // Bausteine nach UI-STANDARD §8: Info-Karte (Rezept vault-crews renderSummary), Listen-Zeile
 // ueber renderHitList (Kit hit-list), Empty-State mit genau einem CTA, Status-Indikator is-checking.
@@ -72,7 +72,7 @@ export class IntegratorPanel implements HubPanel {
 
   private renderHead(c: HTMLElement, n: number): void {
     const head = c.createDiv({ cls: "vault-rag-int-head" });
-    head.createSpan({ cls: "vault-rag-int-count", text: t("panel.integrator.count", String(n)) });
+    head.createSpan({ cls: "vault-rag-int-count", text: t(n === 1 ? "panel.integrator.count.singular" : "panel.integrator.count.plural", String(n)) });
     const active = this.button(head, "", t("panel.integrator.proposeActive"));
     active.addEventListener("click", () => void this.run(() => this.deps.proposeActive()));
     const scope = this.button(head, "", t("panel.integrator.proposeScope"));

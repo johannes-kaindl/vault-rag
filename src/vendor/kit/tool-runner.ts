@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/pure/tool-runner.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/pure/tool-runner.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Gerüst für Werkzeug-Anbieter (W47 E3): aus einer Liste von Werkzeugen wird `tools()`/`executeTool()` des Vertrags `tool-provider`.
  *
  *  Bestes Exemplar vault-retrieval `core/tool_provider.ts` (Registry, nur Schema-Felder erreichen die Quelle). Weitere Träger: vault-crews `core/api.ts`,
@@ -99,19 +99,24 @@ export function createToolRunner(options: ToolRunnerOptions): ToolProviderApi {
   const badArgs = (lang: ToolLang, field: string, message?: string): ProviderResult =>
     ({ ok: false, reason: "bad-args", field, message: message ?? say(lang).badArgs.replace("{field}", () => field) });
 
+  /** Obergrenze des Werkzeugnamens in der Meldung: er kommt vom Wirt. */
+  const shortName = (name: string): string => (name.length > 200 ? `${name.slice(0, 200)}…` : name);
+
   /** Geprüfte, auf die Schema-Felder beschnittene Argumente oder das Ergebnis, das den Aufruf beendet. */
   function checked(tool: RunnerTool, args: unknown, lang: ToolLang): { args: Record<string, unknown> } | { end: ProviderResult } {
     const schema = tool.define(lang).parameters;
     const fallback = schema.required?.[0] ?? "args";
     if (!isRecord(args)) return { end: badArgs(lang, fallback) };
-    const result = validateInput(schema, args, { unknownFields: "ignore" });
+    // Tiefe Kopie VOR der Prüfung (Review W48): `validateInput` liest die Felder zweimal, ein Proxy oder Getter des Wirts lieferte beim zweiten Lesen
+    // Ungeprüftes. Geprüft und geschrieben wird dieselbe Kopie (auch: der Wirt ändert Verschachteltes zwischen `confirm` und `run`). Nicht Kopierbares ist kein Argument.
+    let copy: Record<string, unknown>;
+    try { copy = structuredClone(args); } catch { return { end: badArgs(lang, uncloneable(args) ?? fallback) }; }
+    const result = validateInput(schema, copy, { unknownFields: "ignore" });
     if (!result.ok) {
-      const path = inputIssues(schema, args, { unknownFields: "ignore" })[0]?.path ?? "";
+      const path = inputIssues(schema, copy, { unknownFields: "ignore" })[0]?.path ?? "";
       return { end: badArgs(lang, path === "" ? fallback : path) };
     }
-    // Tiefe Kopie (Review W47): der Wirt behält `args` und könnte Verschachteltes zwischen `confirm` und `run` ändern; geschrieben wird, was bestätigt wurde. Nicht Kopierbares (Funktion) ist kein Argument.
-    let value: Record<string, unknown>;
-    try { value = structuredClone(result.value); } catch { return { end: badArgs(lang, uncloneable(result.value) ?? fallback) }; }
+    const value = result.value;
     const problem = tool.check?.(value, lang) ?? null;
     if (problem === null) return { args: value };
     return { end: typeof problem === "string" ? badArgs(lang, problem) : badArgs(lang, problem.field, problem.message) };
@@ -141,14 +146,18 @@ export function createToolRunner(options: ToolRunnerOptions): ToolProviderApi {
     tools(opts): ProviderToolDef[] {
       if (options.offered && !options.offered()) return [];
       const lang = langOf(opts?.lang);
-      return options.tools.map((tool) => ({ ...tool.define(lang), name: tool.name, writes: tool.writes !== false }));
+      // Ein werfendes `define` nimmt nur sein eigenes Werkzeug aus der Liste.
+      return options.tools.flatMap((tool) => {
+        try { return [{ ...tool.define(lang), name: tool.name, writes: tool.writes !== false }]; }
+        catch (e) { try { options.onError?.(e, tool.name); } catch { /* Log */ } return []; }
+      });
     },
     async executeTool(name, args, opts): Promise<ProviderResult> {
       let lang: ToolLang = "en";
       try {
         lang = langOf(opts?.lang);
         const tool = registry.get(name);
-        if (!tool) return { ok: false, reason: "unknown-tool", message: say(lang).unknownTool.replace("{name}", () => name) };
+        if (!tool) return { ok: false, reason: "unknown-tool", message: say(lang).unknownTool.replace("{name}", () => shortName(name)) };
         return await execute(tool, args, lang, opts);
       } catch (e) {
         try { options.onError?.(e, name); } catch { /* das Log darf den Vertrag nicht brechen */ }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/retrieval_facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/retrieval_facade.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import {
   RetrievalFacade as KitRetrievalFacade, type RetrievalDeps as KitRetrievalDeps,
   type EmbedResult, type EmptyResult, type SearchResult, type VecSearchResult, type RelatedResult, type RetrieveOverrides,
@@ -20,6 +20,10 @@ export interface RetrievalDeps extends KitRetrievalDeps {
   /** Embedding pausiert (Spec 2026-09-17, E3)? Dann antworten `embedQuery` und `search` mit `paused`, BEVOR der Ready-Check
    *  oder ein Embedding-Aufruf läuft. Fehlt der Anschluss: nie pausiert. */
   isPaused?: () => boolean;
+  /** Notizen, die aus Treffern fallen (Obsidians „Ausgeschlossene Dateien“). */
+  hidden?: (path: string) => boolean;
+  /** true: der aufgelöste Endpunkt passt nicht zum Index-Modell. Die Antwort darf selbst neu auflösen (der richtige Endpunkt kann zurück sein). */
+  wrongModel?: () => Promise<boolean>;
   /** Das Modell, das einbettet: bestimmt den Präfix der Suchanfrage (code-kit `embed-prefix`). Fehlt der Anschluss: kein Präfix. */
   queryModel?: () => string;
   /** Zeitgeber der Frist für die Suchanfrage (`SEARCH_EMBED_TIMEOUT_MS`). Fehlt der Anschluss: keine Frist. */
@@ -32,6 +36,9 @@ export const SEARCH_EMBED_TIMEOUT_MS = 30_000;
 
 /** Pause ist eine Entscheidung des Nutzers, kein Ausfall: ein eigener Zustand neben `offline`, nie dahinein gefaltet. */
 export type PausedResult = { kind: "paused" };
+
+/** Die Verbindung bettet mit einem anderen Modell als der Index (`skipped-model`): Treffer wären beliebig, also gar keine. */
+export type WrongModelResult = { kind: "wrong-model" };
 
 /** Warum eine vorhandene Notiz nicht im Index steht: ohne Text (nur Frontmatter oder leer, bleibt dauerhaft draußen, bis jemand Inhalt schreibt) oder mit Text
  *  (der Indexer zieht nach). `unknown`: die Datei ist nicht zu lesen oder der Pfad nicht zulässig — dann bleibt es bei der allgemeinen Antwort. */
@@ -69,13 +76,34 @@ export function resolveNotePath(rel: string, exclude: string[]): string {
 export class RetrievalFacade {
   private readonly core: KitRetrievalFacade;
   constructor(protected readonly deps: RetrievalDeps) {
-    this.core = new KitRetrievalFacade({ ...deps, embed: (texts, opts) => this.embedForRole(texts, opts) });
+    this.core = new KitRetrievalFacade({
+      ...deps,
+      // Erst `embedderReady()` löst bei einem Ausfall auf einen anderen Endpunkt auf: die Modellprüfung wird danach wiederholt, bevor etwas eingebettet wird.
+      embedderReady: async () => (await deps.embedderReady()) && !(await deps.wrongModel?.()),
+      embed: (texts, opts) => this.embedForRole(texts, opts),
+    });
   }
 
   /** `role: "document"` für eine „Anfrage“, die eine ganze Passage ist (Chat-Kontext): ohne Präfix und ohne die Frist der Suche. Vorgabe `query`. */
-  embedQuery(text: string, opts: { role?: EmbedRole } = {}): Promise<EmbedResult | PausedResult> {
-    if (this.deps.isPaused?.()) return Promise.resolve({ kind: "paused" });
-    return this.core.embedQuery(text, opts);
+  async embedQuery(text: string, opts: { role?: EmbedRole } = {}): Promise<EmbedResult | PausedResult | WrongModelResult> {
+    if (this.deps.isPaused?.()) return { kind: "paused" };
+    if (await this.deps.wrongModel?.()) return { kind: "wrong-model" };
+    return this.unlessSwitched(await this.core.embedQuery(text, opts));
+  }
+
+  /** „offline“ kann heißen: der Endpunkt, auf den `embedderReady()` gewechselt hat, bietet ein fremdes Modell. */
+  private async unlessSwitched<R extends { kind: string }>(r: R): Promise<R | WrongModelResult> {
+    return r.kind === "offline" && (await this.deps.wrongModel?.()) ? { kind: "wrong-model" } : r;
+  }
+
+  /** Notizen, die nicht gezeigt werden (Obsidians „Ausgeschlossene Dateien“): ein vorhandener Index trägt ihre Zeilen noch. Es wird doppelt so viel geholt und dann gekürzt. */
+  private shown<R extends { kind: string }, O extends { k?: number }>(run: (opts?: O) => R, opts: O | undefined): R {
+    const hidden = this.deps.hidden;
+    if (!hidden) return run(opts);
+    const k = opts?.k ?? this.deps.settings().k;
+    const r = run({ ...opts, k: k * 2 } as O);
+    const hits = (r as { hits?: { path: string }[] }).hits;
+    return hits ? { ...r, hits: hits.filter((h) => !hidden(h.path)).slice(0, k) } : r;
   }
 
   /** Nur die Anfrage-Seite bekommt Präfix und Frist. Den Präfix bekommen nur Familien OHNE Dokument-Präfix (Qwen3-Embedding, gemessen; mxbai, BGE, Arctic laut Model Card): bei ihnen bleibt der
@@ -95,22 +123,29 @@ export class RetrievalFacade {
    *  Bericht zu 0.48.0); für kurze Anfragen ist das richtig, für eine ganze Notiz nicht. Darum laufen Typerkennung, Vorlagen-Ranking und der
    *  Vorlagen-Fallback über diesen Weg: sie sehen von einer Notiz so viel wie der Index. Ein Chunk ist kürzer als jeder Kontext eines
    *  Embedding-Modells, also wird nichts mehr gekürzt und es gibt nichts anzuzeigen. */
-  embedNote(text: string): Promise<EmbedResult | PausedResult | EmptyResult> {
-    if (this.deps.isPaused?.()) return Promise.resolve({ kind: "paused" });
-    return this.core.embedNote(text);
+  async embedNote(text: string): Promise<EmbedResult | PausedResult | EmptyResult | WrongModelResult> {
+    if (this.deps.isPaused?.()) return { kind: "paused" };
+    if (await this.deps.wrongModel?.()) return { kind: "wrong-model" };
+    return this.unlessSwitched(await this.core.embedNote(text));
   }
-  search(query: string, opts?: Partial<RetrieveOverrides>): Promise<SearchResult | PausedResult> {
-    if (this.deps.isPaused?.()) return Promise.resolve({ kind: "paused" });
-    return this.core.search(query, opts);
+  async search(query: string, opts?: Partial<RetrieveOverrides>): Promise<SearchResult | PausedResult | WrongModelResult> {
+    if (this.deps.isPaused?.()) return { kind: "paused" };
+    if (await this.deps.wrongModel?.()) return { kind: "wrong-model" };
+    const hidden = this.deps.hidden;
+    if (!hidden) return this.unlessSwitched(await this.core.search(query, opts));
+    const k = opts?.k ?? this.deps.settings().k;
+    const r = await this.unlessSwitched(await this.core.search(query, { ...opts, k: k * 2 }));
+    return r.kind === "hits" ? { ...r, hits: r.hits.filter((h) => !hidden(h.path)).slice(0, k) } : r;
   }
-  searchVector(vec: Float32Array, opts?: Partial<RetrieveOpts>): VecSearchResult { return this.core.searchVector(vec, opts); }
+  searchVector(vec: Float32Array, opts?: Partial<RetrieveOpts>): VecSearchResult { return this.shown((o) => this.core.searchVector(vec, o), opts); }
   /** Verwandte Notizen zu einem Pfad. Der Pfad ist ein EXAKTER Schlüssel im Index (kein Dateizugriff): `..`, absolute Pfade, NUL und
    *  Backslash treffen keinen Eintrag und enden als `not-indexed`. Ein Pfad unter `exclude` ebenso, auch wenn ein alter Index ihn noch trägt
    *  (wie `readNote`; die Antwort ist dieselbe wie für einen unbekannten Pfad, sie verrät nicht, ob er im Index steht). */
   related(path: string, opts?: Partial<RetrieveOverrides>): RelatedResult {
     const lower = path.toLowerCase();
     if (this.deps.settings().exclude.some(e => e && lower.startsWith(e.toLowerCase()))) return { kind: "not-indexed", path };
-    return this.core.related(path, opts);
+    if (this.deps.hidden?.(path)) return { kind: "not-indexed", path };
+    return this.shown((o) => this.core.related(path, o), opts);
   }
 
   /** Warum `related` für `relPath` mit `not-indexed` antwortet. Nur für den Werkzeugweg (`related_notes`), nie für die öffentliche API: das Lesen der Datei
@@ -122,6 +157,7 @@ export class RetrievalFacade {
     if ([...relPath].some((ch) => ch === "\\" || ch.charCodeAt(0) < 0x20)) return "unknown";
     let rel: string;
     try { rel = resolveNotePath(relPath, this.deps.settings().exclude); } catch { return "unknown"; }
+    if (this.deps.hidden?.(rel)) return "unknown";
     let text: string;
     try { text = await this.deps.readVault(rel); } catch { return "unknown"; }
     return chunkMarkdown(text).length === 0 ? "frontmatter-only" : "pending";
@@ -135,6 +171,8 @@ export class RetrievalFacade {
     } catch (e) {
       return { kind: "invalid", path: relPath, reason: (e as Error).message };
     }
+    // Wie eine unbekannte Notiz: die Antwort verrät nicht, dass es eine ausgeschlossene gibt.
+    if (this.deps.hidden?.(rel)) return { kind: "not-found", path: relPath };
     try {
       return { kind: "ok", text: await this.deps.readVault(rel) };
     } catch {

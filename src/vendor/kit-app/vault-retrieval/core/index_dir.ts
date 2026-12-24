@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/index_dir.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/index_dir.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeFolder } from "../../../kit/folder-hide";
 
 /** Pfade mit `.`-Präfix werden von Obsidian Sync ignoriert (außer `.obsidian`). */

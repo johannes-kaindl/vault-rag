@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/protect-markup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/protect-markup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (Welle 48, E2): lifted from vault-rag `core/protect_markup.ts` (Welle 14 and 37; its wikilink/embed expressions came from
 // wikijs-maintainer `src/core/links.ts`). The other half of `pure/replaceable-spans`, which says WHERE something is protected: this module
 // keeps those places through a rewrite by a model and checks afterwards that no link got lost. THE RESTORED TEXT IS WRITTEN INTO A NOTE.

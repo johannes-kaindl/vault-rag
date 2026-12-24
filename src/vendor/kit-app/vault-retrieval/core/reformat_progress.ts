@@ -1,11 +1,11 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isTruncated } from "../../../kit/sampling-profiles";
+import { formatElapsed } from "../../../kit/elapsed";
+import { t } from "../../../kit/i18n";
 
 /** Ab wann der Kaltstart-Hinweis eingeblendet wird. Vorher wuerde er eine schnelle
  *  Antwort unnoetig mit einer Sorge belasten, die es gar nicht gibt. */
 export const COLD_START_HINT_AFTER_MS = 5000;
-
-const COLD_START_HINT = "Beim ersten Aufruf muss das Modell ggf. erst geladen werden.";
 
 /**
  * Wartetext fuer die Vorschau, solange noch kein Token eingetroffen ist.
@@ -18,9 +18,8 @@ const COLD_START_HINT = "Beim ersten Aufruf muss das Modell ggf. erst geladen we
  * lebt und kein Haenger vorliegt.
  */
 export function waitingMessage(elapsedMs: number): string {
-  const secs = Math.max(0, Math.floor(elapsedMs / 1000));
-  const head = `Warte auf Antwort … ${secs} s`;
-  return elapsedMs >= COLD_START_HINT_AFTER_MS ? `${head}\n${COLD_START_HINT}` : head;
+  const head = t("reformatPreview.waiting", formatElapsed(elapsedMs));
+  return elapsedMs >= COLD_START_HINT_AFTER_MS ? `${head}\n${t("reformatPreview.coldStart")}` : head;
 }
 
 /**

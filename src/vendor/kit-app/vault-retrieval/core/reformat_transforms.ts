@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/reformat_transforms.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/reformat_transforms.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ChatMessage } from "../obsidian/chat_client";
 import { transposeMarkdownTable, markdownTableToList } from "../../../kit/markdown-table";
 import { removeLineBreaks } from "../../../kit/join-soft-breaks";

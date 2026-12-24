@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Dialog „Vergangene Chats“ (UI-STANDARD § 8, Baustein Chat-Verlauf): `SuggestModal` mit Suche, Titel und Datum je Zeile und zwei Zeilenaktionen, Export und Löschen.
  *
  *  Die Klasse ist dünn. Was sich ohne Obsidians Dialog prüfen lässt, steht außerhalb und wird ohne Stub getestet: `filterArchiveEntries`, `formatArchiveDate`,
@@ -80,6 +80,8 @@ export interface ArchiveRowContext {
   now: number;
   onExport: (entry: ChatArchiveEntry) => void;
   onDelete: (entry: ChatArchiveEntry) => void;
+  /** Zusätzliche Zeilenaktionen (Auftrags-Verlauf), vor Export und Löschen. */
+  extra?: readonly { id: string; icon: string; label: string; run: (entry: ChatArchiveEntry) => void }[];
 }
 
 /** Eine Zeile: Titel, darunter das Datum, rechts die zwei Symbole. Ein Klick auf ein Symbol ruft nur seine Aktion und hält die Wahl der Zeile an. */
@@ -94,11 +96,25 @@ export function drawArchiveRow(el: HTMLElement, entry: ChatArchiveEntry, ctx: Ar
     setIcon(btn, icon);
     btn.addEventListener("click", (evt) => { evt.preventDefault(); evt.stopPropagation(); run(entry); });
   };
+  for (const a of ctx.extra ?? []) action(`okit-chat-archive-${a.id}`, a.icon, a.label, a.run);
   action("okit-chat-archive-export", "file-down", ctx.strings.rowExport, ctx.onExport);
   action("okit-chat-archive-delete", "trash-2", ctx.strings.rowDelete, ctx.onDelete);
 }
 
+/** Eine zusätzliche Zeilenaktion des Wirts. Die erste liegt auf Strg/Cmd+Enter, die zweite auf Strg/Cmd+Umschalt+Enter. */
+export interface ChatArchiveAction {
+  id: string;
+  /** Lucide-Name. */
+  icon: string;
+  /** `aria-label`, Tooltip und Zweck in der Anweisungszeile. */
+  label: string;
+  /** Den Dialog vorher schließen. */
+  close?: boolean;
+  run: (record: ChatRecord, entry: ChatArchiveEntry) => void | Promise<void>;
+}
+
 export interface OpenChatArchiveOptions {
+  actions?: readonly ChatArchiveAction[];
   /** Der gewählte Chat, gelesen: der Wirt wendet seinen Payload an (`okit-chat-history/1` im Chat-Fenster, `koda-log/1` bei Koda). Der Dialog schließt vorher. `entry` trägt den Dateinamen: ein Wirt, der den Chat fortsetzt, schreibt in dieselbe Datei zurück. */
   onPick: (record: ChatRecord, entry: ChatArchiveEntry) => void;
   strings?: ChatArchiveStringsOverride;
@@ -123,7 +139,13 @@ export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
     this.limit = 0;
     this.emptyStateText = this.strings.empty;
     this.setPlaceholder(this.strings.placeholder);
-    this.setInstructions(archiveInstructions(this.strings));
+    const extra = (opts.actions ?? []).slice(0, 2);
+    const instructions = archiveInstructions(this.strings);
+    instructions.splice(1, 0, ...extra.map((a, i) => ({ command: i === 0 ? "mod ↵" : "mod ⇧ ↵", purpose: a.label })));
+    this.setInstructions(instructions);
+    extra.forEach((_, i) => {
+      this.scope.register(i === 0 ? ["Mod"] : ["Mod", "Shift"], "Enter", (evt) => { this.selectActiveSuggestion(evt); return false; });
+    });
     // Die Tasten ohne Maus: beide über den öffentlichen Weg (`selectActiveSuggestion`), das Ereignis ist damit verbraucht.
     for (const mod of ["Shift", "Alt"] as const) {
       this.scope.register([mod], "Enter", (evt) => { this.selectActiveSuggestion(evt); return false; });
@@ -154,11 +176,16 @@ export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
       strings: this.strings, lang: this.lang, now: this.clock.now(),
       onExport: (e) => { void this.exportEntry(e); },
       onDelete: (e) => { void this.deleteEntry(e); },
+      extra: (this.opts.actions ?? []).map((a) => ({ id: a.id, icon: a.icon, label: a.label, run: (e: ChatArchiveEntry) => { void this.runAction(a, e); } })),
     });
   }
 
   /** Die Wahl der Zeile schließt den Dialog (Obsidian); Umschalt+Enter und Alt+Enter sind Zeilenaktionen und lassen ihn offen. */
   override selectSuggestion(entry: ChatArchiveEntry, evt: MouseEvent | KeyboardEvent): void {
+    if (evt.type === "keydown" && (evt.metaKey || evt.ctrlKey)) {
+      const extra = this.opts.actions?.[evt.shiftKey ? 1 : 0];
+      if (extra !== undefined) { void this.runAction(extra, entry); return; }
+    }
     const action = archiveKeyAction(evt);
     if (action === "export") { void this.exportEntry(entry); return; }
     if (action === "delete") { void this.deleteEntry(entry); return; }
@@ -171,6 +198,13 @@ export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
     const record = await this.archive.load(entry.name);
     if (record === null) { new Notice(this.strings.openFailed); return; }
     this.opts.onPick(record, entry);
+  }
+
+  private async runAction(action: ChatArchiveAction, entry: ChatArchiveEntry): Promise<void> {
+    if (action.close === true) this.close();
+    const record = await this.archive.load(entry.name);
+    if (record === null) { new Notice(this.strings.openFailed); return; }
+    await action.run(record, entry);
   }
 
   private async exportEntry(entry: ChatArchiveEntry): Promise<void> {

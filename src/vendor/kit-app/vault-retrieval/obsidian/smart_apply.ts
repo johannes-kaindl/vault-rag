@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // smart_apply.ts — Orchestrator for the Smart Apply feature. Pure-core, no obsidian import.
 import {
   parseFrontmatter,
@@ -13,6 +13,7 @@ import {
 import {
   parseTemplate,
   detectType,
+  extractType,
   SuggestionSource,
   TypeSuggestion,
   TemplateSpec,
@@ -206,6 +207,10 @@ export class SmartApply {
 
     // Step 3: parse original
     const originalParsed = parseFrontmatter(originalText);
+    // Ein Wert, der nur aus `# Satz` besteht (so schreibt „Vorlage annotieren“), ist leer. Alles andere bleibt Zeichen für Zeichen: `#ff0000`, `#projekt` und `C # Grundlagen` sind Text der Notiz.
+    for (const [key, value] of Object.entries(originalParsed.data)) if (typeof value === "string" && /^#\s/.test(value)) originalParsed.data[key] = "";
+    // `type` trägt nie ein `#`: dahinter steht die Anleitung aus der Vorlage.
+    if (typeof originalParsed.data["type"] === "string" && originalParsed.data["type"] !== "") originalParsed.data["type"] = extractType(originalText) ?? originalParsed.data["type"];
 
     // Step 4: read + parse template
     const tplText = await this.deps.read(templatePath);

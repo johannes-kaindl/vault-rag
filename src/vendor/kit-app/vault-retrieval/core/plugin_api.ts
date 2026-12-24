@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/plugin_api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/plugin_api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TOOL_PROVIDER_API_VERSION } from "../../../kit/tool-provider";
 import {
   VAULT_RETRIEVAL_API_VERSION, type VaultRetrievalApi, type VaultRetrievalApplyResult, type VaultRetrievalHit, type VaultRetrievalOverrides, type VaultRetrievalResult,
@@ -6,7 +6,7 @@ import {
 import { VectorIndex } from "../../../kit/vector-index";
 import { RetrievalFacade } from "./retrieval_facade";
 import type { ProposeResult } from "./integrator";
-import { createRetrievalToolProvider } from "./tool_provider";
+import { createRetrievalToolProvider, type StructurePort } from "./tool_provider";
 export type { ProviderToolDef as ApiToolDefinition, ProviderResult as ApiToolResult, ProviderCallOptions as ToolCallOptions, ProviderConfirmPreview as ToolConfirmPreview, ToolLang } from "../../../kit/tool-provider";
 
 /** Anschluss an den Integrator (main.ts). `propose` rechnet nur — es legt NICHTS in die Inbox,
@@ -27,6 +27,7 @@ export function createVaultRetrievalApi(
   isReindexing: () => boolean,
   integrator: IntegratorPort,
   isPaused: () => boolean = () => false,
+  structure?: StructurePort,
 ): VaultRetrievalApi {
   const api: VaultRetrievalApi = {
     apiVersion: VAULT_RETRIEVAL_API_VERSION,
@@ -70,7 +71,7 @@ export function createVaultRetrievalApi(
   };
   // Nur der Werkzeugweg fragt die Facade nach der Ursache von `not-indexed` (Dateizugriff hinter dem Path-Guard); `api.related` bleibt ohne.
   const provider = createRetrievalToolProvider(
-    { search: (q, o) => api.search(q, o), related: (p, o) => api.related(p, o), notIndexedCause: (p) => facade.notIndexedCause(p) },
+    { search: (q, o) => api.search(q, o), related: (p, o) => api.related(p, o), notIndexedCause: (p) => facade.notIndexedCause(p), ...(structure ? { structure } : {}) },
     () => getIndex() !== null,
   );
   return api;
@@ -87,6 +88,7 @@ type FacadeResult =
   | { kind: "no-index" }
   | { kind: "offline" }
   | { kind: "paused" }
+  | { kind: "wrong-model" }
   | { kind: "not-indexed"; path: string };
 
 /** Interne Unions (Compile-Zeit) → laufzeit-lesbarer Diskriminator.
@@ -95,6 +97,8 @@ function toApiResult(r: FacadeResult): VaultRetrievalResult {
   switch (r.kind) {
     case "hits": return { ok: true, hits: r.hits.map(h => ({ path: h.path, score: h.score })) };
     case "not-indexed": return { ok: false, reason: "not-indexed", path: r.path };
+    // Ältere Abnehmer kennen nur die vier Gründe: ein neuer läse sich dort als „keine Treffer“. Deshalb `offline`; Klartext geben Suche, MCP und CLI selbst.
+    case "wrong-model":
     case "offline": return { ok: false, reason: "offline" };
     case "paused": return { ok: false, reason: "paused" };
     case "no-index": return { ok: false, reason: "no-index" };

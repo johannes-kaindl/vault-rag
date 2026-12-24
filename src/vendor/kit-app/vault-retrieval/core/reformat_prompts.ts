@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/reformat_prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/reformat_prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ChatMessage } from "../obsidian/chat_client";
 
 export type LlmFormat = "to-list" | "to-prose" | "to-table" | "to-mermaid" | "freetext";
@@ -14,7 +14,7 @@ const BASE = [
 ].join(" ");
 
 const FORMAT_INSTRUCTION: Record<Exclude<LlmFormat, "freetext">, string> = {
-  "to-list": "Wandle den Text in eine Markdown-Aufzählungsliste um (`- ` pro Punkt), ein Listenpunkt je Kernaussage.",
+  "to-list": "Wandle den Text in eine Markdown-Aufzählungsliste um (`- ` pro Punkt), ein Listenpunkt je Kernaussage. Hat der Text Unterebenen (eingerückte Punkte oder Aufzählungen innerhalb eines Punkts), gib jede Ebene als eingerückte Unterliste wieder (vier Leerzeichen je Ebene) und flache keine Ebene ab.",
   "to-prose": "Wandle die Stichpunkte bzw. die Liste in zusammenhängenden Fließtext um.",
   "to-table": "Wandle den Inhalt in eine Markdown-Tabelle um; leite sinnvolle Spalten aus der Struktur des Textes ab.",
   "to-mermaid": "Wandle den Inhalt in ein Mermaid-Diagramm um und gib es in einem ```mermaid-Codeblock zurück. Wähle den passenden Diagrammtyp (z.B. flowchart TD, sequenceDiagram).",

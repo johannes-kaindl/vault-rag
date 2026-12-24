@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/chat-archive.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/chat-archive.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The archive of a chat window as plain data: a title from the first question, a file name, a record with a header
  *  and a payload, the clean-up after a restart, and the choice of what to delete when a keep limit is reached.
  *
@@ -110,7 +110,8 @@ function clipBytes(s: string, maxBytes: number): string {
 
 /** The file name of a chat: `2026-10-27 14-02 <title>.json`. The stamp is the local time of `when`
  *  ({@link localFileStamp}; an invalid `Date` throws `RangeError`), the title is made safe for a file name
- *  ({@link sanitizeFilename}) and cut so that the whole name stays within 255 bytes of UTF-8, cut by whole code points.
+ *  ({@link sanitizeFilename}) and cut so that the whole name stays within 255 bytes of UTF-8, cut by whole code points. The title goes to NFC **before** the cut: some characters grow when composed
+ *  (U+1D160, U+0958), and `normalizePath` writes NFC.
  *  An empty title gives `2026-10-27 14-02.json`. `ext` goes without a dot and is never cut.
  *
  *  Why {@link sanitizeFilename} and not the `filename-policy` of the sanitizer (measured 2026-11-14, `tests/chat-archive.test.ts`, "against
@@ -123,24 +124,36 @@ function clipBytes(s: string, maxBytes: number): string {
 export function chatFileName(title: string, when: Date, ext = "json"): string {
   const stamp = localFileStamp(when);
   const tail = ext === "" ? "" : `.${ext}`;
-  const body = clipBytes(sanitizeFilename(title), MAX_NAME_BYTES - byteLength(stamp) - byteLength(tail) - 1);
+  const body = clipBytes(sanitizeFilename(onDisk(title).normalize("NFC")), MAX_NAME_BYTES - byteLength(stamp) - byteLength(tail) - 1);
   return body === "" ? `${stamp}${tail}` : `${stamp} ${body}${tail}`;
 }
 
+/** A lone surrogate has no UTF-8 form: the disk holds U+FFFD in its place. */
+const onDisk = (s: string): string => s.replace(/\p{Cs}/gu, "\ufffd");
+
+/** The key under which two chat file names are the same file: composition, case and lone surrogates do not count. Unlike `foldCase` it
+ *  decomposes first and composes last, so Greek letters with two marks (`ΐ`, `ᾷ`) meet their capitals. Not `foldCase` itself: its keys are
+ *  stored by `placeholder-table`. */
+export function chatNameKey(name: string): string {
+  return onDisk(name).normalize("NFD").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
+}
+
 /** `name` if it is not in `taken`, else `name` with ` 2`, ` 3`, … in front of the extension (the part from the last dot)
- *  until the name is free. Compares without regard to case. If the suffix does not fit in 255 bytes, the part before it
+ *  until the name is free. Compares as a file system does ({@link chatNameKey}, on both sides) and
+ *  answers in NFC, the form Obsidian's `normalizePath` writes, a lone surrogate as U+FFFD. If the suffix does not fit in 255 bytes, the part before it
  *  is cut by whole code points. `taken` is not modified. */
 export function uniqueChatFileName(name: string, taken: ReadonlySet<string>): string {
   const used = new Set<string>();
-  for (const t of taken) used.add(t.toLowerCase());
-  if (!used.has(name.toLowerCase())) return name;
+  for (const t of taken) used.add(chatNameKey(t));
+  name = onDisk(name).normalize("NFC");
+  if (!used.has(chatNameKey(name))) return name;
   const dot = name.lastIndexOf(".");
   const base = dot > 0 ? name.slice(0, dot) : name;
   const ext = dot > 0 ? name.slice(dot) : "";
   for (let n = 2; ; n += 1) {
     const suffix = ` ${n}`;
     const candidate = `${clipBytes(base, MAX_NAME_BYTES - byteLength(ext) - byteLength(suffix))}${suffix}${ext}`;
-    if (!used.has(candidate.toLowerCase())) return candidate;
+    if (!used.has(chatNameKey(candidate))) return candidate;
   }
 }
 

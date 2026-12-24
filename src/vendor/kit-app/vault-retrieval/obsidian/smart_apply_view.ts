@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
@@ -39,6 +39,8 @@ export interface SmartApplyViewDeps {
   /** Denk-Steuerung (Kit `thinking-control`) in der Modellzeile, Modus `structured`. */
   thinking: Omit<ThinkingControlOptions, "containerEl">;
   ping: () => Promise<boolean>;
+  /** Grund, warum der gewählte Endpunkt nicht gilt (abgeschaltet, gelöscht, ohne Schlüssel); `null`: er ist nur nicht erreichbar. */
+  offlineReason?: () => Promise<string | null>;
   /** Liest+parst die Vorlage, liefert ihren defaultMode (Fallback: Settings-Default). */
   templateDefaultMode: (templatePath: string) => Promise<ApplyMode>;
 }
@@ -108,9 +110,12 @@ export class SmartApplyPanel implements ModelBarPanel {
   private rankGen = 0;
   private readonly recompute = debounced((): void => { void this.recomputeRanking(true); }, 400, window);
   private connected: boolean | null = null;
+  private offlineReason: string | null = null;
   private selectedTemplate = "";
   // Pfad der Notiz, für die zuletzt gerankt wurde — macht onFileOpen pfad-bewusst (s.u.).
   private lastContextPath: string | null = null;
+  /** Notiz, für die `selectedTemplate` gerankt wurde. */
+  private rankedPath: string | null = null;
 
   // Timer / guards
   private timer: number | null = null;
@@ -326,6 +331,7 @@ export class SmartApplyPanel implements ModelBarPanel {
     try { ranks = await this.deps.rankTemplates(path); } catch { ranks = []; }
     if (gen !== this.rankGen) return; // veraltet — neuerer Lauf gewinnt
     this.ranking = ranks;
+    this.rankedPath = path;
     if (!this.userOverrodeTemplate) this.selectedTemplate = ranks[0]?.templatePath ?? "";
     // Echter Notizwechsel (nicht bloß ein Index-Reload): Modus aus der Vorlage seeden.
     if (noteChanged && this.selectedTemplate) {
@@ -367,7 +373,7 @@ export class SmartApplyPanel implements ModelBarPanel {
     } else {
       dot.toggleClass("is-error", true);
       setIcon(dot, "circle-x");
-      label.setText(t("smartApply.llmOffline"));
+      label.setText(this.offlineReason ?? t("smartApply.llmOffline"));
     }
     this.connEl.setAttribute("aria-label", t("smartApply.recheckAria"));
     this.connEl.setAttribute("title", t("smartApply.recheckTitle"));
@@ -382,6 +388,7 @@ export class SmartApplyPanel implements ModelBarPanel {
     this.connected = null;
     this.render();
     const ok = await this.deps.ping();
+    this.offlineReason = ok ? null : ((await this.deps.offlineReason?.()) ?? null);
     this.connected = ok;
     this.render();
   }
@@ -765,6 +772,15 @@ export class SmartApplyPanel implements ModelBarPanel {
     }
     const templatePath = this.selectedTemplate;
     await this.runBuild(() => this.deps.build(path, templatePath, this.selectedMode, (chunk) => this.onToken(chunk), (chunk) => this.onReasoning(chunk), () => this.onContentReset()));
+  }
+
+  /** Befehlspalette: lädt die Vorlagen-Rangfolge, falls noch keine Wahl steht, und startet den Lauf wie der Knopf. */
+  async runFromCommand(): Promise<void> {
+    if (this.state === "running") return;
+    // Nach einem Notizwechsel (verdeckter Reiter, Neuberechnung noch verzögert) gehörte die Vorlage der vorigen Notiz.
+    if (this.selectedTemplate === "" || this.rankedPath !== this.deps.activeNotePath()) await this.recomputeRanking(true);
+    if (this.selectedTemplate === "") { new Notice(t("smartApply.chooseTemplate")); return; }
+    await this.start();
   }
 
   /** Shared build→diff pipeline used by start(), reroll() and stale-rebuild. */

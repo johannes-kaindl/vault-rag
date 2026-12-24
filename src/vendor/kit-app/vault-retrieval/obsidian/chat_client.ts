@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { fetchCapabilities, type Capabilities } from "../../../kit/capabilities";
 import { requestUrlCapabilityFetch } from "../../../kit-obsidian/backend-probe";
@@ -6,6 +6,7 @@ import { parseLmStudioDetails, type LmStudioDetails } from "../../../kit/model-c
 import type { ModeId } from "../../../kit/sampling-profiles";
 import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
 import { requestJson } from "../../../kit-obsidian/request";
+import { createSafeRedirectRequest } from "../../../kit-obsidian/safe-redirect-request";
 import { authHeaders, type EndpointConfig } from "../core/endpoint_config";
 import type { EndpointStatus } from "../../../kit/endpoint_diagnostics";
 import { readLabApi } from "../../../kit-obsidian/lab-client";
@@ -72,7 +73,7 @@ export class ChatClient {
       const cfg = await this.active();
       if (!cfg) return null;
       // Mit Frist (E5): ein hängender Endpunkt hielt die Anfrage vorher beliebig lange offen; ein Fehler ist ein Wert.
-      const res = await requestJson({ url: `${normalizeEndpoint(cfg.url)}/api/v0/models`, headers: authHeaders(cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp }) }, { timeoutMs: 5000 });
+      const res = await requestJson({ url: `${normalizeEndpoint(cfg.url)}/api/v0/models`, headers: authHeaders(cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp }) }, { timeoutMs: 5000, request: createSafeRedirectRequest({ crossOrigin: "refuse", withoutNode: "fetch" }) });
       return res.status === 200 ? parseLmStudioDetails(res.json, model) : null;
     } catch { return null; }
   }

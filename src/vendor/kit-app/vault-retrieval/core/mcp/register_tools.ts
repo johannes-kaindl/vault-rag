@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/mcp/register_tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/mcp/register_tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { McpTools } from "./tools";
@@ -15,7 +15,7 @@ const wrap = <A>(fn: (args: A) => Promise<unknown>) => async (args: A): Promise<
 const kSchema = z.number().int().positive().optional().describe("Max. Trefferzahl (Default: Plugin-Setting)");
 const minSimSchema = z.number().min(0).max(1).optional().describe("Mindest-Ähnlichkeit 0..1 (Default: Plugin-Setting)");
 
-/** Registriert die drei read-only Tools auf einem McpServer — transport-agnostisch. */
+/** Registriert die read-only Tools auf einem McpServer — transport-agnostisch. */
 export function registerTools(server: McpServer, tools: McpTools): void {
   server.registerTool("search", {
     description: "Semantische Suche über den Obsidian-Vault (Embedding-Index des vault-retrieval-Plugins). Liefert {path, score}-Treffer; Volltext danach via read_note.",
@@ -31,4 +31,21 @@ export function registerTools(server: McpServer, tools: McpTools): void {
     description: "Volltext einer Notiz aus dem Vault lesen (nur .md, exclude-Regeln respektiert).",
     inputSchema: { path: z.string().describe("Vault-relativer Notiz-Pfad") },
   }, wrap(a => tools.readNote(a)));
+
+  const folderSchema = z.string().optional().describe("Vault-relativer Ordner als Grenze");
+
+  server.registerTool("note_links", {
+    description: "Verweise aus und auf eine Notiz, je mit Anzahl (Verweisgraph, ohne Anhänge und ausgeschlossene Ordner).",
+    inputSchema: { path: z.string().describe("Vault-relativer Notiz-Pfad") },
+  }, wrap(a => tools.noteLinks(a)));
+
+  server.registerTool("orphan_notes", {
+    description: "Notizen ohne ein- und ausgehende Verweise.",
+    inputSchema: { folder: folderSchema, k: kSchema },
+  }, wrap(a => tools.orphanNotes(a)));
+
+  server.registerTool("central_notes", {
+    description: "Die am stärksten untereinander verlinkten Notizen eines Themas (query) oder Ordners.",
+    inputSchema: { query: z.string().optional().describe("Thema"), folder: folderSchema, k: kSchema },
+  }, wrap(a => tools.centralNotes(a)));
 }

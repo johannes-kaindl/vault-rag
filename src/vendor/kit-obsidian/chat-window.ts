@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -1210,7 +1210,7 @@ export const CHAT_WINDOW_CSS = `
 .okit-chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-4); }
 .okit-chat-empty-title { font-weight: var(--font-semibold); }
 .okit-chat-empty-text { margin: 0; color: var(--text-muted); }
-.okit-chat-hint { color: var(--text-faint); font-size: var(--font-ui-small); }
+.okit-chat-hint { font-size: var(--font-ui-small); }
 .okit-chat--input-top { flex-direction: column; }
 /* Tippfläche auf Mobil: Neu und Verlauf sind 44 px groß (Obsidian setzt ein Symbolknopf dort sonst nur auf Symbolgröße plus Rand, gemessen 30 × 26). Das Symbol bleibt klein und mittig, nur der Knopf wächst. Mit :not(.okit-chat-hidden): die Regel setzt display, und mit ihrer Spezifität schlüge sie das Verbergen (0.76.0: der Verlauf-Knopf stand bei Aufbewahrung 0 am Handy sichtbar da). */
 .is-mobile button.clickable-icon.okit-chat-new:not(.okit-chat-hidden), .is-mobile button.clickable-icon.okit-chat-archive:not(.okit-chat-hidden) { min-width: calc(var(--size-4-10) + var(--size-4-1)); min-height: calc(var(--size-4-10) + var(--size-4-1)); display: flex; align-items: center; justify-content: center; }

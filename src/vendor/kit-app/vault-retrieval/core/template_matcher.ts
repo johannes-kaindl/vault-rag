@@ -1,8 +1,8 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isFolderNote } from "../../../kit/vault-path";
 import { parseFrontmatter } from "./frontmatter";
 import { noteName } from "../../../kit/rel-path";
-import { locateFrontmatter, splitFrontmatter } from "../../../kit/frontmatter";
+import { splitFrontmatter } from "../../../kit/frontmatter";
 import type { FmValue } from "./frontmatter";
 import type { ApplyMode } from "./note_restructurer";
 
@@ -32,12 +32,9 @@ export function extractAnnotations(text: string): string {
 
 /** type: aus dem Frontmatter-Block. null wenn kein Frontmatter oder kein type-Key. */
 export function extractType(noteText: string): string | null {
-  const fm = locateFrontmatter(noteText);
-  if (!fm) return null;
-  const m = /^type:\s*(.+)$/m.exec(fm.raw);
-  if (!m) return null;
-  const raw = m[1]!.trim();
-  return raw.replace(/^["'](.*)["']$/, "$1").trim() || null;
+  // Kommentarbewusst: `type: meeting # Art der Notiz` (so schreibt „Vorlage annotieren“) ist der Typ `meeting`.
+  const type = parseFrontmatter(noteText, { comments: true }).data["type"];
+  return typeof type === "string" ? type.trim() || null : null;
 }
 
 /** Template-Datei → Schema: Frontmatter-Keys + geordnete Body-Überschriften (mit Platzhaltertext). */

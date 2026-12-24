@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/context_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/context_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { noteName } from "../../../kit/rel-path";
 import { t } from "../../../kit/i18n";
 import { makeActivatable } from "../../../kit-obsidian/activatable";
 
@@ -148,5 +149,5 @@ export class ContextPanel {
     btn.addEventListener("click", () => { this.expanded = !this.expanded; this.render(); });
   }
 
-  private basename(p: string): string { return p.split("/").pop()?.replace(/\.md$/, "") ?? p; }
+  private basename(p: string): string { return noteName(p); }
 }

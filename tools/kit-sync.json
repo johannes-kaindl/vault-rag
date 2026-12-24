@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.161.1"
+      "ref": "0.167.0"
     },
     "code-kit": {
-      "ref": "0.131.1"
+      "ref": "0.145.0"
     }
   },
   "targets": [
@@ -117,7 +117,9 @@
         "string-list",
         "typed-emitter",
         "validate-input",
-        "visible-line"
+        "visible-line",
+        "think-toggle",
+        "sha256"
       ]
     },
     {
@@ -165,7 +167,14 @@
         "tool-runner",
         "vault-retrieval-source",
         "wikilink-append",
-        "endpoint-origin"
+        "endpoint-origin",
+        "koda-handoff-source",
+        "link-graph",
+        "link-sources",
+        "llm-settings",
+        "template-annotate",
+        "template-derive",
+        "visible-path"
       ],
       "rewrite": [
         [
@@ -269,7 +278,12 @@
         "safe-redirect-request",
         "shared-settings",
         "activatable",
-        "external-settings"
+        "external-settings",
+        "action-notice",
+        "dropdown-measure",
+        "function-models-setting",
+        "koda-handoff",
+        "secret-link"
       ],
       "rewrite": [
         [

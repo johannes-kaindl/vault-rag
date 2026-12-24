@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/chat_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, type App } from "obsidian";
 import { prepareChatAsk, sentFromMeta, type AskDeps } from "../core/chat_ask";
 import { chatSendFailure } from "../core/chat_error";
@@ -17,6 +17,8 @@ import { buildModelBar, type ModelBar, type ModelBarConnection } from "../../../
 import type { ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
 import type { ChatArchive } from "../../../kit/chat-archive-store";
 import { noteName } from "../../../kit/rel-path";
+import { buildKodaHandoffButton, type KodaHandoffButton } from "../../../kit-obsidian/koda-handoff";
+import { formatHandoffTranscript, type HandoffMessage } from "../../../kit/koda-handoff-source";
 
 export const VIEW_TYPE_CHAT = "vault-rag-chat";
 
@@ -59,6 +61,7 @@ export class ChatPanel implements ModelBarPanel {
   /** Der Verlauf lebt im Panel, nicht im Fenster: das Panel bleibt über `destroy()` und ein erneutes `mount()` hinweg dieselbe Instanz. Das ist der Arbeitsstand der Ansicht
    *  (Sitzung); der Verlauf vergangener Chats (`deps.archive`) ist der Speicher im Vault und eine andere Sache. */
   private history: ChatHistory = EMPTY_CHAT;
+  private handoff: KodaHandoffButton | null = null;
   /** Die Datei des laufenden Gesprächs im Verlauf (Name und erstes Speichern), vom Speicher gemerkt. Nach `destroy()` und `mount()` bekommt das neue Fenster sie über `load()`
    *  zurück, sonst hielte es das wiederhergestellte Gespräch für ungespeichert und legte beim nächsten Speichern eine zweite Datei mit dem Anfang des ersten an. */
   private convo: { name: string; created: string } | null = null;
@@ -98,9 +101,10 @@ export class ChatPanel implements ModelBarPanel {
       onChange: (h) => {
         this.history = h;
         if (h.entries.length === 0) this.convo = null;   // Neu: das nächste Gespräch ist eine neue Datei
+        this.handoff?.update();
       },
       // Die Zeile sperrt sich während eines Laufs und gibt sich danach frei (Kit `running()`, 0.70.0).
-      onRunChange: () => { this.bar?.update(); },
+      onRunChange: () => { this.bar?.update(); this.handoff?.update(); },
       ...(d.domGuard === undefined ? {} : { domGuard: d.domGuard }),
     });
     if (resume !== null) this.win.load(this.history, resume);
@@ -110,6 +114,21 @@ export class ChatPanel implements ModelBarPanel {
       const el = e.target as HTMLElement | null;
       if (el?.hasClass("okit-chat-input")) this.contextQuery.schedule((el as HTMLTextAreaElement).value);
     });
+  }
+
+  /** Die Notizen, die als Quellen oder Auto-Kontext in die Antworten eingingen. */
+  private handoffPaths(): string[] | undefined {
+    const sent = this.history.entries.flatMap((e) => (e.kind === "assistant" && e.state === "done" ? [sentFromMeta(e.meta)] : []));
+    // Fehlt bei einer Antwort die Angabe, ist die Herkunft unbekannt, nicht leer.
+    return sent.includes(null) ? undefined : [...new Set(sent.flatMap((s) => s?.sources ?? []))];
+  }
+
+  /** Der Gesprächstext für „In Koda weiterreden“: Fragen und fertige Antworten, keine Einstellungen. */
+  private handoffText(): string {
+    const messages = this.history.entries.flatMap((e): HandoffMessage[] =>
+      e.kind === "user" ? [{ role: "user" as const, content: e.text }]
+        : e.kind === "assistant" && e.state === "done" ? [{ role: "assistant" as const, content: e.text }] : []);
+    return formatHandoffTranscript(messages, { user: t("panel.chat.you"), assistant: t("panel.chat.assistant") });
   }
 
   /** Der Einschub über dem Textfeld: die Modellzeile (direktes Kind, das Kit hebt sie in den Composer) und die Kontextzeile mit den Chips des Auto-Kontexts. */
@@ -127,7 +146,9 @@ export class ChatPanel implements ModelBarPanel {
     });
     this.bar = bar;
     this.panel.mount(el.createDiv({ cls: "vault-rag-chat-context" }));
+    this.handoff = buildKodaHandoffButton(el, { app: d.app, lang: getLang() === "de" ? "de" : "en", from: "Vault Retrieval", text: () => this.handoffText(), paths: () => this.handoffPaths() });
     return () => {
+      this.handoff = null;
       bar.destroy();
       if (this.bar === bar) this.bar = null;
     };

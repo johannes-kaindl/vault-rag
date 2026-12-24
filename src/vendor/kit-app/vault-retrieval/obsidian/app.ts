@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -17,10 +17,16 @@ import { DEFAULT_SETTINGS, VaultRagSettings, VaultRagSettingTab, RestoreBackupMo
 // Endpunkt-Wahrheit direkt aus dem puren Modul, nicht durch das obsidian-gekoppelte ./settings.
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
 import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
-import { describeModel, sanitizeChoice, type EndpointSourceResult } from "../../../kit/endpoint-source";
+import { describeModel, sanitizeChoice, type EndpointChoice, type EndpointSourceResult } from "../../../kit/endpoint-source";
+import { functionChoice, withFunctionChoice } from "../../../kit/llm-settings";
 import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { readIntegratorStore, writeIntegratorStore } from "./integrator_file";
+import { thinkToggleState } from "../../../kit/think-toggle";
 import { createLlmConnection, type LlmConnection } from "../../../kit-obsidian/llm-connection";
+import { linkDegrees, noteLinks, orphanNotes, rankWithin } from "../../../kit/link-graph";
+import type { ResolvedLinks } from "../../../kit/link-sources";
+import { isInFolder } from "../../../kit/folder-scope";
+import { managerErrorText, resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
 import { registerThinkingCommand, type ModelBarConnection } from "../../../kit-obsidian/model-bar";
 import { createStatusBarItem, statusBarEnabled, type StatusBarItemHandle } from "../../../kit-obsidian/status-bar-item";
 import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
@@ -28,7 +34,7 @@ import { applyLinkAtomic } from "../core/link_apply";
 import type { WriteResult } from "../core/link_apply";
 import { swapNote } from "../../../kit/note-edit";
 import type { EmbeddingConnection, EmbeddingResolution } from "../../../kit-obsidian/embedding-connection";
-import { thinkingLevelTexts, thinkingOffTexts, type ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
+import { thinkingLevelTexts, thinkingAlwaysGuessHint, thinkingOffTexts, type ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
 import { createChatArchive, type ChatArchive } from "../../../kit/chat-archive-store";
 import { clampChatKeep } from "../../../kit-obsidian/chat-archive-settings";
 import { sanitizeRequestSettings, thinkingFor, onLevelFor, type FamilyId, type ModeId, type RequestSettings } from "../../../kit/sampling-profiles";
@@ -40,10 +46,11 @@ import { fillMissingRowModels } from "../../../kit/endpoint_config";
 import { confirmAction } from "../../../kit-obsidian/confirm";
 import { hydrateLocalEndpoints, migrateLocalEndpoints } from "../../../kit-obsidian/endpoint-secrets";
 import { normalizeEndpoint } from "../../../kit/endpoint";
-import { embedThrottleFactor, normalizeEmbedThrottle, effectiveSystemPrompt, migrateSystemPrompt, normalizeChatArchiveSettings, effectiveTemplateDir, templateDirToStore, stripLegacyGlobalModels, stripLegacySampling, LEGACY_GLOBAL_MODEL_KEYS } from "../core/settings_core";
+import { embedThrottleFactor, normalizeEmbedThrottle, effectiveSystemPrompt, migrateSystemPrompt, normalizeChatArchiveSettings, effectiveTemplateDir, templateDirToStore, stripLegacyGlobalModels, stripLegacySampling, LEGACY_GLOBAL_MODEL_KEYS, adoptFunctionChoices, smartApplyMirror, FUNCTION_REFORMAT, FUNCTION_SMART_APPLY } from "../core/settings_core";
 import { mergeSettings } from "../../../kit/settings";
 import { loadSecretValue, persistSecretValue } from "../../../kit/secret-value";
 import { secretIdFor } from "../../../kit/secrets";
+import { adoptLinkedSecret, ensureVaultSalt, secretIdWithin } from "../../../kit-obsidian/secret-link";
 import { obsidianSecretStore, secretStorageAvailable } from "../../../kit-obsidian/secrets";
 import { requestWithTimeout } from "../../../kit-obsidian/request";
 import { LiveIndexer, type ReindexReport } from "../../../kit/live-indexer";
@@ -84,6 +91,7 @@ import { pickTransform, promptInstruction } from "./reformat_picker";
 import { buildTransforms, transformLabel, type TransformDef } from "../core/reformat_transforms";
 import { splitSelectionAffix } from "../../../kit/editor-span";
 import { ReformatPreviewModal } from "./reformat_preview_modal";
+import { annotateActiveTemplate, deriveTemplateFromActive, type TemplateToolDeps } from "./template_tools";
 import { maskProtected, integrityProblem } from "../../../kit/protect-markup";
 import { ReformatReadiness, readinessMessage, canRun } from "../core/reformat_selection_state";
 import { captureSelection as captureKitSelection, type CapturedSelection } from "../../../kit-obsidian/capture-selection";
@@ -102,6 +110,7 @@ import { MAX_PATHS_IN_NOTICE, RecurringFindings, shouldOfferCompletion } from ".
 import { summarizeList } from "../../../kit/list-summary";
 import { computeIndexDelta, classifyChunkless, splitHealTargets } from "../../../kit/index-delta";
 import { RetrievalFacade } from "../core/retrieval_facade";
+import type { StructurePort } from "../core/tool_provider";
 import { createVaultRetrievalApi } from "../core/plugin_api";
 import { type VaultRetrievalApi, type VaultRetrievalApplyResult } from "../../../kit/vault-retrieval-source";
 import { cliBinding } from "./cli_actions";
@@ -111,6 +120,8 @@ import { proposeLinks, inScope, type ProposeResult } from "../core/integrator";
 import { djb2 } from "../../../kit/djb2";
 import { appendWikilinkToList, appendWikilinkToSection } from "../../../kit/wikilink-append";
 import { IntegratorPanel, type AcceptOutcome } from "./integrator_panel";
+import { addOpenSidebarCommand } from "../../../kit-obsidian/sidebar-view";
+import { followSnapshotRenames } from "../../../kit-obsidian/file-snapshot";
 
 export interface EmbeddingProgress {
   isEmbedding: boolean;
@@ -149,6 +160,44 @@ type StoredSettings = (Omit<Partial<VaultRagSettings>, "embeddingEndpoints" | "c
   embeddingEndpoints?: (string | EndpointConfig)[]; chatEndpoints?: (string | EndpointConfig)[];
   embeddingModel?: string; chatModel?: string;
 }) | null;
+
+/** Ausgeschlossen: die eigene Liste des Plugins oder Obsidians „Ausgeschlossene Dateien“ (Einstellungen → Dateien und Links). */
+function isExcluded(app: App | undefined, exclude: readonly string[], path: string): boolean {
+  if (exclude.some(e => path.startsWith(e))) return true;
+  // Nicht im Typpaket (bis 1.16.2), deshalb enge Signatur und Erkennung: fehlt die Methode oder wirft sie, gilt die Notiz als nicht ausgeschlossen.
+  const cache = app?.metadataCache as unknown as { isUserIgnored?: (p: string) => boolean } | undefined;
+  if (typeof cache?.isUserIgnored !== "function") return false;
+  try { return cache.isUserIgnored(path); } catch { return false; }
+}
+
+/** Der Verweisgraph für Werkzeuge und MCP: Anhänge und ausgeschlossene Notizen fehlen, je Aufruf frisch gelesen. Modulfunktion, damit Test-Attrappen ohne `this` auskommen. */
+function linkStructure(app: App, exclude: () => readonly string[]): StructurePort {
+  const resolved = (): ResolvedLinks => app.metadataCache.resolvedLinks;
+  // Ordner-Präfixe ohne Groß-/Kleinschreibung, wie `read_note` und `related`.
+  const paths = (): string[] => app.vault.getMarkdownFiles().map((f) => f.path)
+    .filter((p) => !isExcluded(app, exclude(), p) && !exclude().some((e) => e && p.toLowerCase().startsWith(e.toLowerCase()))).sort();
+  const inFolder = (folder: string | undefined) => (p: string): boolean => folder === undefined || folder === "" || folder === "/" || isInFolder(p, folder);
+  return {
+    links: (path) => {
+      const known = new Set(paths());
+      return known.has(path) ? noteLinks(resolved(), path, (p) => known.has(p)) : null;
+    },
+    orphans: (folder) => orphanNotes(linkDegrees(resolved(), paths()), inFolder(folder)),
+    central: (among, folder) => {
+      const degrees = linkDegrees(resolved(), paths());
+      return rankWithin(resolved(), (among ?? [...degrees.keys()]).filter(inFolder(folder)), degrees);
+    },
+  };
+}
+
+
+/** So viele eingebettete Notizen, bis der Drain Index und `pending.json` zwischendurch schreibt. */
+const DRAIN_CHECKPOINT = 200;
+
+/** Stempel für ein Neusäen aus dem Suchindex: dessen Zeile kann älter sein als der Stempel des Indexers (Schreiben geblockt), also bekommen vorgemerkte Pfade keinen. */
+function withoutQueued(stamps: Map<string, [number, number]>, queue: { has?: (path: string) => boolean }): Map<string, [number, number]> {
+  return new Map([...stamps].filter(([p]) => !queue?.has?.(p)));
+}
 
 export class VaultRetrievalApp {
   readonly app: App;
@@ -211,6 +260,8 @@ export class VaultRetrievalApp {
    *  Zeile mit Modell als Quelle der Suchanfragen; geschrieben wird nicht (Modell-Guard). Die Liste nennt sie „für Suche genutzt, schreibt nicht“
    *  statt „übersprungen“ (`isSearchOnly` der Embedding-Verbindung). Nur lokale Zeilen: ein Manager-Endpunkt hat seinen eigenen Text. */
   searchOnlyEndpoint: string | null = null;
+  /** Der zuletzt aufgelöste Endpunkt bietet ein anderes Modell als der Index (`skipped-model`, auch über den Manager): die Suche lehnt ab. */
+  private embeddingModelMismatch = false;
   activeChatEndpoint: string | null = null;
   /** Modell, mit dem der aktuelle LiveIndexer gebaut wurde (aufgelöstes Modell der Verbindung).
    *  Embedder und LiveIndexer/Manifest MÜSSEN immer dasselbe Modell nennen — sonst behauptet
@@ -221,7 +272,7 @@ export class VaultRetrievalApp {
    *  „Endpunkte“ und „Anfrage“ (Kit `createLlmConnection`, Welle 15). Das Embedding hat seine eigene
    *  Verbindung (`emb`) mit dem Index-Guard als `accept`. */
   llm!: LlmConnection;
-  /** Smart Apply mit eigenem Endpunkt (`smartApplyEndpoint`); gelesen nur über `smartApplyRoute()`. */
+  /** Smart Apply mit eigenem Endpunkt (`functions["smart-apply"]`); gelesen nur über `smartApplyRoute()`. */
   private saLlm!: LlmConnection;
   private saClient!: ChatClient;
   /** Der Verlauf vergangener Chats: eine `.json` je Chat im Vault-Ordner der Einstellung `chatFolder` (Getter, damit eine Änderung ohne Neuaufbau wirkt). */
@@ -316,6 +367,7 @@ export class VaultRetrievalApp {
   private reformatPanel: ReformatPanel | null = null;
   integratorStore = new IntegratorStore();
   private integratorPanel: IntegratorPanel | null = null;
+  private smartApplyPanel: SmartApplyPanel | null = null;
   private integratorBusy = false;
 
   /** Serialisiert mutierende Index-Operationen (mutate+build+persist), damit der persist-Guard
@@ -351,7 +403,9 @@ export class VaultRetrievalApp {
       queryModel: () => this.embeddingModelInUse,
       timers: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (id) => { window.clearTimeout(id); } },
       isPaused: () => this.pause.isPaused(),
+      wrongModel: async () => (this.embeddingModelMismatch ? this.embeddingWrongModel() : false),
       settings: () => ({ k: this.settings.k, minSim: this.settings.minSim, exclude: this.settings.exclude }),
+      hidden: (path) => isExcluded(this.app, this.settings.exclude, path),
       readVault: (rel) => this.guardedRead(rel),
     });
     this.labelledFacades.set(label, made);
@@ -440,8 +494,22 @@ export class VaultRetrievalApp {
   }
 
   /** Der eine Prüfweg für das Gespeicherte, samt Migrationen: Start und externe Änderung. */
-  private async readSettings(loaded: StoredSettings): Promise<void> {
+  private async readSettings(loaded: StoredSettings, before?: VaultRagSettings): Promise<void> {
     this.settings = mergeSettings(DEFAULT_SETTINGS, loaded as Partial<VaultRagSettings> | null);
+    // Nur frisch: vorhandene Notizen tragen den bisherigen Abschnitt, ein neuer Name legte einen zweiten an.
+    if (loaded === null && getLang() !== "de") this.settings.linkHeading = "Related notes";
+    // Wahl je Funktion, vor dem ersten `await`: sonst folgte Smart Apply so lange dem Chat.
+    adoptFunctionChoices(this.settings);
+    // Kam die Datei von außen, ist sie das neue Ziel eines Zurücksetzens laufender Wahlen.
+    for (const [id, state] of Object.entries(this.choiceWrites ?? {})) state.saved = functionChoice(this.settings.functions, id);
+    // Salz und Token-Kennungen bleiben, wenn die fremde Datei keine trägt; bringt sie ein anderes Salz mit, liegt der Wert dieses Geräts noch unter der bisherigen Kennung.
+    if (before !== undefined && !this.settings.vaultSalt) {
+      this.settings.vaultSalt = before.vaultSalt;
+      this.settings.mcpTokenSecretId ||= before.mcpTokenSecretId;
+      this.settings.mcpTokenPreviousSecretId ||= before.mcpTokenPreviousSecretId;
+    } else if (before !== undefined && before.mcpTokenSecretId !== "" && this.settings.vaultSalt !== before.vaultSalt) {
+      this.settings.mcpTokenPreviousSecretId = before.mcpTokenSecretId;
+    }
     // Statusleiste: ein gespeicherter Boolean gilt (auch `false`), alles andere (Schlüssel fehlt, kein Boolean) fällt auf die Vorgabe „an“ (Kit `statusBarEnabled`).
     this.settings.showStatusBar = statusBarEnabled(this.settings.showStatusBar);
     // Vorlagen-Ordner (E10): ein gespeicherter Wert, der dem Ordner von Obsidian gleicht, war nur die frühere Vorgabe und wird geleert; ein abweichender bleibt als Übersteuerung.
@@ -453,8 +521,6 @@ export class VaultRetrievalApp {
     // Verlauf vergangener Chats: ein Wert, der keine Zahl ist, bleibt aus (0), nie die 50 des Kits; eine Zahl wird auf 0 bis 500 begrenzt.
     normalizeChatArchiveSettings(this.settings, clampChatKeep);
     normalizeEmbedThrottle(this.settings);
-    // Feld seit der Endpunkt-Wahl für Smart Apply: alte data.json ohne Feld folgt dem Chat (Vorgabe), ein falscher Typ auch.
-    if (typeof this.settings.smartApplyEndpoint !== "string") this.settings.smartApplyEndpoint = "";
     // Migration: alte Einzel-Endpoint-Settings und Prä-0.19-String-Listen → EndpointConfig-Listen.
     this.settings.embeddingEndpoints = migrateEndpointList(loaded?.embeddingEndpoint, loaded?.embeddingEndpoints);
     this.settings.chatEndpoints = migrateEndpointList(loaded?.chatEndpoint, loaded?.chatEndpoints);
@@ -479,11 +545,26 @@ export class VaultRetrievalApp {
     if (hadLegacyGlobalModels) await this.saveSettings();
     // MCP-Token (einzelner Wert) in den Schlüsselbund; erzeugt wird nur bei `empty` (ensureMcpToken). Das Token
     // bleibt im Speicher (`settings.mcpToken`), `saveSettings` schreibt nur `mcpTokenInFile` in die Datei.
-    const mcpLoaded = loadSecretValue(this.settings.mcpToken, this.mcpSecretStore(), this.mcpSecretId());
+    // Die Kennung trägt ein Vault-Salz (am Telefon ist der Schlüsselbund für alle Vaults gemeinsam). Der alte Eintrag bleibt; ein neuer Vault beginnt mit der festen Kennung.
+    const salt = ensureVaultSalt(this.settings.vaultSalt);
+    this.settings.vaultSalt = salt.salt;
+    const fixed = this.mcpSecretId();
+    // Ein Klartext-Altwert in data.json geht gleich unter die feste Kennung.
+    const legacyId = secretIdFor(this.manifest.id, "mcp-token");
+    let legacyValue = "";
+    try { legacyValue = this.mcpSecretStore()?.get(legacyId) ?? ""; } catch { /* nicht lesbar: wie leer */ }
+    // Ein vorhandener alter Eintrag gilt vor dem Klartext, wie vor dem Umzug.
+    const linked = this.settings.mcpTokenSecretId || (loaded && (!this.settings.mcpToken || legacyValue !== "") ? legacyId : fixed);
+    const adopted = adoptLinkedSecret(this.mcpSecretStore(), { linked, fixed, previous: this.settings.mcpTokenPreviousSecretId });
+    const idsChanged = salt.changed || adopted.changed || this.settings.mcpTokenSecretId !== adopted.id;
+    this.settings.mcpTokenSecretId = adopted.id;
+    this.settings.mcpTokenPreviousSecretId = adopted.previous;
+    if (adopted.state === "conflict") new Notice(t("main.mcpTokenConflict"), 10000);
+    const mcpLoaded = loadSecretValue(this.settings.mcpToken, this.mcpSecretStore(), adopted.id);
     this.settings.mcpToken = mcpLoaded.value;
     this.mcpTokenInFile = mcpLoaded.persisted;
     if (mcpLoaded.error) console.warn("vault-retrieval: MCP-Token im Schluesselbund:", mcpLoaded.error);
-    if (mcpLoaded.dirty) await this.saveSettings();
+    if (mcpLoaded.dirty || idsChanged) await this.saveSettings();
     // Schlüssel in den Schlüsselbund (beide Listen), unabhängig vom Manager: mit installiertem
     // Manager migriert weder der Kit-Resolver noch die Listen-UI (renderLocalList läuft nur ohne
     // Manager). Muss VOR dem ersten Embedder stehen, sonst startet er mit einer Zeile ohne Schlüssel.
@@ -519,7 +600,7 @@ export class VaultRetrievalApp {
     try {
       const dir = this.settings.indexDir;
       const hadIndex = this.index !== null || !this.indexHealthy;
-      const open = this.pendingQueue.drain();
+      const open = this.pendingQueue.all();
       this.liveIndexer = new LiveIndexer(this.app.vault.adapter, dir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
       this.pendingQueue = new PendingQueue(this.app.vault.adapter, dir);
       await this.pendingQueue.load();
@@ -541,7 +622,7 @@ export class VaultRetrievalApp {
   /** data.json kam von außen (Sync): derselbe Prüfweg wie beim Start; abhängige Zustände und der Einstellungs-Tab ziehen nach. */
   async reloadSettings(data: Record<string, unknown>): Promise<void> {
     const before = this.settings;
-    await this.readSettings(data);
+    await this.readSettings(data, before);
     // Den Index-Ordner hat das andere Gerät schon verschoben: hier nur neu binden und laden, nichts migrieren oder löschen.
     if (before.indexDir !== this.settings.indexDir) await this.rebindIndexDir();
     this.emb.invalidate();
@@ -570,6 +651,8 @@ export class VaultRetrievalApp {
       pluginId: this.manifest.id,
       caller: "vault-retrieval",
       capability: "embedding",
+      // Zusage: Text geht nur an den gewählten Endpunkt. Fällt er aus (abgeschaltet, gelöscht, ohne Schlüssel), springt keiner ein (`strictChoice`). Gilt auch beim Einbetten des ganzen Vaults.
+      strictChoice: true,
       lang: () => getLang(),
       getSettings: () => ({ endpoints: this.settings.embeddingEndpoints, choice: this.settings.embeddingChoice }),
       otherEndpoints: () => this.settings.chatEndpoints,
@@ -585,6 +668,9 @@ export class VaultRetrievalApp {
         ? true : { skip: this.indexedModel() ?? "" },
       isSearchOnly: (cfg) => this.searchOnlyEndpoint !== null && normalizeEndpoint(cfg.url) === this.searchOnlyEndpoint,
       onResolved: (r) => { this.applyEmbeddingResolution(r); },
+      // Fremdes Modell bettet nur der ausdrückliche Voll-Reindex ein; sonst gelangen keine Vektoren eines anderen Raums in Index und Suche,
+      // auch wenn der Endpunkt zwischen Prüfung und Aufruf wechselt.
+      rejectSkippedModel: () => this.embedOp !== "reindex",
     });
     this.llm = createLlmConnection(chatConnectionOptions({
       app: this.app,
@@ -594,7 +680,9 @@ export class VaultRetrievalApp {
       lang: () => getLang(),
       onResolved: (r) => { void this.applyChatResolution(r); },
     }));
-    this.chatClient = new ChatClient(this.llm);
+    // `strictChoice`: fällt der gewählte Endpunkt aus, nennt die Meldung den Grund des Managers statt nur „kein Endpunkt“.
+    this.chatClient = new ChatClient(this.llm, (source) => source.kind !== "manager" || source.config !== null || source.reason === undefined || source.reason === "no-endpoint"
+      ? null : new Error(managerErrorText(resolveLlmConnectionStrings({ lang: getLang() }), source.reason)));
     this.saLlm = createLlmConnection(smartApplyConnectionOptions({
       app: this.app,
       pluginId: this.manifest.id,
@@ -634,6 +722,7 @@ export class VaultRetrievalApp {
         apply: (p, tgt, noteHash) => this.applyLinkNow(p, tgt, noteHash),
       },
       () => this.pause.isPaused(),
+      linkStructure(this.app, () => this.settings.exclude),
     );
 
     this.settingTab = new VaultRagSettingTab(this.app, this);
@@ -660,6 +749,7 @@ export class VaultRetrievalApp {
       if (file.extension !== "md") return;
       void this.handleDelete(file.path);
     }));
+    followSnapshotRenames(this.plugin);
     this.registerEvent(this.app.vault.on("rename", (file: TAbstractFile, oldPath: string) => {
       if (!(file instanceof TFile)) return;
       if (file.extension !== "md") return;
@@ -690,7 +780,7 @@ export class VaultRetrievalApp {
           typeOf: async (p) => extractType(await this.app.vault.adapter.read(p)),
           embed: async (text) => {
             const e = await this.facadeFor("smart-apply").embedNote(machineReadText(text)); // ganze Notiz in Chunks wie der Index, nicht als ein Text (den der Server still kürzt)
-            if (e.kind !== "vec") throw new Error(e.kind === "empty" ? "empty note" : t(e.kind === "paused" ? "main.embedderPaused" : "main.embedderOffline"));
+            if (e.kind !== "vec") throw new Error(e.kind === "empty" ? "empty note" : t(e.kind === "paused" ? "main.embedderPaused" : e.kind === "wrong-model" ? "panel.search.wrongModel" : "main.embedderOffline"));
             return e.vec;
           },
           // Weiterhin gebraucht: detectType() (template_matcher.ts) ruft deps.search() für den
@@ -718,7 +808,7 @@ export class VaultRetrievalApp {
         indexVector: (p) => this.index?.vectorFor(p) ?? null,
         embed: async (text) => {
           const e = await this.facadeFor("template-ranker").embedNote(machineReadText(text)); // ganze Notiz in Chunks wie der Index, nicht als ein Text (den der Server still kürzt)
-          if (e.kind !== "vec") throw new Error(e.kind === "empty" ? "empty note" : t(e.kind === "paused" ? "main.embedderPaused" : "main.embedderOffline"));
+          if (e.kind !== "vec") throw new Error(e.kind === "empty" ? "empty note" : t(e.kind === "paused" ? "main.embedderPaused" : e.kind === "wrong-model" ? "panel.search.wrongModel" : "main.embedderOffline"));
           return e.vec;
         },
       });
@@ -811,6 +901,8 @@ export class VaultRetrievalApp {
       return new VaultRetrievalView(leaf, this.hubPanels.take(key), "related", (panels) => this.hubPanels.give(panels, key));
     });
     this.addRibbonIcon("layers", "Vault Retrieval", () => void this.openHub("related"));
+    // Allgemeiner Öffner: ein offener Hub behält seinen Reiter, ein neuer startet auf „Verwandt“ (Vorgabe der Ansicht).
+    addOpenSidebarCommand(this, { lang: getLang(), open: () => void openChatLeaf(this.app.workspace, VIEW_TYPE_HUB) });
     this.addCommand({ id: "open-related", name: t("command.openRelated"), callback: () => void this.openHub("related") });
     this.addCommand({ id: "open-semantic-search", name: t("command.openSemanticSearch"), callback: () => void this.openHub("search") });
     this.addCommand({ id: "open-vault-chat", name: t("command.openVaultChat"), callback: () => void this.openHub("chat") });
@@ -845,6 +937,8 @@ export class VaultRetrievalApp {
         callback: () => void this.proposeScope().then(() => this.openHub("integrator")) });
       this.addCommand({ id: "integrator-accept-next", name: t("command.integratorAcceptNext"), callback: () => void this.resolveNextProposal("accept") });
       this.addCommand({ id: "integrator-reject-next", name: t("command.integratorRejectNext"), callback: () => void this.resolveNextProposal("reject") });
+      this.addCommand({ id: "integrator-accept-all", name: t("command.integratorAcceptAll"), callback: () => void this.resolveAllProposals("accept") });
+      this.addCommand({ id: "integrator-reject-all", name: t("command.integratorRejectAll"), callback: () => void this.resolveAllProposals("reject") });
     }
     this.addCommand({
       id: "smart-apply-active-note",
@@ -853,6 +947,47 @@ export class VaultRetrievalApp {
         const f = this.app.workspace.getActiveFile();
         const ok = f instanceof TFile && f.extension === "md" && this.settings.smartApplyEnabled;
         if (ok && !checking) void this.openHub("smart-apply");
+        return ok;
+      },
+    });
+    this.addCommand({
+      id: "smart-apply-run",
+      name: t("command.smartApplyRun"),
+      checkCallback: (checking: boolean) => {
+        const f = this.app.workspace.getActiveFile();
+        const ok = f instanceof TFile && f.extension === "md" && this.settings.smartApplyEnabled;
+        if (ok && !checking) void this.openHub("smart-apply").then(() => this.smartApplyPanel?.runFromCommand());
+        return ok;
+      },
+    });
+
+    const templateTools: TemplateToolDeps = {
+      app: this.app,
+      templateFolder: () => this.templateFolder(),
+      ports: () => obsidianWritePorts(this.app),
+      client: () => this.smartApplyRoute().client,
+      model: () => this.smartApplyModelChoice(),
+      pluginId: this.manifest.id,
+      excluded: (p) => isExcluded(this.app, this.settings.exclude, p),
+    };
+    this.addCommand({
+      id: "annotate-template",
+      name: t("command.annotateTemplate"),
+      checkCallback: (checking: boolean) => {
+        const f = this.app.workspace.getActiveFile();
+        const ok = f instanceof TFile && f.extension === "md" && this.settings.smartApplyEnabled;
+        if (ok && !checking) void annotateActiveTemplate(templateTools, f);
+        return ok;
+      },
+    });
+
+    this.addCommand({
+      id: "derive-template",
+      name: t("command.deriveTemplate"),
+      checkCallback: (checking: boolean) => {
+        const f = this.app.workspace.getActiveFile();
+        const ok = f instanceof TFile && f.extension === "md";
+        if (ok && !checking) void deriveTemplateFromActive(templateTools, f);
         return ok;
       },
     });
@@ -955,7 +1090,7 @@ export class VaultRetrievalApp {
       }),
     ];
     if (this.settings.smartApplyEnabled && this.smartApply && this.templateRanker) {
-      panels.push(new SmartApplyPanel({
+      const smartApplyPanel = new SmartApplyPanel({
         // SEAM-VERTRAG (7): build/reroll tragen templatePath + mode + die Live-Stream-Callbacks der View.
         build: (notePath, templatePath, mode, onToken, onReasoning, onContentReset) => this.proposeSmartApply(notePath, templatePath, mode, onToken, onReasoning, onContentReset),
         accept: (p, selection, auditTrail) => this.smartApply!.persistApply(p, selection, auditTrail),
@@ -969,10 +1104,13 @@ export class VaultRetrievalApp {
         app: this.app,
         llm: this.smartApplyModelBarLlm(),
         ping: () => this.smartApplyReady(),
+        offlineReason: () => this.smartApplyOfflineReason(),
         rankTemplates: (notePath: string): Promise<TemplateRank[]> => this.templateRanker!.rank(notePath),
         thinking: this.thinkingDeps(MODE_SMART_APPLY, () => this.smartApplyModelInUse, () => this.smartApplyRoute().llm),
         templateDefaultMode: (templatePath: string) => this.templateDefaultMode(templatePath),
-      }));
+      });
+      this.smartApplyPanel = smartApplyPanel;
+      panels.push(smartApplyPanel);
     }
     if (this.settings.integratorEnabled) {
       const panel = new IntegratorPanel({
@@ -996,7 +1134,7 @@ export class VaultRetrievalApp {
       transforms: () => buildTransforms(this.settings.reformatPresets),
       app: this.app,
       llm: this.llm,
-      thinking: this.thinkingDeps(MODE_REFORMAT, () => this.chatModelInUse),
+      thinking: this.thinkingDeps(MODE_REFORMAT, () => this.reformatModelChoice() || this.chatModelInUse),
     });
     this.reformatPanel = reformat;
     panels.push(reformat);
@@ -1066,12 +1204,20 @@ export class VaultRetrievalApp {
   /** Übernimmt eine abgeschlossene Auflösung: welcher Endpunkt als „aktiv“ gilt, mit welchem Modell der LiveIndexer
    *  gebaut wird (Embedder und LiveIndexer/Manifest MÜSSEN dasselbe Modell nennen), und die Meldung zu übersprungenen
    *  Endpunkten. Synchron, damit der Aufrufer von `resolve` danach den übernommenen Stand sieht. */
+  private shownEmbeddingFailure: string | null = null;
+
   private applyEmbeddingResolution(r: EmbeddingResolution): void {
     const indexModel = this.indexedModel();
     const cfg = r.source.config;
     // Ohne aufgelösten Endpunkt bleibt die Zeile mit passendem Modell (sonst die erste) als Modellangabe des LiveIndexers
     // stehen — nie ein leeres Modell: leer passt auf alles und schaltet den Modell-Guard beim nächsten Persist ab.
     let m = cfg ? (r.source.sentModel || r.source.model).trim() : "";
+    // Mit Manager und ohne Endpunkt (z. B. gewählter aus, `strictChoice`) bleibt das bisherige Modell: leer passte auf alles, und Umbenennen/Löschen scheiterten am Schreibschutz.
+    if (!cfg && findEndpointManager(this.app)) m = indexModel || this.embeddingModelInUse;
+    // Fällt der gewählte Endpunkt aus (`strictChoice`), sagt eine Meldung je Grund warum; Suche und Index melden sonst nur „nicht erreichbar“.
+    const why = !cfg && r.source.kind === "manager" && r.source.reason !== undefined && r.source.reason !== "no-endpoint" ? r.source.reason : null;
+    if (why !== null && why !== this.shownEmbeddingFailure) new Notice(managerErrorText(resolveLlmConnectionStrings({ lang: getLang() }), why), 8000);
+    this.shownEmbeddingFailure = why;
     if (!cfg && !findEndpointManager(this.app)) {
       const rows = this.hydratedEmbeddingEndpoints();
       const fits = rows.find((row) => rowModel(row) !== "" && embeddingModelMatchesIndex(rowModel(row), indexModel)) ?? rows[0];
@@ -1080,6 +1226,7 @@ export class VaultRetrievalApp {
     this.activeEmbeddingEndpoint = r.state === "active" && cfg ? normalizeEndpoint(cfg.url) : null;
     if (this.activeEmbeddingEndpoint !== null) this.embeddingReachedThisSession = true;
     this.searchOnlyEndpoint = r.state === "skipped-model" && r.source.kind === "local" && cfg ? normalizeEndpoint(cfg.url) : null;
+    this.embeddingModelMismatch = r.state === "skipped-model";
     // Der Indexer trägt nur das Modell, nie die URL (sein Embedder löst den Endpunkt bei jedem Aufruf selbst auf): ohne Modellwechsel bliebe ein Neusäen ein Austausch
     // gegen einen gleichen — und höbe einen gesetzten Schreibschutz (`markUnready`) auf. Jeder Bau eines Indexers nimmt `embeddingModelInUse`, der Vergleich ist also der mit seinem Modell.
     const modellWechsel = m !== this.embeddingModelInUse;
@@ -1097,7 +1244,7 @@ export class VaultRetrievalApp {
     // angefasste Zeile `[0, 0]` (Welle 27, Task „Stempel gehen verloren …“). Der Snapshot ist eine Kopie; nachgestempelt wird nichts.
     const vorgaenger = this.liveIndexer;
     this.liveIndexer = new LiveIndexer(this.app.vault.adapter, this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), m, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
-    if (this.index) this.liveIndexer.init(this.index, vorgaenger?.stampsSnapshot());
+    if (this.index) this.liveIndexer.init(this.index, vorgaenger && withoutQueued(vorgaenger.stampsSnapshot(), this.pendingQueue));
     else if (this.indexHealthy) this.liveIndexer.markFresh();
     // Gefahrenzustand (indexHealthy=false) → bewusst NICHT markFresh: bleibt not-ready (Schreibschutz).
   }
@@ -1201,6 +1348,9 @@ export class VaultRetrievalApp {
         if (level !== "off") next.lastOnLevel[mode] = level;
         await this.saveRequestSettings(next);
       },
+      // „denkt vermutlich immer“ (Namens-Heuristik aus code-kit, Text aus dem Kit).
+      hint: () => (thinkToggleState(modelOf(), thinkingFor(this.settings.request, mode) === "off", this.familyFor(modelOf(), llmOf())).hint === "alwaysGuess"
+        ? thinkingAlwaysGuessHint(getLang()) : undefined),
       // Wirkungslos in der Modellzeile (Kit 0.73.0: sie zeigt die Stufen immer als Dropdown); der gespeicherte Schlüssel `request.levelPickerInChat` bleibt in den Daten.
       levelPicker: () => false,
       strings: {
@@ -1227,7 +1377,7 @@ export class VaultRetrievalApp {
 
   /** Womit Smart Apply anfragt: mit gewähltem Endpunkt (und vorhandenem Manager) die eigene Verbindung, sonst die des Chats. */
   smartApplyRoute(): { llm: LlmConnection; client: ChatClient; own: boolean } {
-    const own = !!this.settings.smartApplyEndpoint && findEndpointManager(this.app) !== null;
+    const own = !!this.smartApplyStored().endpointId && findEndpointManager(this.app) !== null;
     return own ? { llm: this.saLlm, client: this.saClient, own } : { llm: this.llm, client: this.chatClient, own };
   }
 
@@ -1248,8 +1398,32 @@ export class VaultRetrievalApp {
 
   /** Die gespeicherte Modellwahl, soweit sie gilt: gehört sie zu einem Endpunkt und fehlt der Manager, nimmt Smart Apply den Chat samt dessen Modell. */
   smartApplyModelChoice(): string {
-    if (this.settings.smartApplyEndpoint && !this.smartApplyRoute().own) return "";
-    return this.settings.smartApplyModel?.trim() ?? "";
+    const stored = this.smartApplyStored();
+    if (stored.endpointId && !this.smartApplyRoute().own) return "";
+    return stored.model?.trim() ?? "";
+  }
+
+  /** Die gespeicherte Smart-Apply-Wahl, auch wenn sie gerade nicht wirkt. */
+  private smartApplyStored(): EndpointChoice {
+    return functionChoice(this.settings.functions, FUNCTION_SMART_APPLY);
+  }
+
+  private storeSmartApply(choice: EndpointChoice): void {
+    this.settings.functions = withFunctionChoice(this.settings.functions, FUNCTION_SMART_APPLY, choice);
+  }
+
+  /** Das eigene Modell fürs Umformatieren; leer = Modell des Chats. */
+  reformatModelChoice(): string {
+    const stored = functionChoice(this.settings.functions, FUNCTION_REFORMAT);
+    // Das Umformatieren geht an den Endpunkt des Chats: ein Modell, das zu einem anderen Endpunkt gehört, gilt nicht.
+    return stored.endpointId ? "" : stored.model?.trim() ?? "";
+  }
+
+  async setReformatModel(model: string): Promise<void> {
+    await this.keepChoiceOnFailure(FUNCTION_REFORMAT, async () => {
+      this.settings.functions = withFunctionChoice(this.settings.functions, FUNCTION_REFORMAT, { model });
+      await this.saveSettings();
+    });
   }
 
   private smartApplyParams(): { model: string; maxTokens: number } {
@@ -1259,8 +1433,7 @@ export class VaultRetrievalApp {
   /** Modellwahl ohne Endpunkt-Gruppen (Zeile ohne Manager, Einstellungs-Tab). Ohne Manager bindet eine neue Wahl an den Chat. */
   async setSmartApplyModel(model: string): Promise<void> {
     await this.keepSmartApplyChoiceOnFailure(async () => {
-      if (!this.smartApplyRoute().own) this.settings.smartApplyEndpoint = "";
-      this.settings.smartApplyModel = model;
+      this.storeSmartApply({ endpointId: this.smartApplyRoute().own ? this.smartApplyStored().endpointId : "", model });
       await this.saveSettings();
     });
   }
@@ -1268,21 +1441,34 @@ export class VaultRetrievalApp {
   /** „Automatisch“: Smart Apply folgt wieder dem Chat. */
   async followChatForSmartApply(model = ""): Promise<void> {
     await this.keepSmartApplyChoiceOnFailure(async () => {
-      this.settings.smartApplyEndpoint = "";
-      this.settings.smartApplyModel = model;
+      this.storeSmartApply({ model });
       await this.saveSettings();
     });
   }
 
-  /** Scheitert das Speichern, gilt im Speicher wieder, was auf der Platte steht. */
-  private async keepSmartApplyChoiceOnFailure(write: () => Promise<void>): Promise<void> {
-    const { smartApplyEndpoint, smartApplyModel } = this.settings;
+  /** Je Funktion: zuletzt gespeicherte Wahl und laufende Schreibvorgänge; ein später Fehlschlag darf eine neuere Wahl nicht zurückdrehen. */
+  private choiceWrites?: Record<string, { writes: number; running: number; saved: EndpointChoice }>;
+
+  private keepSmartApplyChoiceOnFailure(write: () => Promise<void>): Promise<void> {
+    return this.keepChoiceOnFailure(FUNCTION_SMART_APPLY, write);
+  }
+
+  /** Scheitert das Speichern, gilt im Speicher wieder, was auf der Platte steht — außer eine neuere Wahl ist schon unterwegs. */
+  private async keepChoiceOnFailure(id: string, write: () => Promise<void>): Promise<void> {
+    const state = ((this.choiceWrites ??= {})[id] ??= { writes: 0, running: 0, saved: {} });
+    if (!state.running) state.saved = functionChoice(this.settings.functions, id);
+    const run = ++state.writes;
+    state.running++;
     try {
       await write();
     } catch (e) {
-      Object.assign(this.settings, { smartApplyEndpoint, smartApplyModel });
-      this.saLlm.invalidate();
+      if (run === state.writes) {
+        this.settings.functions = withFunctionChoice(this.settings.functions, id, state.saved);
+        if (id === FUNCTION_SMART_APPLY) this.saLlm.invalidate();
+      }
       throw e;
+    } finally {
+      state.running--;
     }
   }
 
@@ -1295,7 +1481,15 @@ export class VaultRetrievalApp {
     return route.client.ping();
   }
 
-  /** Die Verbindung der Smart-Apply-Modellzeile: Endpunkt-Gruppen wie im Chat, die Wahl steht in `smartApplyEndpoint` und `smartApplyModel`.
+  /** Der Grund, warum die eigene Smart-Apply-Wahl nicht gilt; `null`, wenn sie gilt oder Smart Apply dem Chat folgt. */
+  private async smartApplyOfflineReason(): Promise<string | null> {
+    const route = this.smartApplyRoute();
+    if (!route.own) return null;
+    const reason = (await route.llm.resolve()).reason;
+    return reason === undefined ? null : this.smartApplyUnavailable(reason);
+  }
+
+  /** Die Verbindung der Smart-Apply-Modellzeile: Endpunkt-Gruppen wie im Chat, die Wahl steht in `functions["smart-apply"]`.
    *  `modelInUse` ist die WAHL: leer heißt „folgt dem Chat“ und zeigt sich als „Automatisch (<Chat-Modell>)“, nicht als dessen Name
    *  (sonst spränge die Anzeige nach „Automatisch“ auf ein Modell). */
   private smartApplyModelBarLlm(): ModelBarConnection {
@@ -1308,7 +1502,7 @@ export class VaultRetrievalApp {
       endpoints: () => this.llm.endpoints(),
       activeEndpointId: () => this.smartApplyRoute().llm.activeEndpointId(),
       modelsOf: (id, opts) => this.llm.modelsOf(id, opts),
-      choice: () => sanitizeChoice({ endpointId: this.settings.smartApplyEndpoint, model: this.smartApplyModelChoice() }),
+      choice: () => sanitizeChoice({ endpointId: this.smartApplyStored().endpointId, model: this.smartApplyModelChoice() }),
       setChoice: async (c) => {
         const next = sanitizeChoice(c);
         if (next.endpointId) { await this.keepSmartApplyChoiceOnFailure(() => this.saLlm.setChoice(next)); return; }
@@ -1324,7 +1518,7 @@ export class VaultRetrievalApp {
     };
   }
 
-  /** `smartApplyModel` schlägt das Zeilen-Modell (E1): kennt ein Fallback-Endpunkt den Namen nicht,
+  /** Die Smart-Apply-Wahl schlägt das Zeilen-Modell (E1): kennt ein Fallback-Endpunkt den Namen nicht,
    *  scheitert Smart Apply LAUT in seiner Fehlerbox, während der Chat weiterläuft. */
   private get smartApplyModelInUse(): string {
     const route = this.smartApplyRoute();
@@ -1344,6 +1538,12 @@ export class VaultRetrievalApp {
   private indexedModel(): string | undefined {
     const m = this.index?.manifest;
     return m && m.count > 0 ? m.embedding_model : undefined;
+  }
+
+  /** Passt der Endpunkt nicht zum Index-Modell, wird einmal neu aufgelöst, bevor die Suche ablehnt. */
+  private async embeddingWrongModel(): Promise<boolean> {
+    if (this.embeddingModelMismatch) await this.resolveAndReconnectEmbedder();
+    return this.embeddingModelMismatch;
   }
 
   /** Embedder-Reachability mit EINEM Re-Resolve-Retry: aktiven pingen; schlägt fehl,
@@ -1596,6 +1796,7 @@ export class VaultRetrievalApp {
     // gesetzt wird erst nach Streamende; die eigentliche Sicherung ist die Link-Zaehlung.
     const prot = maskProtected(core);
     const messages = def.buildMessages(prot.masked, instr);
+    const model = this.reformatModelChoice();
 
     new ReformatPreviewModal(this.app, {
       autoApply: !this.settings.reformatPreview,
@@ -1603,6 +1804,7 @@ export class VaultRetrievalApp {
       stream: (onToken, signal, onReset) => this.chatClient
         .stream(messages, onToken, () => {}, signal, {
           mode: MODE_REFORMAT,
+          ...(model ? { model } : {}),
           // Das Ergebnis ersetzt Text des Nutzers: seine Zeichen (etwa geschützte Trennstriche) bleiben, wie sie sind.
           normalizeChars: false,
           ...(onReset ? { onContentReset: onReset } : {}),
@@ -1865,8 +2067,9 @@ export class VaultRetrievalApp {
           this.stampGap.load(base.paths, candidateStamps);
           if (plan.kind === "restore-and-reindex") {
             const { missing } = diffIndexVsVault([...base.paths], this.vaultMarkdownPaths());
-            const report = await this.underEmbedOp("auto-heal", () => this.whileRunning(li, () => li.healMissing(missing, (p) => readForEmbedding(this.app.vault.adapter, p),
-              undefined, (p) => this.stampOf(p))));
+            const gelesen = new Map<string, [number, number] | undefined>();
+            const report = await this.underEmbedOp("auto-heal", () => this.whileRunning(li, () => li.healMissing(missing, (p) => { gelesen.set(p, this.stampOf(p)); return readForEmbedding(this.app.vault.adapter, p); },
+              undefined, (p) => gelesen.get(p))));
             // Ein Abbruch (Befehl, Entladen) endet mit leerem `failed`: ohne die zweite Frage ginge ein halb geheilter Index an alle Geräte.
             if (report.cancelled || !canPersistHealedIndex(report.failed.length)) {
               li.markUnready(); // halb geheilten Index NICHT verteilen
@@ -1937,7 +2140,7 @@ export class VaultRetrievalApp {
           const newCount = this.index?.count ?? 0;
           this.index = prevIndex;
           this.indexHealthy = true;
-          this.liveIndexer.init(prevIndex, prevStamps);
+          this.liveIndexer.init(prevIndex, withoutQueued(prevStamps, this.pendingQueue));
           this.stampGap.load(prevIndex.paths, prevIndex.paths.map((p) => prevStamps.get(p) ?? ([0, 0] as [number, number])));
           this.syncProgress();
           new Notice(t("main.reloadWorseIndex", newCount, prevCount), 10000);
@@ -2014,7 +2217,7 @@ export class VaultRetrievalApp {
     try {
       for (const f of this.app.vault.getMarkdownFiles()) {
         if (!inScope(f.path, folders)) continue;
-        if (this.settings.exclude.some(e => f.path.startsWith(e))) continue;
+        if (isExcluded(this.app, this.settings.exclude, f.path)) continue;
         const r = await this.proposeFor(f.path, false);
         if (r.kind === "proposal") n++;
       }
@@ -2024,7 +2227,7 @@ export class VaultRetrievalApp {
       try { await this.saveIntegratorStore(); } catch (e) { console.error("[vault-rag] integrator.json schreiben", e); }
       this.integratorBusy = false; this.integratorPanel?.refresh();
     }
-    new Notice(t("integrator.done", String(n)));
+    new Notice(t(n === 1 ? "integrator.done.singular" : "integrator.done.plural", String(n)));
     return n;
   }
 
@@ -2082,7 +2285,7 @@ export class VaultRetrievalApp {
   /** Sofort schreiben, ohne Inbox — die Plugin-API-Flaeche (Spec §8). Gleicher atomarer Weg wie `acceptLink`; der Hash-Guard greift, wenn der Aufrufer den Stand seiner Berechnung mitgibt (`noteHash` aus `proposeLinks`). */
   async applyLinkNow(path: string, target: string, noteHash?: number): Promise<VaultRetrievalApplyResult> {
     if (!this.settings.integratorEnabled) return { ok: false, reason: "disabled" };
-    if (this.settings.exclude.some(e => path.startsWith(e))) return { ok: false, reason: "excluded" };
+    if (isExcluded(this.app, this.settings.exclude, path)) return { ok: false, reason: "excluded" };
     const r = await applyLinkAtomic(obsidianWritePorts(this.app), {
       path, expectHash: noteHash ?? null, hash: djb2, compute: (text) => this.writeLinkInto(text, target),
     });
@@ -2109,6 +2312,27 @@ export class VaultRetrievalApp {
       else if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey)); }
       else new Notice(t("integrator.next.accepted", names));
     }
+    this.integratorPanel?.refresh();
+  }
+
+  /** Alle Vorschläge der aktiven Notiz wie die Knöpfe „Alle annehmen/ablehnen“. Ohne Karte der aktiven Notiz geschieht nichts: der Befehl nennt „die Notiz“, eine fremde darf er nicht treffen. */
+  private async resolveAllProposals(action: "accept" | "reject"): Promise<void> {
+    const active = this.app.workspace.getActiveFile()?.path;
+    const cards = this.integratorStore.list();
+    const card = cards.find(c => c.notePath === active);
+    if (!card || card.links.length === 0) { new Notice(t("integrator.next.none")); return; }
+    const targets = card.links.map(l => l.path);
+    let done = 0;
+    for (const target of targets) {
+      // Währenddessen in der Ansicht abgelehnt oder angenommen: nicht noch einmal anfassen.
+      if (!this.integratorStore.get(card.notePath)?.links.some(l => l.path === target)) continue;
+      if (action === "reject") { await this.rejectLink(card.notePath, target); done++; continue; }
+      const r = await this.acceptLink(card.notePath, target);
+      if (r.kind === "stale") { new Notice(t("integrator.reason.stale")); break; }
+      if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey)); continue; }
+      done++;
+    }
+    new Notice(t(action === "accept" ? "integrator.all.accepted" : "integrator.all.rejected", String(done), card.notePath));
     this.integratorPanel?.refresh();
   }
 
@@ -2144,7 +2368,7 @@ export class VaultRetrievalApp {
 
   /** Notizen, die bei geschlossener App entstanden sind (anderes Programm, git, Sync): für sie kommt weder `create` noch `modify`. Beim Start einmal Index gegen Dateiliste halten und
    *  das Fehlende in einem Schreibvorgang vormerken; eingebettet wird es vom Drain, ohne erreichbaren Embedder bleibt die Liste stehen. Eine große Lücke bleibt Sache des Fensters
-   *  „Index vervollständigen“ (der Drain schreibt den Index erst am Ende, Tausende Notizen liefen sonst ungefragt). Nur am Desktop: am Handy kann der gesyncte Index hinter den
+   *  „Index vervollständigen“ (Tausende Notizen liefen sonst ungefragt). Nur am Desktop: am Handy kann der gesyncte Index hinter den
    *  Notizen liegen. Ohne geladenen Index passiert nichts, den ersten Aufbau stößt der Nutzer an. */
   private async queueNotesMissingFromIndex(): Promise<void> {
     if (Platform.isMobile || !this.index || !this.indexHealthy) return;
@@ -2198,11 +2422,13 @@ export class VaultRetrievalApp {
 
   /** Gehört der Pfad überhaupt in den Index (kein Punkt-Pfad, nicht ausgeschlossen, nicht der Index-Ordner selbst)? */
   private mayEmbed(path: string): boolean {
-    return !path.startsWith(".") && !this.settings.exclude.some(e => path.startsWith(e)) && !path.startsWith(this.settings.indexDir + "/");
+    return !path.startsWith(".") && !isExcluded(this.app, this.settings.exclude, path) && !path.startsWith(this.settings.indexDir + "/");
   }
 
   private async handleModify(path: string): Promise<void> {
     if (this.isSwitchingIndexDir || !this.mayEmbed(path)) return;
+    // Stempel VOR dem Lesen: ein zu alter Stempel kostet höchstens eine Anfrage, ein neuer auf altem Text verdeckt die Änderung für immer.
+    const stamp = this.stampOf(path);
     let content: string;
     try { content = await readForEmbedding(this.app.vault.adapter, path); } catch { return; }
 
@@ -2225,8 +2451,11 @@ export class VaultRetrievalApp {
         const li = this.indexerForLive();
         this.embeddingProgress.isEmbedding = true;
         try {
-          const updated = await this.underEmbedOp("modify", () => li.update(path, content, this.stampOf(path)));
-          if (this.stampOf(path)) this.stampGap.stamped(path);
+          // Vor dem Einbetten fragen: bei fremdem Modell ginge der Notiztext sonst hinaus, und erst das Schreiben lehnte ab.
+          const gate = await li.checkModelAgainstDisk("live");
+          if (!gate.allowed) throw new PersistBlockedError(gate.kind ?? "model-mismatch", gate.message ?? "Persist verweigert.");
+          const updated = await this.underEmbedOp("modify", () => li.update(path, content, stamp));
+          if (stamp) this.stampGap.stamped(path);
           if (updated === "empty") this.emptyNotePaths.add(path); else this.emptyNotePaths.delete(path);
           // buildIndex ERST nach erfolgreichem persist: ein geblockter Persist darf `this.index`
           // nicht mit dem Manifest des Indexers überschreiben (das trägt dessen Embedding-Modell).
@@ -2307,7 +2536,10 @@ export class VaultRetrievalApp {
     // Vor jedem Early-Return: die Inbox muss dem Vault folgen, auch waehrend eines Index-Ordner-Wechsels.
     if (this.integratorStore.rename(oldPath, newPath)) void this.saveIntegratorStore();
     if (this.isSwitchingIndexDir) return;
-    if (this.heldOffer) { this.heldOffer.li.rename(oldPath, newPath); this.heldOffer.renamed.add(newPath); }
+    if (this.heldOffer) {
+      if (isExcluded(this.app, this.settings?.exclude ?? [], newPath)) this.heldOffer.li.remove(oldPath);
+      else { this.heldOffer.li.rename(oldPath, newPath); this.heldOffer.renamed.add(newPath); }
+    }
     if (!(await this.mayWriteIndexWithoutEmbedder())) { await this.pendingQueue.add(newPath); this.syncProgress(); return; }
     // Kein Embedder nötig: die Zeile zieht samt Vektor und Stempel um, ein Umbenennen ändert den Inhalt nicht. Früher legte der Zweig ohne Embedder nur den neuen Pfad in die
     // Warteschlange, und die Zeile unter dem alten Pfad blieb tot stehen (siehe handleDelete).
@@ -2315,7 +2547,9 @@ export class VaultRetrievalApp {
     const li = this.indexerForLive();
     await this.runIndexOp(async () => {
       try {
-        li.rename(oldPath, newPath);
+        // In „Ausgeschlossene Dateien“ verschoben: die Zeile fällt weg, statt mitzuziehen.
+        if (isExcluded(this.app, this.settings?.exclude ?? [], newPath)) li.remove(oldPath);
+        else li.rename(oldPath, newPath);
         this.stampGap.moved(oldPath, newPath);
         if (this.emptyNotePaths.delete(oldPath)) this.emptyNotePaths.add(newPath);
         // buildIndex ERST nach erfolgreichem persist — siehe handleModify/handleDelete.
@@ -2325,7 +2559,7 @@ export class VaultRetrievalApp {
         this.syncProgress();
         this.refresh();
       } catch (e) {
-        if (e instanceof PersistBlockedError) { this.indexHealthy = false; new Notice(this.persistBlockedMessage(e, t("main.persistBlockedRename")), 8000); }
+        if (e instanceof PersistBlockedError) { this.indexHealthy = false; await this.pendingQueue.add(newPath); new Notice(this.persistBlockedMessage(e, t("main.persistBlockedRename")), 8000); }
         else console.warn("vault-rag: handleRename failed", e);
       }
     });
@@ -2350,26 +2584,67 @@ export class VaultRetrievalApp {
   }
 
   private async drainPending(): Promise<void> {
-    // liveIndexer einmal snapshotten (vor dem ersten await darauf) — ein paralleles
-    // resolveAndReconnectEmbedder() könnte this.liveIndexer sonst über die awaits hinweg
-    // neu zuweisen → Update auf alter, buildIndex/persist auf neuer Instanz = stiller Verlust.
-    const li = this.liveIndexer;
-    const paths = this.pendingQueue.drain();
     // Mutate+build+persist serialisiert über runIndexOp (Fix 1) — analog den anderen drei Live-Pfaden.
     await this.runIndexOp(async () => {
+      if (this.unloaded || this.isSwitchingIndexDir) return;
+      // Indexer und Ordner erst hier greifen, nicht vor der Kette: ein Ordnerwechsel oder `resolveAndReconnectEmbedder` tauscht sie, während der Drain wartet.
+      // Danach einmal gesnapshottet, damit Update, `buildIndex` und `persist` auf derselben Instanz laufen.
+      const li = this.liveIndexer;
+      const dir = this.settings?.indexDir;
+      // Ersetzte ein Modellwechsel den Indexer im Lauf, trägt der Ersatz den Stand von vorher und schriebe ihn mit dem nächsten Ereignis zurück: neu säen.
+      const nachziehen = (index: VectorIndex): void => {
+        if (this.liveIndexer !== li && dir === this.settings?.indexDir) this.liveIndexer.init(index, li.stampsSnapshot());
+      };
+      // Erst hier herausnehmen: zwei überlappende Drains strichen sonst einander die laufenden Pfade aus `pending.json`.
+      const paths = this.pendingQueue.drain();
+      if (paths.length === 0) return;
+      let done: string[] = [];
+      const settled = new Set<string>();
       try {
         this.embeddingProgress.isEmbedding = true;
         // Vor dem Einbetten fragen wie `runHeal`: sperrt der Guard das Schreiben ohnehin (anderes Modell, Container unlesbar), wäre jede Anfrage vergeblich.
         const gate = await li.checkModelAgainstDisk("heal");
         if (!gate.allowed) throw new PersistBlockedError(gate.kind ?? "model-mismatch", gate.message ?? "Persist verweigert.");
         const failed: string[] = [];
+        // Zeilen, deren Stempel zum Stand auf der Platte passt, sind aktuell und werden nicht neu eingebettet; ein Nullvektor ist es trotz Stempel nicht.
+        const stamps = li.stampsSnapshot();
+        const rows = li.buildIndex();
+        const dead = new Set(findDeadVectorPaths(rows.paths, rows.vectors, rows.dim));
+        let embedded = 0;
         for (const path of paths) {
+          if (this.unloaded) break;
+          // Zwischenstand: Index und `pending.json` alle paar hundert Notizen, damit ein Schließen der App den Lauf nicht verliert.
+          if (embedded >= DRAIN_CHECKPOINT) {
+            embedded = 0;
+            try {
+              await li.persist("live");
+              this.index = li.buildIndex();   // vor `settle`: ein Neusäen dazwischen nähme sonst die alte Zeile
+              nachziehen(this.index);
+              this.indexHealthy = true;
+              this.drainBlock = null;
+              await this.adoptOwnIndexWrite();   // sonst lüde `maybeReload` den eigenen Stand als fremden
+              await this.pendingQueue.settle(done);
+              for (const p of done) settled.add(p);
+              done = [];
+              this.syncProgress();
+            } catch (e) {
+              // Viele leer gewordene Notizen am Anfang: ob der Lauf insgesamt schrumpft, entscheidet erst der Schluss-Schreibvorgang.
+              if (!(e instanceof PersistBlockedError && e.kind === "shrink")) throw e;
+            }
+          }
+          done.push(path);
+          // Seit dem Vormerken ausgeschlossen (Umbenennen, geänderte Einstellung): nicht einbetten.
+          if (isExcluded(this.app, this.settings?.exclude ?? [], path)) continue;
+          const now = this.stampOf(path);
+          const old = stamps.get(path);
+          if (now && old && old[0] === now[0] && old[1] === now[1] && !dead.has(path)) continue;
           let content: string;
           try { content = await readForEmbedding(this.app.vault.adapter, path); }
           catch { continue; /* Datei gelöscht oder unlesbar — überspringen */ }
           try {
-            const updated = await this.underEmbedOp("drain", () => li.update(path, content, this.stampOf(path)));
-            if (this.stampOf(path)) this.stampGap.stamped(path);
+            embedded++;
+            const updated = await this.underEmbedOp("drain", () => li.update(path, content, now));
+            if (now) this.stampGap.stamped(path);
             if (updated === "empty") this.emptyNotePaths.add(path); else this.emptyNotePaths.delete(path);
             this.drainFailedReported.delete(path);
           } catch (e) {
@@ -2377,6 +2652,7 @@ export class VaultRetrievalApp {
             // (`report.failed`), gemeldet einmal je Notiz, damit ein dauerhaft scheiternder Pfad nicht jede Minute eine Notice wirft.
             console.warn(`vault-rag: Drain konnte ${path} nicht einbetten`, e);
             failed.push(path);
+            done.pop();
           }
         }
         if (failed.length > 0) {
@@ -2386,30 +2662,26 @@ export class VaultRetrievalApp {
           for (const p of neu) this.drainFailedReported.add(p);
           if (neu.length > 0) new Notice(t("main.drainEmbedFailed", neu.length));
         }
-        // drain() hat in-memory bereits geleert; clear() nicht aufrufen —
-        // sonst gehen Paths verloren die während des await-Loops neu reinkamen.
+        // clear() nicht aufrufen: sonst gehen Pfade verloren, die während des Laufs neu reinkamen.
         // buildIndex ERST nach erfolgreichem persist (Begründung s. handleModify): ein geblockter
         // Persist lässt `this.index` unberührt, statt ihn mit einem fremden Modell zu stempeln.
         await li.persist("live");
         this.drainBlock = null;
-        // `drain()` leerte nur den Speicher: ohne diesen Schreibvorgang zeigt `pending.json` im gesyncten Index-Ordner weiter alle
-        // Pfade, und ein Neustart oder ein anderes Gerät bettet sie noch einmal ein. Einmal je Drain, mit dem Stand von jetzt
-        // (Pfade, die während des Laufs hineinkamen, bleiben).
-        await this.pendingQueue.flush();
         this.index = li.buildIndex();
+        nachziehen(this.index);
+        // Erst jetzt aus `pending.json` streichen: gescheiterte stehen per `addMany` wieder in der Liste, neu Hinzugekommene bleiben. Beim Entladen nur das Erledigte.
+        await this.pendingQueue.settle(this.unloaded ? done : paths);
         this.indexHealthy = true;
         this.syncProgress();
         this.refresh();
       } catch (e) {
         if (e instanceof PersistBlockedError) this.noteDrainBlock(e);
         else console.warn("vault-rag: Drain fehlgeschlagen", e);
-        // `drain()` hat die Liste schon geleert, und ein geblockter Persist (unreadable/
-        // shrink/model-mismatch) heißt, dass KEINE dieser Notizen auf der Platte gelandet
-        // ist — ohne Zurücklegen wären sie ersatzlos weg, und nichts trüge sie je wieder
-        // ein. Das trifft besonders den Auto-Heal-Restore, dessen Notice genau diese
-        // Nachbesserung zusagt: dort hängen dreistellig viele Pfade an einem einzigen Lauf.
-        // Erneutes Embedden der bereits im Speicher aktualisierten Notizen ist der Preis.
-        await this.pendingQueue.addMany(paths);
+        // Ein geblockter Persist (unreadable/shrink/model-mismatch) heißt, dass seit dem letzten Zwischenstand keine dieser Notizen
+        // auf der Platte gelandet ist: zurücklegen, sonst trüge sie nichts je wieder ein (besonders nach dem Auto-Heal-Restore).
+        // Was im Speicher schon neu ist, erkennt der nächste Lauf am Stempel und schreibt es ohne neue Anfrage.
+        await this.pendingQueue.addMany(paths.filter((p) => !settled.has(p)));
+        await this.pendingQueue.settle(paths);
         this.syncProgress();
       } finally {
         this.embeddingProgress.isEmbedding = false;
@@ -2432,7 +2704,7 @@ export class VaultRetrievalApp {
     return this.app.vault.getMarkdownFiles().filter(f => {
       const p = f.path;
       if (p.startsWith(".")) return false;
-      if (this.settings.exclude.some(e => p.startsWith(e))) return false;
+      if (isExcluded(this.app, this.settings.exclude, p)) return false;
       if (p.startsWith(this.settings.indexDir + "/")) return false;
       return true;
     });
@@ -2634,11 +2906,16 @@ export class VaultRetrievalApp {
       // zusätzlich die nicht erreichten Notizen (alte Zeilen) in die Warteschlange.
       const stempel = report.added > 0 && this.liveIndexer !== li && this.activeEmbeddingEndpoint !== null && this.embeddingModelInUse !== plan.model
         ? this.embeddingModelInUse || undefined : undefined;
-      if (stempel) this.index.manifest.embedding_model = stempel;
       // Kehrte der Endpunkt zum Modell des Plans zurück (A→B→A), steht der Endzustand auf dem Namen des Plans, die Zeilen dazwischen stammen aber von B: `report.modelSwitched`
       // meldet es, die Notizen im Fenster der anderen Modelle (mit einer Notiz Rand, weil ein Wechsel mitten in einer Gruppe liegen kann) gehen in die Warteschlange.
       const zwischen = report.modelSwitched && !stempel && ersteAndere >= 0 ? allPaths.slice(Math.max(0, ersteAndere - 1), letzteAndere + 1) : [];
       const nachzubetten = stempel ? [...new Set([...allPaths.slice(0, altBis), ...(report.cancelled ? allPaths.slice(erreicht) : []), ...report.kept])] : [...zwischen];
+      // Was der Drain neu rechnen soll, verliert den Stempel schon im Container: sonst hielte er die Zeile für aktuell, auch nach einem Neustart oder auf einem anderen Gerät.
+      const ohneStempel = li.stampsSnapshot();
+      let verworfen = false;
+      for (const p of [...nachzubetten, ...report.failed]) verworfen = ohneStempel.delete(p) || verworfen;
+      if (verworfen) li.init(this.index, ohneStempel);
+      if (stempel) this.index.manifest.embedding_model = stempel;
       // Totalausfall: keine Notiz neu gerechnet. Ein Schreiben gäbe dem alten Stand ein neues `built_at`, und das ist das Alter, nach dem die Auto-Heilung eine Sicherung
       // beurteilt (`decideHealWrite`); dazu entstünde eine Sicherung ohne neuen Inhalt. Ist die Platte unlesbar oder fremd, wird wie bisher geschrieben.
       const nichtsNeues = !report.cancelled && report.added === 0 && report.failed.length > 0 && (await li.checkModelAgainstDisk("heal")).allowed;
@@ -2783,14 +3060,14 @@ export class VaultRetrievalApp {
   /** Gescheiterte Notizen für den Nachzug vormerken. Der Lauf kann einen Pfad nennen, den er nicht als Auftrag hatte (neuer Name einer während eines Modellwechsels umbenannten
    *  Notiz); vorgemerkt wird, was es als Datei gibt. */
   private async queueFailedNotes(failed: readonly string[]): Promise<void> {
-    const retry = failed.filter((p) => !p.startsWith(".") && this.app.vault.getAbstractFileByPath(p) !== null);
+    const retry = failed.filter((p) => !p.startsWith(".") && this.app.vault.getFileByPath(p) !== null);
     if (retry.length > 0) await this.pendingQueue.addMany(retry);
   }
 
   /** Nach einem gehaltenen Voll-Reindex bleibt der Suchindex, wie er ist, und der Indexer wird wieder aus ihm gesät, mit den Stempeln von vor dem Lauf. Ohne Suchindex
    *  (nie geladen) bleibt die Sperre des Kits; war der Indexer vor dem Lauf nicht bereit, ist er es wieder nicht. */
   private reseedFromSearchIndex(vorher: { stamps: Map<string, [number, number]>; ready: boolean }): void {
-    if (this.index) this.liveIndexer.init(this.index, vorher.stamps);
+    if (this.index) this.liveIndexer.init(this.index, withoutQueued(vorher.stamps, this.pendingQueue));
     if (!vorher.ready) this.liveIndexer.markUnready();   // `reindexAll` und `init` machen ihn bereit
   }
 
@@ -2805,7 +3082,7 @@ export class VaultRetrievalApp {
     if (!index || !li.isReady() || !this.indexHealthy) return nichts;
     if (this.isSwitchingIndexDir || this.indexOpsRunning > 0 || this.embeddingProgress.isEmbedding) return nichts;
     if (this.vaultMarkdownPaths().length === 0) return nichts;   // Vault noch nicht geladen: „alles fehlt“ ist dann keine Beobachtung
-    const fileExists = (p: string) => this.app.vault.getAbstractFileByPath(p) !== null;
+    const fileExists = (p: string) => this.app.vault.getFileByPath(p) !== null;
     const gone = index.paths.filter((p) => !fileExists(p));
     const obs = this.deadRows.observe(gone, fileExists);
     if (obs.due.length === 0) return { removed: 0, waiting: obs.waiting, refused: false };
@@ -2820,7 +3097,7 @@ export class VaultRetrievalApp {
         const gate = await li.checkModelAgainstDisk("heal");
         if (!gate.allowed) return;
         // Zwischen Beobachtung und Schreiben kann eine Datei zurückgekehrt sein (Sync, Umbenennen zurück): nur wer noch fehlt.
-        const still = obs.due.filter((p) => this.app.vault.getAbstractFileByPath(p) === null);
+        const still = obs.due.filter((p) => this.app.vault.getFileByPath(p) === null);
         for (const p of still) { li.remove(p); this.stampGap.stamped(p); this.emptyNotePaths.delete(p); }
         // buildIndex ERST nach erfolgreichem persist (wie handleDelete): ein geblockter Persist darf `this.index` nicht umschreiben.
         await li.persist("heal");
@@ -2894,15 +3171,16 @@ export class VaultRetrievalApp {
     this.embeddingProgress.reindex = { done: 0, total: embeddable.length };
     this.updateStatusBar();
     try {
+      const gelesen = new Map<string, [number, number] | undefined>();
       const report = await this.underEmbedOp("heal", () => this.whileRunning(li, () => li.healMissing(
         embeddable,
-        (p) => readForEmbedding(this.app.vault.adapter, p),
+        (p) => { gelesen.set(p, this.stampOf(p)); return readForEmbedding(this.app.vault.adapter, p); },
         (done, _indexed, tot) => {
           this.embeddingProgress.reindex = { done, total: tot };
           this.updateStatusBar();
           notice.setMessage(t("main.healingProgress", done, tot));
         },
-        (p) => this.stampOf(p),
+        (p) => gelesen.get(p),
       )));
       // Leer-Set aktualisieren: bekannte Leere bleiben, frisch entdeckte kommen dazu.
       this.emptyNotePaths = new Set([...knownEmpty, ...report.skippedEmpty]);
@@ -3097,10 +3375,13 @@ export class VaultRetrievalApp {
     return this.settings.mcpToken;
   }
 
-  private mcpSecretId(): string { return secretIdFor(this.manifest.id, "mcp-token"); }
+  private mcpSecretId(): string { return secretIdWithin(this.manifest.id, "mcp-token", this.settings.vaultSalt); }
   private mcpSecretStore() { return secretStorageAvailable(this.app) ? obsidianSecretStore(this.app) : null; }
   /** Legt ein Token in den Schlüsselbund und merkt, was die Datei tragen darf (nie das Token, solange er es hält). */
   private storeMcpToken(token: string): void {
+    // Ein neues Token gehört der festen Kennung, die alte wird nicht mehr zurückgeholt.
+    this.settings.mcpTokenSecretId = this.mcpSecretId();
+    this.settings.mcpTokenPreviousSecretId = "";
     const r = persistSecretValue(token, this.mcpSecretStore(), this.mcpSecretId());
     if (r.error) console.warn("vault-retrieval: MCP-Token im Schluesselbund:", r.error);
     this.settings.mcpToken = r.value;
@@ -3167,7 +3448,7 @@ export class VaultRetrievalApp {
         (rel) => this.app.vault.getFileByPath(normalizePath(rel)) !== null,
         (rel) => this.app.vault.adapter.read(rel),
       );
-      const tools = new McpTools(this.facadeFor("mcp"));
+      const tools = new McpTools(this.facadeFor("mcp"), linkStructure(this.app, () => this.settings.exclude));
       const r = await startVaultMcpHost({
         port: this.settings.mcpPort, token, tools, version: this.manifest.version, searchPorts,
         onError: (e) => console.warn("vault-rag: MCP-Anfrage fehlgeschlagen", e),
@@ -3206,7 +3487,10 @@ export class VaultRetrievalApp {
   }
 
   async saveSettings() {
-    await this.saveData({ ...this.settings, mcpToken: this.mcpTokenInFile });
+    const functions = this.settings.functions;
+    await this.saveData({ ...this.settings, functions: functions ?? {}, ...smartApplyMirror(functions), mcpToken: this.mcpTokenInFile });
+    // Was jetzt auf der Platte steht, ist das Ziel eines Zurücksetzens (auch während eine frühere Wahl noch auflöst).
+    for (const [id, state] of Object.entries(this.choiceWrites ?? {})) state.saved = functionChoice(functions, id);
     // Modell, Denkstufe und Endpunkt stehen in den Einstellungen: die Modellzeilen der offenen Hubs folgen jeder Änderung.
     this.refreshModelBars();
   }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { RequestSettings } from "../../../kit/sampling-profiles";
 import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
@@ -7,6 +7,7 @@ import { t as uebersetze } from "../../../kit/i18n";
 import { VAULT_RETRIEVAL_STRINGS_EN as EN, VAULT_RETRIEVAL_STRINGS_DE as DE } from "../strings";
 import { effectivePrompt, isShippedPrompt } from "../../../kit/prompt-override";
 import type { EndpointChoice } from "../../../kit/endpoint-source";
+import { functionChoice, sanitizeFunctionChoices, withFunctionChoice, type FunctionChoices } from "../../../kit/llm-settings";
 import { canonVaultDir } from "../../../kit/vault-path";
 
 /** Obsidian-freie Settings-Wahrheit: Interface, Defaults, Endpoint-Migration.
@@ -40,6 +41,8 @@ export interface VaultRagSettings {
   contextCharBudget: number;
   chatSystemPrompt: string;
   chatInputPosition: "bottom" | "top";
+  /** Aufbau der Einstellungsseite (`jump` | `pages` | `single`). */
+  settingsLayout: string;
   enterSends: boolean;
   /** Ordner der vergangenen Chats im Vault; leer = `<Plugin-Name>/Chats` (der Speicher prüft ihn, Kit `chat-archive`). */
   chatFolder: string;
@@ -51,9 +54,8 @@ export interface VaultRagSettings {
   smartApplyEnabled: boolean;
   /** Vorlagen-Ordner für Smart Apply. Leer = der Vorlagenordner von Obsidian (Regel „keine Doppelungen“, E10); ein gespeicherter Wert übersteuert ihn. */
   templateDir: string;
-  smartApplyModel: string;
-  /** Endpunkt des LLM Endpoint Managers, den Smart Apply statt des Chat-Endpunkts nimmt; leer = folgt dem Chat. Ohne Manager ohne Wirkung. */
-  smartApplyEndpoint: string;
+  /** Eigene Wahl je Funktion (`smart-apply`: Endpunkt und Modell; `reformat`: Modell). Fehlt der Eintrag, gilt die Wahl des Chats; ohne Manager bleibt der Endpunkt ohne Wirkung. */
+  functions?: FunctionChoices;
   /** Budget des PLUGINS fuer Smart Apply (`max_tokens`); das Kit kann es auf die Reserve der
    *  Familie anheben. Die uebrigen Sampling-Werte stehen in `request`. */
   smartApplyMaxTokens: number;
@@ -75,6 +77,10 @@ export interface VaultRagSettings {
   mcpEnabled: boolean;
   mcpPort: number;
   mcpToken: string;
+  /** Salz der Schlüsselbund-Kennung (`ensureVaultSalt`) und die Kennungen des MCP-Tokens (`adoptLinkedSecret`); keine Geheimnisse. */
+  vaultSalt: string;
+  mcpTokenSecretId: string;
+  mcpTokenPreviousSecretId: string;
   /** Anfrage-Profile (Kit `sampling-profiles`): Ueberschreibungen je Modus × Familie, Denk-Stufe
    *  je Modus, Stufenwahl im Chat. Ersetzt die Regler `chatTemperature`, `suppressThinking`,
    *  `smartApplyTemperature` und `smartApplySuppressThinking`. */
@@ -204,14 +210,13 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   chatSystemPrompt: "",
   chatInputPosition: "bottom",
   enterSends: true,
+  settingsLayout: "jump",
   chatFolder: "",
   chatKeep: 0,
   allowObsidianLinks: false,
   allowLocalImages: false,
   smartApplyEnabled: false,
   templateDir: "",
-  smartApplyModel: "",
-  smartApplyEndpoint: "",
   smartApplyMaxTokens: 4096,
   smartApplyDefaultMode: "deterministisch",
   reformatPresets: [],
@@ -226,6 +231,9 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   mcpEnabled: false,
   mcpPort: 8123,
   mcpToken: "",
+  vaultSalt: "",
+  mcpTokenSecretId: "",
+  mcpTokenPreviousSecretId: "",
   request: { overrides: {}, thinking: {}, lastOnLevel: {}, levelPickerInChat: false },
 };
 
@@ -259,4 +267,36 @@ export function countExcluded(paths: readonly string[], entries: readonly string
   let n = 0;
   for (const p of paths) if (prefixes.some((e) => p.startsWith(e))) n++;
   return n;
+}
+
+/** Kennungen der Funktionen mit eigener Modellwahl (`VaultRagSettings.functions`). */
+export const FUNCTION_SMART_APPLY = "smart-apply";
+export const FUNCTION_REFORMAT = "reformat";
+
+/** Die früheren Felder. Sie bleiben in `data.json` als Spiegel von `functions["smart-apply"]` ({@link smartApplyMirror}), solange Geräte
+ *  mit älterer Version dieselbe Datei lesen und schreiben. */
+type LegacySmartApply = { smartApplyEndpoint?: unknown; smartApplyModel?: unknown };
+
+export function smartApplyMirror(functions: FunctionChoices | undefined): { smartApplyEndpoint: string; smartApplyModel: string } {
+  const choice = functionChoice(functions, FUNCTION_SMART_APPLY);
+  return { smartApplyEndpoint: choice.endpointId ?? "", smartApplyModel: choice.model ?? "" };
+}
+
+/** Liest die Wahl je Funktion. Trägt die Datei eines der früheren Felder, gewinnen sie über `functions["smart-apply"]`: diese Version
+ *  schreibt beide immer gleich, ein Unterschied stammt also von einem Gerät mit älterer Version. Im Speicher werden die Altfelder
+ *  entfernt. Ändert `settings` an Ort und Stelle. */
+export function adoptFunctionChoices(settings: VaultRagSettings): void {
+  const legacy = settings as VaultRagSettings & LegacySmartApply;
+  let functions = sanitizeFunctionChoices(legacy.functions);
+  const { smartApplyEndpoint, smartApplyModel } = legacy;
+  if (typeof smartApplyEndpoint === "string" || typeof smartApplyModel === "string") {
+    functions = withFunctionChoice(functions, FUNCTION_SMART_APPLY, {
+      endpointId: typeof smartApplyEndpoint === "string" ? smartApplyEndpoint : "",
+      model: typeof smartApplyModel === "string" ? smartApplyModel : "",
+    });
+  }
+  delete legacy.smartApplyEndpoint;
+  delete legacy.smartApplyModel;
+  if (functions === undefined) delete legacy.functions;
+  else legacy.functions = functions;
 }

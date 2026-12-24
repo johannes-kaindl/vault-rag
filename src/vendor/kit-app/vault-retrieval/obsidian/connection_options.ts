@@ -1,5 +1,7 @@
-// vendored from obsidian-kit@0.161.1, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { EndpointSourceResult } from "../../../kit/endpoint-source";
+import { functionChoice, withFunctionChoice } from "../../../kit/llm-settings";
+import { FUNCTION_SMART_APPLY } from "../core/settings_core";
 import type { LlmConnectionOptions } from "../../../kit-obsidian/llm-connection";
 import type { VaultRagSettings } from "../core/settings_core";
 import { MODE_CHAT, MODE_SMART_APPLY, MODE_REFORMAT, PLUGIN_MODES } from "../core/request_profile";
@@ -27,6 +29,10 @@ export function chatConnectionOptions(h: ChatConnectionHost): LlmConnectionOptio
     pluginId: h.pluginId,
     caller: "vault-retrieval",
     capability: "chat",
+    // Zusage: Text geht nur an den gewählten Endpunkt. Fällt er aus (abgeschaltet, gelöscht, ohne Schlüssel), springt keiner ein (`strictChoice`).
+    strictChoice: true,
+    // Claude (native Messages-API) nur auf ausdrückliche Wahl: „Automatisch“ fragt den Manager nur nach `http`.
+    transports: { anthropic: "explicit" },
     otherEndpoints: () => h.settings().embeddingEndpoints,
     mode: MODE_CHAT,
     // Der Abschnitt „Anfrage“ zeigt alle drei Modi dieses Plugins (Chat, Smart Apply, Umformen).
@@ -54,20 +60,17 @@ export function chatConnectionOptions(h: ChatConnectionHost): LlmConnectionOptio
 }
 
 /** Die Verbindung für Smart Apply mit eigenem Endpunkt: dieselben Listen, Schlüssel und Anfrage-Profile wie der Chat, aber eine eigene Wahl
- *  (`smartApplyEndpoint`/`smartApplyModel`). Sie wird nur benutzt, solange ein Endpunkt gewählt und ein Manager da ist; sonst folgt Smart Apply der Chat-Verbindung. */
+ *  (Eintrag `smart-apply` in `functions`). Sie wird nur benutzt, solange ein Endpunkt gewählt und ein Manager da ist; sonst folgt Smart Apply der Chat-Verbindung. */
 export function smartApplyConnectionOptions(h: ChatConnectionHost): LlmConnectionOptions {
   const chat = chatConnectionOptions(h);
   return {
     ...chat,
     mode: MODE_SMART_APPLY,
-    getSettings: () => {
-      const s = h.settings();
-      return { ...chat.getSettings(), choice: { ...(s.smartApplyEndpoint ? { endpointId: s.smartApplyEndpoint } : {}), ...(s.smartApplyModel ? { model: s.smartApplyModel } : {}) } };
-    },
+    getSettings: () => ({ ...chat.getSettings(), choice: functionChoice(h.settings().functions, FUNCTION_SMART_APPLY) }),
     persist: (patch) => {
       const s = h.settings();
       if (patch.endpoints) s.chatEndpoints = patch.endpoints;
-      if (patch.choice) { s.smartApplyEndpoint = patch.choice.endpointId ?? ""; s.smartApplyModel = patch.choice.model ?? ""; }
+      if (patch.choice) s.functions = withFunctionChoice(s.functions, FUNCTION_SMART_APPLY, patch.choice);
       if (patch.request) s.request = patch.request;
       return h.save();
     },

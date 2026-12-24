@@ -352,6 +352,16 @@ const W48_PUNKTE = [
   "modelInfo: Kontrolle - ein antwortender Endpunkt liefert die Details sofort",
 ] as const;
 
+/** Vorlagen-Befehle (Welle 50): „Vorlage annotieren“ (Stub statt Modell) und „Vorlage aus Notizen ableiten“ (ohne Modell). `--only vorlagen` fährt nur sie. */
+const VORLAGEN_PUNKTE = [
+  "Vorlage annotieren: die Vorschau zeigt Hinweise, vor „Anwenden“ ist die Datei unverändert",
+  "Vorlage annotieren: „Anwenden“ ergänzt %%-Hinweis je Überschrift und # Kommentar je Eigenschaft, jede Originalzeile bleibt",
+  "Vorlage annotieren: „Rückgängig“ stellt die Datei byte-genau wieder her",
+  "Vorlage annotieren: Kontrolle - eine Notiz außerhalb des Vorlagen-Ordners bekommt einen Hinweis statt der Vorschau",
+  "Vorlage ableiten: Vorschau aus drei Notizen desselben Typs, ohne Anfrage an ein Modell",
+  "Vorlage ableiten: „Anwenden“ legt die Vorlage im Vorlagen-Ordner an, die Quellnotizen bleiben",
+] as const;
+
 /** Soll-Liste aller Prüfpunkte (der Nenner der Bilanz): ein Name, der hier fehlt, lässt `createBilanz` werfen; ein
  *  Punkt, der nie aufgezeichnet wird, zählt als „nichts gemessen“. */
 /** Die übrigen Punkte lesen die flach gelegten Seiten (`openSettings`); dieser eine fährt die Übersicht, wie der Nutzer sie sieht. */
@@ -432,6 +442,7 @@ const PUNKTE = [
   ...Object.values(STREAM_PUNKTE),
   ...Object.values(W27_PUNKTE),
   ...Object.values(W28_PUNKTE),
+  ...VORLAGEN_PUNKTE,
 ] as const;
 
 // --- Prüfpunkte -------------------------------------------------------------
@@ -450,7 +461,7 @@ let bilanz: Bilanz = createBilanz({ punkte: PUNKTE });
 
 /** Sektionen, die `--only` einzeln wählbar macht: beide laufen gegen eigene Fake-Server auf der Node-Seite und
  *  schicken nichts an die Fixture-Endpunkte (:1234/:11434). Alles andere ist der Rest (ohne `--only`). */
-const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE } as const;
+const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE } as const;
 type NurSektion = keyof typeof NUR_SEKTIONEN;
 
 type StubHandle = Awaited<ReturnType<typeof startLlmStub>>;
@@ -714,6 +725,117 @@ async function messeW48(main: Cdp): Promise<void> {
       p.pendingQueue.drain(); await p.pendingQueue.load();
       p.setEmbeddingPaused(g.paused);
       return true;`).catch((e) => console.log(`  ! Zurückschreiben nach den Welle-48-Punkten: ${String(e)}`));
+  }
+}
+
+async function messeVorlagen(main: Cdp): Promise<void> {
+  const [vPreview, vApply, vUndo, vKontrolle, dPreview, dApply] = VORLAGEN_PUNKTE;
+  const P = JSON.stringify(PLUGIN_ID);
+  const VORLAGE = "Templates/Smoke annotate.md";
+  const AUSSEN = "Notes/Smoke outside.md";
+  const QUELLEN = [1, 2, 3].map((i) => `Notes/Smoke derive ${i}.md`);
+  const ABGELEITET = "Templates/smokederive.md";
+  const original = "---\ntype: smokeannot\nstatus: draft\n---\n# Title\n\n## Agenda\nbefore the meeting\n\n## Notes\n";
+  const satz = (name: string) => `SMOKE ${name}`;
+  const stub = await startLlmStub({
+    models: ["fake-vorlage"],
+    antwort: () => JSON.stringify({ headings: { h1: satz("h1"), h2: satz("h2"), h3: satz("h3") }, frontmatter: { type: satz("type"), status: satz("status") } }),
+  });
+  const gesichert = await main.evaluate<{ chat: string; dir: string; smart: boolean }>(`
+    const p = app.plugins.plugins[${P}];
+    return { chat: JSON.stringify(p.settings.chatEndpoints), dir: p.settings.templateDir, smart: p.settings.smartApplyEnabled };`);
+  const shotDir = process.env.SMOKE_SHOT_DIR;
+  const bild = async (name: string) => { if (shotDir) writeFileSync(`${shotDir}/${name}.png`, await capture(main)); };
+  const schreibe = (pfad: string, text: string) => `
+    { const a = app.vault.adapter; const alt = app.vault.getAbstractFileByPath(${JSON.stringify(pfad)}); if (alt) await app.vault.delete(alt); await app.vault.create(${JSON.stringify(pfad)}, ${JSON.stringify(text)}); }`;
+  const oeffne = (pfad: string, befehl: string) => `
+    document.querySelectorAll(".notice").forEach(n => n.remove());
+    await app.workspace.getLeaf(false).openFile(app.vault.getAbstractFileByPath(${JSON.stringify(pfad)}), { state: { mode: "source" } });
+    await new Promise(r => setTimeout(r, 600));
+    app.commands.executeCommandById(${P} + ":${befehl}");
+    return true;`;
+  const modal = `(() => {
+    const m = document.querySelector(".vault-rag-reformat-modal");
+    if (!m) return null;
+    const apply = m.querySelector(".modal-button-container button.mod-cta");
+    if (!apply || apply.disabled) return null;
+    return { titel: m.querySelector("h2")?.textContent ?? "", label: m.querySelector(".vault-rag-reformat-label")?.textContent ?? "", quelle: m.querySelector(".vault-rag-reformat-original")?.textContent ?? "", ergebnis: m.querySelector(".vault-rag-reformat-result")?.textContent ?? "" };
+  })()`;
+  const klickeAnwenden = `document.querySelector(".vault-rag-reformat-modal .modal-button-container button.mod-cta").click(); await new Promise(r => setTimeout(r, 1200)); return true;`;
+  const lies = (pfad: string) => main.evaluate<string | null>(`return (await app.vault.adapter.exists(${JSON.stringify(pfad)})) ? await app.vault.adapter.read(${JSON.stringify(pfad)}) : null;`);
+  try {
+    await main.evaluate(`
+      const p = app.plugins.plugins[${P}];
+      p.settings.smartApplyEnabled = true; p.settings.templateDir = "Templates";
+      p.settings.chatEndpoints = [{ url: ${JSON.stringify(stub.url)}, model: "fake-vorlage" }]; await p.saveSettings(); p.llm.invalidate(); await p.llm.resolve();
+      ${schreibe(VORLAGE, original)}
+      ${schreibe(AUSSEN, original)}
+      await new Promise(r => setTimeout(r, 800)); return true;`);
+
+    await main.evaluate(oeffne(VORLAGE, "annotate-template"));
+    const vor = await pollUntil<{ titel: string; ergebnis: string }>(main, `return ${modal};`, 30_000, 300);
+    if (!vor) { for (const n of [vPreview, vApply, vUndo]) unmeasured(n, "die Vorschau wurde nicht anwendbar (30 s)"); }
+    else {
+      await bild("vorlage-annotieren-vorschau");
+      const stand = await lies(VORLAGE);
+      record(vPreview, vor.ergebnis.includes("%% SMOKE h1 %%") && vor.ergebnis.includes("# SMOKE type") && stand === original,
+        `Titel ${JSON.stringify(vor.titel)}, Hinweis in der Vorschau: ${vor.ergebnis.includes("%% SMOKE h1 %%")}, Datei unverändert: ${stand === original}`);
+      await main.evaluate(klickeAnwenden);
+      // Offene Notiz: der Schreibzug geht über den Editor und steht erst nach dessen Speichern auf der Platte.
+      await pollUntil(main, `return (await app.vault.adapter.read(${JSON.stringify(VORLAGE)})).includes("%% SMOKE h1 %%") || null;`, 15_000, 300);
+      const neu = (await lies(VORLAGE)) ?? "";
+      await bild("vorlage-annotieren-angewendet");
+      let i = 0;
+      const zeilen = neu.split("\n");
+      const erhalten = original.split("\n").every((o) => { while (i < zeilen.length && !(zeilen[i] === o || (o !== "" && zeilen[i]!.startsWith(`${o} # SMOKE `)))) i++; return i++ < zeilen.length; });
+      const ueberschriften = ["h1", "h2", "h3"].every((h) => neu.includes(`%% SMOKE ${h} %%`));
+      const eigenschaften = neu.includes("type: smokeannot # SMOKE type") && neu.includes("status: draft # SMOKE status");
+      record(vApply, erhalten && ueberschriften && eigenschaften, `Originalzeilen erhalten: ${erhalten}, Hinweise je Überschrift: ${ueberschriften}, Kommentare je Eigenschaft: ${eigenschaften}`);
+      const knopf = (await pollUntil<boolean>(main, `
+        const b = [...document.querySelectorAll(".notice button")].find(x => ${JSON.stringify([EN["smartApply.undo"], DE["smartApply.undo"]])}.includes(x.textContent));
+        if (!b) return null; b.click(); return true;`, 15_000, 300)) === true;
+      await pollUntil(main, `return (await app.vault.adapter.read(${JSON.stringify(VORLAGE)})) === ${JSON.stringify(original)} || null;`, 15_000, 300);
+      const zurueck = await lies(VORLAGE);
+      record(vUndo, knopf && zurueck === original, `Rückgängig-Knopf im Hinweis: ${knopf}, Datei byte-gleich: ${zurueck === original}`);
+    }
+
+    await main.evaluate(oeffne(AUSSEN, "annotate-template"));
+    await main.evaluate(`await new Promise(r => setTimeout(r, 900)); return true;`);
+    const aussen = await main.evaluate<{ modal: boolean; hinweis: string }>(`
+      return { modal: !!document.querySelector(".vault-rag-reformat-modal"), hinweis: [...document.querySelectorAll(".notice")].map(n => n.textContent).join(" | ") };`);
+    record(vKontrolle, !aussen.modal && aussen.hinweis !== "" && (await lies(AUSSEN)) === original, `Vorschau offen: ${aussen.modal}, Hinweis ${JSON.stringify(aussen.hinweis)}`);
+
+    await main.evaluate(`
+      ${QUELLEN.map((q, i) => schreibe(q, `---\ntype: smokederive\nowner: p${i}\n---\n## Goal\ntext ${i}\n\n## Status\nmore ${i}\n`)).join("\n")}
+      await new Promise(r => setTimeout(r, 1500)); return true;`);
+    const vorher = stub.anfragen().filter((a) => a.route === "chat").length;
+    const quellenVor = await Promise.all(QUELLEN.map(lies));
+    await main.evaluate(oeffne(QUELLEN[0]!, "derive-template"));
+    const d = await pollUntil<{ titel: string; label: string; quelle: string; ergebnis: string }>(main, `return ${modal};`, 30_000, 300);
+    if (!d) { for (const n of [dPreview, dApply]) unmeasured(n, "die Vorschau wurde nicht anwendbar (30 s)"); }
+    else {
+      await bild("vorlage-ableiten-vorschau");
+      const nachfragen = stub.anfragen().filter((a) => a.route === "chat").length - vorher;
+      record(dPreview, nachfragen === 0 && d.ergebnis.includes("## Goal") && d.ergebnis.includes("## Status") && d.ergebnis.includes("owner") && d.label.includes("3"),
+        `Label ${JSON.stringify(d.label)}, Ergebnis mit Goal/Status/owner: ${d.ergebnis.includes("## Goal")}/${d.ergebnis.includes("## Status")}/${d.ergebnis.includes("owner")}, Modellanfragen ${nachfragen}`);
+      await main.evaluate(klickeAnwenden);
+      await main.evaluate(`await new Promise(r => setTimeout(r, 800)); return true;`);
+      await bild("vorlage-abgeleitet");
+      const neu = (await lies(ABGELEITET)) ?? "";
+      const quellenNach = await Promise.all(QUELLEN.map(lies));
+      record(dApply, neu.includes("## Goal") && neu.includes("## Status") && JSON.stringify(quellenNach) === JSON.stringify(quellenVor),
+        `${ABGELEITET}: ${neu.length} Zeichen, Quellen unverändert: ${JSON.stringify(quellenNach) === JSON.stringify(quellenVor)}`);
+    }
+  } finally {
+    await stub.stop();
+    await main.evaluate(`
+      const p = app.plugins.plugins[${P}]; const g = ${JSON.stringify(gesichert)};
+      document.querySelector(".vault-rag-reformat-modal")?.closest(".modal-container")?.querySelector(".modal-header-button")?.click();
+      document.querySelectorAll(".notice").forEach(n => n.remove());
+      app.workspace.detachLeavesOfType("markdown");
+      for (const f of ${JSON.stringify([VORLAGE, AUSSEN, ABGELEITET, ...QUELLEN])}) { const x = app.vault.getAbstractFileByPath(f); if (x) await app.vault.delete(x); }
+      p.settings.chatEndpoints = JSON.parse(g.chat); p.settings.templateDir = g.dir; p.settings.smartApplyEnabled = g.smart; await p.saveSettings(); p.llm.invalidate();
+      return true;`).catch((e) => console.log(`  ! Zurückschreiben nach den Vorlagen-Punkten: ${String(e)}`));
   }
 }
 
@@ -1086,7 +1208,7 @@ async function main(): Promise<void> {
       apiKeys.join(", "));
     const toolNames = (probe.tools ?? []).map(d => d.name);
     record("tools() liefert search und related als Definitionen, executeTool() antwortet als Wert",
-      JSON.stringify(toolNames) === JSON.stringify(["semantic_search", "related_notes"])
+      JSON.stringify(toolNames) === JSON.stringify(["semantic_search", "related_notes", "note_links", "orphan_notes", "central_notes"])
         && (probe.tools ?? []).every(d => d.writes === false && d.parameters?.type === "object")
         && probe.toolExec?.ok === true && (probe.toolBad as { reason?: string } | null)?.reason === "unknown-tool",
       `tools ${toolNames.join(", ")} · related_notes ok=${String(probe.toolExec?.ok)} · unbekannt → ${String((probe.toolBad as { reason?: string } | null)?.reason)}`);
@@ -1372,6 +1494,8 @@ async function main(): Promise<void> {
         `gewählt „${menu.gewaehlt ?? "—"}“ · aktiv „${menu.aktiv ?? "—"}“ · sichtbar ${menu.sichtbar}`);
     }
 
+    // Seit dem Kit mit Sprungmenü ist „jump“ die Vorgabe; die Punkte lesen die Unterseiten-Fassung.
+    await main.evaluate(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; p.settings.settingsLayout = "pages"; await p.saveSettings(); return true;`);
     // --- 0. Unterseiten-Navigation der Übersicht, VOR dem Flachlegen ---------
     {
       const eins = await oeffnePluginEinstellungen(main, PLUGIN_ID);
@@ -2446,19 +2570,19 @@ async function main(): Promise<void> {
     if (nur === null) {
       const tok = await main.evaluate<Record<string, unknown>>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
-        const id = "${PLUGIN_ID}-mcp-token";
-        const vorher = app.secretStorage.getSecret(id) || "";
-        p.settings.mcpToken = ""; p.mcpTokenInFile = ""; app.secretStorage.setSecret(id, "");
+        const id = () => p.settings.mcpTokenSecretId;   // Kennung mit Vault-Salz (Kit, Welle 50); ein neues Token wechselt auf die feste Kennung
+        const vorher = app.secretStorage.getSecret(id()) || "";
+        p.settings.mcpToken = ""; p.mcpTokenInFile = ""; app.secretStorage.setSecret(id(), "");
         const t1 = p.ensureMcpToken();
         await p.saveSettings();
         const file1 = JSON.parse(await app.vault.adapter.read(app.vault.configDir + "/plugins/" + ${JSON.stringify(PLUGIN_ID)} + "/data.json")).mcpToken;
-        const store1 = app.secretStorage.getSecret(id) || "";
+        const store1 = app.secretStorage.getSecret(id()) || "";
         await p.rotateMcpToken();
         const t2 = p.settings.mcpToken;
         const file2 = JSON.parse(await app.vault.adapter.read(app.vault.configDir + "/plugins/" + ${JSON.stringify(PLUGIN_ID)} + "/data.json")).mcpToken;
-        const store2 = app.secretStorage.getSecret(id) || "";
+        const store2 = app.secretStorage.getSecret(id()) || "";
         // aufraeumen: Fixture-Zustand = kein Token
-        p.settings.mcpToken = ""; p.mcpTokenInFile = ""; app.secretStorage.setSecret(id, "");
+        p.settings.mcpToken = ""; p.mcpTokenInFile = ""; app.secretStorage.setSecret(id(), "");
         await p.saveSettings();
         return { vorher, t1, file1, store1, t2, file2, store2 };
       `);
@@ -3953,6 +4077,15 @@ async function main(): Promise<void> {
             } catch {}
             return window.__w14Send.apply(this, arguments);
           };
+          // Seit dem Kit-Transport über fetch (Welle 50) streamt der Chat ohne XHR; beide Wege werden abgegriffen.
+          window.__w14Fetch = window.fetch;
+          window.fetch = function (url, init) {
+            try {
+              const j = JSON.parse(String(init?.body));
+              if (j && Array.isArray(j.messages)) { window.__w14Bodies.push(j); return Promise.resolve(new Response("data: [DONE]\\n\\n", { status: 200, headers: { "content-type": "text/event-stream" } })); }
+            } catch {}
+            return window.__w14Fetch.apply(this, arguments);
+          };
           return true;`);
         // Chat ueber die Oberflaeche.
         await main.evaluate(`
@@ -4059,7 +4192,8 @@ async function main(): Promise<void> {
       } finally {
         await main.evaluate(`
           if (window.__w14Send) XMLHttpRequest.prototype.send = window.__w14Send;
-          delete window.__w14Send; delete window.__w14Bodies;
+          if (window.__w14Fetch) window.fetch = window.__w14Fetch;
+          delete window.__w14Fetch; delete window.__w14Send; delete window.__w14Bodies;
           const m = document.querySelector(".vault-rag-reformat-result")?.closest(".modal");
           const d = m && [...m.querySelectorAll("button")].find(b => /verwerf|discard/i.test(b.textContent || ""));
           if (d) d.click();
@@ -4806,6 +4940,15 @@ async function main(): Promise<void> {
       unmeasured(LADEN_PUNKT, `Neuladen nicht messbar: ${String(e)} — nichts gemessen`);
     }
     } // Ende nachlauf
+
+    // --- 8d. Vorlagen-Befehle (Welle 50) -------------------------------------------------------------------------
+    if (laeuft("vorlagen")) {
+      try {
+        await messeVorlagen(main);
+      } catch (e) {
+        for (const n of VORLAGEN_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
+      }
+    }
 
   } finally {
     await zustand.schliesse();

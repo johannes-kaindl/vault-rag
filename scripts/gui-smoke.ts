@@ -102,6 +102,7 @@ import { VAULT_RETRIEVAL_STRINGS_EN as EN, VAULT_RETRIEVAL_STRINGS_DE as DE } fr
 import { LLM_CONNECTION_STRINGS_EN, LLM_CONNECTION_STRINGS_DE } from "../src/vendor/kit-obsidian/llm-connection-strings";
 import { CHAT_WINDOW_STRINGS_EN, CHAT_WINDOW_STRINGS_DE } from "../src/vendor/kit-obsidian/chat-window-strings";
 import { errorMessage } from "../src/vendor/kit/error-message";
+import { secretIdWithin } from "../src/vendor/kit-obsidian/secret-link";
 
 /** Neu im Chat-Fenster (Kit 0.73.0/0.74.0), als Funktionsausdruck für `evaluate`: Neu ist bei leerem Gespräch und im Lauf gesperrt (ein blinder Klick liefe ins Leere), und
  *  bei Aufbewahrung 0 — die Vorgabe dieses Plugins — fragt es zurück. Darum: läuft eine Antwort (Senden-Knopf trägt `mod-warning`), erst anhalten; dann Neu klicken, wenn es
@@ -909,6 +910,8 @@ async function main(): Promise<void> {
       console.log(`  Instanz vorbereitet: ${r.hinweis}`);
       active = r.plugins[PLUGIN_ID] === "geladen";
     }
+    // Die Unterseiten-Punkte messen den Aufbau „pages“; die Vorgabe seit Welle 50 ist das Sprungmenü.
+    if (active) await main.evaluate(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; p.settings.settingsLayout = "pages"; await p.saveSettings(); return true;`);
     if (!active) throw new Error(`Plugin ${PLUGIN_ID} ist nicht aktiv (${hinweis || "keine Vorbereitung"}). Frischer Vault im Restricted Mode? Der Treiber schaltet nur im Staging-Vault „${STAGING_VAULT}“ frei; sonst erst \`npm run deploy\`.`);
 
     // Laeuft dieser Lauf ueberhaupt gegen den eigenen Stand? `manifest.version` ist dagegen
@@ -1086,7 +1089,7 @@ async function main(): Promise<void> {
       apiKeys.join(", "));
     const toolNames = (probe.tools ?? []).map(d => d.name);
     record("tools() liefert search und related als Definitionen, executeTool() antwortet als Wert",
-      JSON.stringify(toolNames) === JSON.stringify(["semantic_search", "related_notes"])
+      JSON.stringify(toolNames) === JSON.stringify(["semantic_search", "related_notes", "note_links", "orphan_notes", "central_notes"])
         && (probe.tools ?? []).every(d => d.writes === false && d.parameters?.type === "object")
         && probe.toolExec?.ok === true && (probe.toolBad as { reason?: string } | null)?.reason === "unknown-tool",
       `tools ${toolNames.join(", ")} · related_notes ok=${String(probe.toolExec?.ok)} · unbekannt → ${String((probe.toolBad as { reason?: string } | null)?.reason)}`);
@@ -2444,9 +2447,10 @@ async function main(): Promise<void> {
     // Erzeugen und Neu-Erzeugen laufen ohne laufenden Server (mcpEnabled ist im Fixture aus). Gegenprobe im selben Zug:
     // vor dem Erzeugen steht nichts im Schlüsselbund, danach trägt es genau das Token im Speicher und data.json bleibt leer.
     if (nur === null) {
+      const salt = await main.evaluate<string>(`return app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.vaultSalt;`);
       const tok = await main.evaluate<Record<string, unknown>>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
-        const id = "${PLUGIN_ID}-mcp-token";
+        const id = ${JSON.stringify(secretIdWithin(PLUGIN_ID, "mcp-token", salt))}; // Kennung je Vault (Welle 50)
         const vorher = app.secretStorage.getSecret(id) || "";
         p.settings.mcpToken = ""; p.mcpTokenInFile = ""; app.secretStorage.setSecret(id, "");
         const t1 = p.ensureMcpToken();
@@ -3433,10 +3437,13 @@ async function main(): Promise<void> {
         const popDoc = window.__vrPop.view.containerEl.ownerDocument;
         return { popIsOther: popDoc !== app.workspace.rootSplit.doc, popIsActive: activeDocument === popDoc };
       `);
-      await main.evaluate(`
-        await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});
-        await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});
-      `);
+      const zaehle = `const needle = 'data-path=' + JSON.stringify(app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]?.settings.indexDir ?? "_vaultrag");
+        return app.workspace.rootSplit.doc.adoptedStyleSheets.filter(sh => [...sh.cssRules].some(r => r.cssText.includes(needle))).length;`;
+      const vorDem = await main.evaluate<number>(zaehle);
+      await main.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});`);
+      const aus = await main.evaluate<number>(zaehle);
+      await main.evaluate(`await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});`);
+      console.log(`  Blätter im Hauptfenster: vor dem Ausschalten ${vorDem}, aus ${aus}`);
       await pollUntil(main, `return !!app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]?.api?.status().indexed;`, 30_000, 500).catch(() => false);
       const where = await main.evaluate<{ root: number; pop: number }>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];

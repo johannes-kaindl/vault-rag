@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - A "Continue in Koda" button under a chat (when Koda is installed): the conversation is put into Koda's input field, nothing is sent until you send it.
 - Commands to accept or reject all link suggestions and to run Smart Apply.
 - All side views: command "Open sidebar".
+- Choose a separate model per function (Settings → Connection → “Model per function”) for Smart Apply and reformatting; empty means the chat model. Your Smart Apply choice is kept.
 
 ### Changed
 
@@ -24,6 +25,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Semantic search refuses to query with an embedding model other than the one the index was built with.
 - A Smart Apply endpoint choice that could not be saved is rolled back and reported.
+- Stored versions of a file follow a rename or move.
+- Background indexing skips notes that are already up to date and saves in between, so closing Obsidian no longer loses the whole run.
+- On a fresh install the heading for accepted links follows the interface language.
 
 ## [0.60.3] — 2026-12-23
 

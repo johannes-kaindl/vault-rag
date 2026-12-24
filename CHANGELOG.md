@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - New commands “Annotate template” (the model adds a `%%` hint per heading and a `# comment` per property; your template text stays unchanged; preview and undo) and “Derive template from notes” (builds a template from the headings and properties of notes with the same type, without a model).
 - MCP tools and tools for other plugins: `note_links`, `orphan_notes` and `central_notes` answer questions about the link graph.
 - Claude endpoints from the LLM Endpoint Manager can be chosen for chat, Smart Apply and reformatting; "Automatic" never picks one.
-- A "Continue in Koda" button under a chat (when Koda is installed): the conversation is put into Koda's input field, nothing is sent until you send it.
+- A "Continue in Koda" button under a chat (needs a version of Koda newer than 0.48.3): the conversation is put into Koda's input field, nothing is sent until you send it.
 - Commands to accept or reject all link suggestions and to run Smart Apply.
 - All side views: command "Open sidebar".
 - Choose a separate model per function (Settings → Connection → “Model per function”) for Smart Apply and reformatting; empty means the chat model. Your Smart Apply choice is kept.

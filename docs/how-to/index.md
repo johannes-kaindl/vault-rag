@@ -85,6 +85,20 @@ smartapply_modus: additiv
 %% one bullet per decision, name who owns it %%
 ```
 
+### Let the model annotate a template
+
+Instead of writing the hints by hand, run `Annotate template` with the template open (it must lie in the template folder, and Smart Apply must be enabled).
+
+1. A preview shows the template with a `%%` hint under each heading and a `# comment` behind each property that has none yet. Nothing is written yet.
+2. **Apply** writes it. Your template text stays unchanged; only the hints are added.
+3. The notice afterwards has an **Undo** button that restores the previous file.
+
+The template text goes to your chat endpoint for this. If a heading already has a `%%` hint or a property already has a comment, it is left alone.
+
+### Derive a template from existing notes
+
+Open a note with a `type` property and run `Derive template from notes`. The plugin collects the headings and properties of all notes with the same `type` (at least 3; the template folder, folder notes and excluded paths are not read), shows the resulting template in a preview and, on **Apply**, creates it in the template folder. It never overwrites a file; if the name is taken, it adds a number. No model is involved.
+
 ## Pause embedding (free the embedding model)
 
 A loaded embedding model can hold gigabytes of memory — noticeable when you render images or run another large model next to Obsidian.

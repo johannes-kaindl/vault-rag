@@ -22,6 +22,8 @@ summary: "Commands carry no default hotkeys — assign your own under Settings �
 | Open sidebar — reformat | `Open reformat` | |
 | Reformat selection | `Reformat section` | Also in the editor context menu |
 | Smart Apply on active note | `Open Smart Apply` | Only when Smart Apply is enabled |
+| Annotate a template | `Annotate template` | Only when Smart Apply is enabled and a note is open; the note has to lie in the template folder |
+| Derive a template from notes | `Derive template from notes` | Needs an open note with a `type` property and at least 3 notes of that type; no model |
 | Reindex vault | `Reindex vault` | Full rebuild; needs the embedding endpoint |
 | Complete the index | `Complete index (missing notes)` | Delta-only; embeds what is missing |
 | Restore index backup | `Restore index from backup` | Picks from the kept snapshots (at most 23) |

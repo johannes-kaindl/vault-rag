@@ -100,6 +100,8 @@ Die Namen unten sind die deutschen — auf einem englischen Obsidian heißen die
 | `Ähnliche Notizen öffnen` · `Semantische Suche öffnen` · `Vault Chat öffnen` · `Umformatieren öffnen` | Öffnet die Sidebar auf dem jeweiligen Tab |
 | `Abschnitt umformatieren` | Formt die aktuelle Auswahl um (siehe Schritt 6) |
 | `Smart Apply öffnen` | Baut die aktive Notiz in ein Template um |
+| `Vorlage annotieren` (nur mit Smart Apply) | Das Modell ergänzt je Überschrift einen `%%`-Hinweis und je Eigenschaft einen `# Kommentar`; dein Vorlagentext bleibt (mit Vorschau und Rückgängig) |
+| `Vorlage aus Notizen ableiten` | Baut aus Überschriften und Eigenschaften der Notizen mit demselben `type` eine Vorlage, ohne Modell |
 | `Integrator öffnen` · `Links für aktive Notiz vorschlagen` · `Links für Ordner vorschlagen` | Sammelt Verlinkungs-Vorschläge (opt-in); Annehmen schreibt den Link, Ablehnen merkt sich das Ziel |
 | `Vault neu indizieren` | Baut den kompletten Index neu aus dem Vault |
 | `Index vervollständigen (fehlende Notizen)` | Bettet nur ein, was dem Index fehlt |

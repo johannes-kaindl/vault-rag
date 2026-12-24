@@ -4591,13 +4591,22 @@ async function main(): Promise<void> {
               `Zeilen ${dom.zeilen} · vorher links ${String(vorher.links)}/Bilder ${String(vorher.bilder)} · nach dem Klick links ${String(an.links)} · zurück ${String(zurueck.links)}`);
             // Die Modellliste kommt nachgeladen: auf die Bedienelemente warten.
             const gruppe = await pollUntil(sicht, `
-              const d = document.querySelector("details.okit-function-models");
+              const d = document.querySelector(".okit-function-models");
               if (!d) return null;
               const zeilen = [...d.querySelectorAll(".setting-item")];
               if (zeilen.length !== 2 || !zeilen.every((z) => z.querySelector("select, input"))) return null;
-              return { offen: d.open, namen: zeilen.map((z) => z.querySelector(".setting-item-name")?.textContent ?? "") };`, 8000, 300) as { offen: boolean; namen: string[] } | null;
+              return { offen: d.querySelector(".okit-collapsible-header")?.getAttribute("aria-expanded") === "true", namen: zeilen.map((z) => z.querySelector(".setting-item-name")?.textContent ?? "") };`, 8000, 300) as { offen: boolean; namen: string[] } | null;
             record(N27.modellJeFunktion, !!gruppe && gruppe.offen === false,
               gruppe ? `offen ${String(gruppe.offen)} · Zeilen ${gruppe.namen.join(" | ")}` : "Gruppe oder Bedienelemente fehlen");
+            // Bild der aufgeklappten Gruppe: Layout belegt kein DOM-Prüfpunkt.
+            const bilder = process.env.BILDER;
+            if (bilder && gruppe) {
+              await sicht.evaluate(`const d = document.querySelector(".okit-function-models"); d.querySelector(".okit-collapsible-header").click(); d.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 600)); return true;`);
+              const shot = await sicht.send("Page.captureScreenshot", { format: "png" });
+              const daten = (shot.result as { data?: string } | undefined)?.data;
+              if (daten) writeFileSync(`${bilder}/modell-je-funktion.png`, Buffer.from(daten, "base64"));
+              await sicht.evaluate(`document.querySelector(".okit-function-models .okit-collapsible-header").click(); return true;`);
+            }
           } finally { sicht.close(); await schliesseEinstellungen(main); }
         }
       } catch (e) {

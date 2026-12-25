@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { VaultAdapter } from "./index";
 import { normalizeFolder } from "../../../kit/folder-hide";
 import { CONTAINER_FILE } from "../../../kit/index-container";
 import { readTextOrPrev, replaceTextSafely, REPLACE_TMP_SUFFIX, REPLACE_PREV_SUFFIX, type ReplaceFileAdapter } from "../../../kit-obsidian/replace-file-safely";
 import { ensureDir, type DirStore } from "../../../kit/ensure-dir";
+import { baseName } from "../../../kit/rel-path";
 
 const INDEX_BINARY_FILES = [CONTAINER_FILE, "notes.i8"];
 // manifest.json bewusst zuletzt (Reload-Trigger-Konvention, vgl. live_indexer.persist)
@@ -71,7 +72,7 @@ export function onlyContainsIndexFiles(files: string[], folders: string[]): bool
   if (folders.length > 0) return false;
   // Reste des abbruchsicheren Schreibens (`.tmp`, `.prev`) gehören zum Index-Ordner.
   const known = new Set(INDEX_ALL_FILES.flatMap((f) => [f, `${f}${REPLACE_TMP_SUFFIX}`, `${f}${REPLACE_PREV_SUFFIX}`]));
-  return files.every(p => known.has(p.split("/").pop() ?? p));
+  return files.every(p => known.has(baseName(p)));
 }
 
 /**
@@ -82,7 +83,7 @@ export function onlyContainsIndexFiles(files: string[], folders: string[]): bool
  * gezählt wird.
  */
 export function hasAllRequiredFiles(files: string[]): boolean {
-  const present = new Set(files.map(p => p.split("/").pop() ?? p));
+  const present = new Set(files.map(p => baseName(p)));
   if (present.has(CONTAINER_FILE)) return true;
   return LEGACY_REQUIRED_FILES.every(f => present.has(f));
 }

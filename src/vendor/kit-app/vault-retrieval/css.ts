@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DROPDOWN_MEASURE_CSS } from "../../kit-obsidian/dropdown-measure";
 import { ACTION_NOTICE_CSS } from "../../kit-obsidian/action-notice";
 import { HUB_CSS } from "../../kit-obsidian/hub";

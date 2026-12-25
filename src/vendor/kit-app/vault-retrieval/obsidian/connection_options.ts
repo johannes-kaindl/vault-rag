@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/connection_options.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { EndpointSourceResult } from "../../../kit/endpoint-source";
 import { functionChoice, withFunctionChoice } from "../../../kit/llm-settings";
 import { FUNCTION_SMART_APPLY } from "../core/settings_core";

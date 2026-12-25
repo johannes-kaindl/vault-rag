@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/obsidian/lab-client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Konsumentenseite von llm-labs Plugin-API (`app.plugins.plugins["llm-lab"].api`, Vertrag v4).
  *
  *  Herkunft (Welle 8, 2026-09-25): vier byte-gleiche Kopien (bis auf Kommentare) —
@@ -47,6 +47,10 @@ export interface LabLogInput {
   secrets?: string[];
   /** Vault-Pfade der Notizen, die in den Aufruf eingeflossen sind (Ordner-Filter im Lab). */
   contextPaths?: string[];
+  /** Vault-Pfade der Notizen, deren Text im System-Prompt steht (Skills, Rolle, Gedächtnis). Getrennt von `contextPaths`, weil sie bei fast jedem Aufruf dabei sind: Beim strengen Ordner-Ausschluss
+   *  zählt jeder Pfad aus beiden Feldern, beim nicht strengen entscheidet `contextPaths`, und dieses Feld nur, wenn `contextPaths` leer ist. Additiv ohne neue Version, also KEINE Zusage der
+   *  Gegenseite: Ein älteres Lab kennt das Feld nicht und zeichnet auf, als wäre es nicht da. */
+  promptPaths?: string[];
   /** Der stabile Anteil des System-Prompts — Grundlage des Fassungsvergleichs im Lab. */
   promptTemplate?: string;
   /** Klammert mehrere Aufrufe EINER Nutzer-Handlung (Agent-Loop). Einmal je Handlung vergeben. */

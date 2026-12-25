@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isTruncated } from "../../../kit/sampling-profiles";
 import { formatElapsed } from "../../../kit/elapsed";
 import { t } from "../../../kit/i18n";
@@ -43,9 +43,9 @@ export function truncationKey(finishReason?: string): string | null {
  * Darf ein LLM-Ergebnis ohne Vorschau eingesetzt werden (Einstellung „Vorschau“ aus)?
  *
  * Nur ein vollständiges: nicht abgeschnitten (`finish_reason` ungleich `length`), von der Link-Zählung nicht
- * beanstandet (`blocked`) und nicht leer. In jedem anderen Fall öffnet sich die Vorschau trotz ausgeschalteter
+ * beanstandet (`blocked`), kein Diagramm, das sich nicht zeichnen lässt (`invalid`), und nicht leer. In jedem anderen Fall öffnet sich die Vorschau trotz ausgeschalteter
  * Einstellung, denn ein Textstumpf oder ein Ergebnis ohne die Links der Auswahl würde die Auswahl sonst still ersetzen.
  */
-export function canApplyWithoutReview(out: { text: string; finishReason?: string; blocked?: string }): boolean {
-  return out.blocked === undefined && truncationKey(out.finishReason) === null && out.text.trim().length > 0;
+export function canApplyWithoutReview(out: { text: string; finishReason?: string; blocked?: string; invalid?: string }): boolean {
+  return out.blocked === undefined && out.invalid === undefined && truncationKey(out.finishReason) === null && out.text.trim().length > 0;
 }

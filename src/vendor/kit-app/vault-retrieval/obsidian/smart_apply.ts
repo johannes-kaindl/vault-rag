@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // smart_apply.ts — Orchestrator for the Smart Apply feature. Pure-core, no obsidian import.
 import {
   parseFrontmatter,
@@ -333,7 +333,7 @@ export class SmartApply {
     const permCheck = permutationCheck(blocks.map((b) => b.id), reconciled);
 
     // Step 10: soft check fm-source — gate fabricated values.
-    // Mode gating (Task 8): in "deterministisch" mode, any FM value with source "inferred"
+    // Mode gating (Task 8): in every mode but "additiv", any FM value with source "inferred"
     // is treated as "content" — so it is subject to the SAME literal-match gate below (this
     // is today's behavior, generalized to the schema-v2 "inferred" source). In "additiv"
     // mode, "inferred" values are left as-is (with their confidence) and bypass this gate:
@@ -343,7 +343,7 @@ export class SmartApply {
     const haystack = normalizeStr(bodyText + " " + existingFmValues);
 
     const preGateFm: Record<string, FmAssignedValue> =
-      mode === "deterministisch"
+      mode !== "additiv"
         ? Object.fromEntries(
             Object.entries(reconciled.frontmatter).map(([k, v]) =>
               v.source === "inferred" ? [k, { source: "content", value: v.value }] : [k, v],

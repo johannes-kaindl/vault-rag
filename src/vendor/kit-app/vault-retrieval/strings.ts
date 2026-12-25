@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -19,7 +19,11 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "tools.msg.paused": "Semantic index: embedding is paused by the user — try again later.",
   "settings.reformat.group": "Reformat",
   "settings.reformat.preview.name": "Preview before applying (model results)",
-  "settings.reformat.preview.desc": "Reformatting with the model shows the result in a window first, and you apply, regenerate or discard it. Turn this off to insert a finished result straight away (Ctrl/Cmd+Z undoes it). A result that was cut off or that lost links still opens the preview. Transforms without the model (table, callout) never show one.",
+  "settings.reformat.preview.desc": "Reformatting with the model shows the result in a window first, and you apply, regenerate or discard it. Turn this off to insert a finished result straight away (Ctrl/Cmd+Z undoes it). A result that was cut off, lost links or is a diagram Obsidian cannot draw still opens the preview. Transforms without the model (table, callout) never show one.",
+  "settings.reformat.prompts.name": "Prompts of the built-in functions",
+  "settings.reformat.prompts.desc": "What the model is told for list, prose, table and Mermaid. Each text can be replaced.",
+  "settings.reformat.prompts.base.name": "Base instruction",
+  "settings.reformat.prompts.base.desc": "Comes first in every request, also for the custom instruction and your own functions. Two rules always follow it and cannot be changed here: links and code keep their placeholders, and the answer is only the reformatted Markdown. Leave empty to use the shipped text; it then follows later updates.",
   "settings.reformat.presets.name": "Your own reformat functions",
   "settings.reformat.presets.desc": "Add a title and an instruction (for example \"Rewrite as meeting minutes with decisions and open points\"); the function appears next to the built-in ones (list, prose, table, Mermaid, free instruction) in the sidebar and the command, and runs through the model like they do. A row needs both fields to be offered.",
   "settings.reformat.presetTitle": "Title",
@@ -411,7 +415,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.area.index.desc": "State, pause and recovery of the index",
   "settings.area.index.paused": "paused",
   "settings.area.chat.desc": "Context, system prompt, history and links",
-  "settings.area.reformat.desc": "Preview and your own functions",
+  "settings.area.reformat.desc": "Preview, prompts and your own functions",
   "settings.area.smartApply.desc": "Apply templates to notes",
   "settings.area.integrator.desc": "Suggest related notes as links",
   "settings.area.mcp.desc": "Local server for external agents",
@@ -458,7 +462,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.smartApply.maxTokens.name": "Smart Apply max tokens",
   "settings.smartApply.maxTokens.desc": "Maximum number of generated tokens for the reorder call (512–16384). Higher = safer for large notes.",
   "settings.smartApply.defaultMode.name": "Smart Apply default mode",
-  "settings.smartApply.defaultMode.desc": "For templates without their own mode setting. Additive lets the LLM infer and add values (with confidence).",
+  "settings.smartApply.defaultMode.desc": "For templates without a mode of their own or with an unknown one. Additive lets the LLM infer and add values (with confidence).",
   "settings.smartApply.defaultMode.optionDeterministic": "Deterministic (assign only)",
   "settings.smartApply.defaultMode.optionAdditive": "Additive (infer + add)",
 
@@ -578,6 +582,8 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "reformatPreview.truncated": "The answer ran into the token limit and was cut off — the result may be incomplete.",
   "reformatPreview.error": "Error: {0}",
   "reformatPreview.linksChanged": "The result changes your links: {0} missing, {1} new, {2} protected passages lost, {3} doubled. Apply is disabled so no link or code gets lost — Regenerate tries again, Copy keeps the text.",
+  "reformatPreview.mermaidRetry": "Mermaid cannot read the diagram, asking the model again …",
+  "reformatPreview.mermaidInvalid": "Obsidian cannot draw this diagram. Regenerate it, or apply it and fix it by hand. Reason: {0}",
   // request.* / think.*: uebernommen aus lingotuner/src/i18n/strings.ts, 2026-09-30 (Abschnitt „Anfrage“ und Denk-Steuerung des Kits)
   "think.button.off": "Thinking off",
   "think.button.on": "Thinking: {0}",
@@ -589,6 +595,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "request.level.high": "high",
   "request.level.xhigh": "very high",
   "request.level.max": "max",
+  "settings.dropped": "Some settings in data.json could not be read, so their defaults apply: {0}. The next time you save a setting, the stored values are replaced.",
   "request.dropped": "{0} saved request setting(s) were invalid and were reset to the profile.",
   "request.legacyOverride": "Your saved chat/Smart Apply temperature was kept as an override under “Request” in the settings. Reset it there to use the profile value.",
   "noteRestructurer.role": "You are a structuring assistant for Obsidian notes.",
@@ -632,7 +639,11 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "tools.msg.paused": "Semantischer Index: Embedding ist vom Nutzer pausiert — später erneut versuchen.",
   "settings.reformat.group": "Umformatieren",
   "settings.reformat.preview.name": "Vorschau vor dem Einsetzen (LLM-Ergebnisse)",
-  "settings.reformat.preview.desc": "Beim Umformatieren mit dem Modell zeigt ein Fenster zuerst das Ergebnis, und du setzt es ein, erzeugst es neu oder verwirfst es. Schalte das aus, um ein fertiges Ergebnis sofort einzusetzen (Strg/Cmd+Z macht es rückgängig). Ein abgeschnittenes Ergebnis oder eines, das Links verloren hat, öffnet die Vorschau trotzdem. Umformungen ohne Modell (Tabelle, Callout) zeigen nie eine.",
+  "settings.reformat.preview.desc": "Beim Umformatieren mit dem Modell zeigt ein Fenster zuerst das Ergebnis, und du setzt es ein, erzeugst es neu oder verwirfst es. Schalte das aus, um ein fertiges Ergebnis sofort einzusetzen (Strg/Cmd+Z macht es rückgängig). Ein abgeschnittenes Ergebnis, eines, das Links verloren hat, oder ein Diagramm, das Obsidian nicht zeichnen kann, öffnet die Vorschau trotzdem. Umformungen ohne Modell (Tabelle, Callout) zeigen nie eine.",
+  "settings.reformat.prompts.name": "Prompts der eingebauten Funktionen",
+  "settings.reformat.prompts.desc": "Was das Modell für Liste, Fließtext, Tabelle und Mermaid gesagt bekommt. Jeder Text lässt sich ersetzen.",
+  "settings.reformat.prompts.base.name": "Grundanweisung",
+  "settings.reformat.prompts.base.desc": "Steht am Anfang jeder Anfrage, auch bei „Eigene Anweisung“ und deinen eigenen Funktionen. Zwei Regeln folgen immer und lassen sich hier nicht ändern: Links und Code behalten ihre Platzhalter, und die Antwort ist nur das umformatierte Markdown. Leer lassen, dann gilt der mitgelieferte Text und folgt späteren Updates.",
   "settings.reformat.presets.name": "Eigene Umformatier-Funktionen",
   "settings.reformat.presets.desc": "Titel und Anweisung eintragen (zum Beispiel „Schreibe als Protokoll mit Beschlüssen und offenen Punkten um“); die Funktion erscheint neben den eingebauten (Liste, Fließtext, Tabelle, Mermaid, eigene Anweisung) in der Seitenleiste und im Befehl und läuft wie sie über das Modell. Eine Zeile braucht beide Felder, damit sie angeboten wird.",
   "settings.reformat.presetTitle": "Titel",
@@ -1019,7 +1030,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.area.index.desc": "Zustand, Pause und Wiederherstellung des Index",
   "settings.area.index.paused": "pausiert",
   "settings.area.chat.desc": "Kontext, Systemprompt, Verlauf und Links",
-  "settings.area.reformat.desc": "Vorschau und eigene Funktionen",
+  "settings.area.reformat.desc": "Vorschau, Prompts und eigene Funktionen",
   "settings.area.smartApply.desc": "Vorlagen auf Notizen anwenden",
   "settings.area.integrator.desc": "Verwandte Notizen als Links vorschlagen",
   "settings.area.mcp.desc": "Lokaler Server für externe Agenten",
@@ -1066,7 +1077,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.smartApply.maxTokens.name": "Smart-Apply-Max-Tokens",
   "settings.smartApply.maxTokens.desc": "Maximale Anzahl generierter Tokens für den Umsortier-Call (512–16384). Höher = sicher für große Notizen.",
   "settings.smartApply.defaultMode.name": "Smart-Apply-Standardmodus",
-  "settings.smartApply.defaultMode.desc": "Für Vorlagen ohne eigene Modus-Angabe. Additiv lässt das LLM Werte erschließen und ergänzen (mit Konfidenz).",
+  "settings.smartApply.defaultMode.desc": "Für Vorlagen ohne eigene oder mit unbekannter Modus-Angabe. Additiv lässt das LLM Werte erschließen und ergänzen (mit Konfidenz).",
   "settings.smartApply.defaultMode.optionDeterministic": "Deterministisch (nur zuordnen)",
   "settings.smartApply.defaultMode.optionAdditive": "Additiv (erschließen + ergänzen)",
 
@@ -1185,6 +1196,8 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "reformatPreview.truncated": "Die Antwort lief ins Token-Limit und wurde abgeschnitten — das Ergebnis ist womöglich unvollständig.",
   "reformatPreview.error": "Fehler: {0}",
   "reformatPreview.linksChanged": "Das Ergebnis verändert deine Verknüpfungen: {0} fehlen, {1} neu, {2} geschützte Stellen verloren, {3} doppelt. Anwenden ist gesperrt, damit kein Link und kein Code verloren geht — „Neu generieren“ versucht es noch einmal, „Kopieren“ behält den Text.",
+  "reformatPreview.mermaidRetry": "Mermaid kann das Diagramm nicht lesen, das Modell wird noch einmal gefragt …",
+  "reformatPreview.mermaidInvalid": "Obsidian kann dieses Diagramm nicht zeichnen. Erzeuge es neu, oder setze es ein und richte es von Hand. Grund: {0}",
   // request.* / think.*: uebernommen aus lingotuner/src/i18n/strings.ts, 2026-09-30
   "think.button.off": "Denken aus",
   "think.button.on": "Denken: {0}",
@@ -1196,6 +1209,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "request.level.high": "hoch",
   "request.level.xhigh": "sehr hoch",
   "request.level.max": "maximal",
+  "settings.dropped": "Einige Einstellungen in data.json waren nicht lesbar, für sie gilt die Vorgabe: {0}. Beim nächsten Speichern einer Einstellung werden die gespeicherten Werte ersetzt.",
   "request.dropped": "{0} gespeicherte Anfrage-Einstellung(en) waren ungültig und wurden auf den Profilwert zurückgesetzt.",
   "request.legacyOverride": "Deine gespeicherte Chat-/Smart-Apply-Temperatur wurde als Überschreibung unter „Anfrage“ in den Einstellungen übernommen. Dort zurücksetzen, um den Profilwert zu nutzen.",
   "noteRestructurer.role": "Du bist ein strukturierender Assistent für Obsidian-Notizen.",

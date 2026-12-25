@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/pure/koda-handoff-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/pure/koda-handoff-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Öffentlicher Vertrag „In Koda weiterreden“ (Plugin-API von `koda-agent`): EINE Quelle für Anbieter (koda-agent) und Abnehmer (Fach-Chats).
  *  Der Abnehmer übergibt nur den Gesprächstext, nie Einstellungen. Koda legt ihn in das Eingabefeld: **nichts wird gesendet**, bevor der Nutzer selbst abschickt,
  *  und Koda nennt vorher, welches Modell und welcher Endpunkt gelten. Der Fach-Chat bleibt beim Fachplugin. */

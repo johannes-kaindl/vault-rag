@@ -8,24 +8,23 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - New commands “Annotate template” (the model adds a `%%` hint per heading and a `# comment` per property; your template text stays unchanged; preview and undo) and “Derive template from notes” (builds a template from the headings and properties of notes with the same type, without a model).
 - MCP tools and tools for other plugins: `note_links`, `orphan_notes` and `central_notes` answer questions about the link graph.
-- Claude endpoints from the LLM Endpoint Manager can be chosen for chat, Smart Apply and reformatting; "Automatic" never picks one.
+- Claude endpoints from the LLM Endpoint Manager can be chosen for the chat and for Smart Apply; reformatting uses the endpoint of the chat. “Automatic” never picks one.
 - A "Continue in Koda" button under a chat (needs a version of Koda newer than 0.48.3): the conversation is put into Koda's input field, nothing is sent until you send it.
-- Commands to accept or reject all link suggestions and to run Smart Apply.
-- All side views: command "Open sidebar".
-- Choose a separate model per function (Settings → Connection → “Model per function”) for Smart Apply and reformatting; empty means the chat model. Your Smart Apply choice is kept.
+- New commands “Accept all link suggestions for the note” and “Reject all link suggestions for the note” (for the active note, with the Integrator switched on) and “Run Smart Apply on active note”.
+- New command “Open sidebar”.
+- Choose a separate model per function (Settings → Connection → “Model per function”) for Smart Apply and reformatting; empty means the chat model. The Smart Apply model setting moved there and keeps your choice; the model for reformatting applies only to the endpoint where you picked it, otherwise the chat model is used.
 
 ### Changed
 
 - Obsidian's "Excluded files" are left out of the index, the suggestions and the search results.
-- "Reformat → list" keeps nested levels.
-- Keychain entries are now separate per vault.
-- Text is only sent to the endpoint you chose; if it is unavailable, nothing is sent.
+- “→ List / bullets” now asks the model to keep nested levels.
+- The keychain entry for the MCP server token is now separate per vault. Your current token is kept.
+- If the endpoint you chose from the LLM Endpoint Manager for the chat or for the index is switched off, deleted or has no key, nothing is sent; before, another endpoint took over. With automatic selection or the plugin's own endpoint list, another reachable endpoint is still used.
 
 ### Fixed
 
 - Semantic search refuses to query with an embedding model other than the one the index was built with.
-- A Smart Apply endpoint choice that could not be saved is rolled back and reported.
-- Stored versions of a file follow a rename or move.
+- If a change to the **Smart Apply model** in the settings cannot be saved, a notice now says so.
 - Background indexing skips notes that are already up to date and saves in between, so closing Obsidian no longer loses the whole run.
 - On a fresh install the heading for accepted links follows the interface language.
 

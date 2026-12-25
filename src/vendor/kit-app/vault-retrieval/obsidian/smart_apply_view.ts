@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
@@ -41,7 +41,7 @@ export interface SmartApplyViewDeps {
   ping: () => Promise<boolean>;
   /** Grund, warum der gewählte Endpunkt nicht gilt (abgeschaltet, gelöscht, ohne Schlüssel); `null`: er ist nur nicht erreichbar. */
   offlineReason?: () => Promise<string | null>;
-  /** Liest+parst die Vorlage, liefert ihren defaultMode (Fallback: Settings-Default). */
+  /** Liest+parst die Vorlage, liefert ihren defaultMode (ohne eigene Angabe oder bei Lesefehler: Settings-Default). */
   templateDefaultMode: (templatePath: string) => Promise<ApplyMode>;
 }
 
@@ -124,6 +124,15 @@ export class SmartApplyPanel implements ModelBarPanel {
 
   // Non-deterministic Smart Apply (Task 10): Modus-Wahl, granulare Auswahl, Audit-Trail-Toggle.
   private selectedMode: ApplyMode = "deterministisch";
+  /** Der Nutzer hat den Modus für diese Notiz angeklickt. Bis dahin folgt er der gewählten Vorlage ({@link seedMode}). */
+  private userPickedMode = false;
+  private modeGen = 0;
+  /** Das laufende Lesen des Modus; `start()` wartet darauf, sonst liefe eine eben gewählte Vorlage im Modus der vorigen. */
+  private modeRead: Promise<void> = Promise.resolve();
+  /** Notiz, zu der die Klicks des Nutzers (Vorlage, Modus) gehören. */
+  private choicesFor: string | null = null;
+  /** Die laufende oder letzte Rangliste. */
+  private rankRun: Promise<void> = Promise.resolve();
   private selection: ApplySelection = { inferredKeys: new Set(), additionIds: new Set() };
   private auditTrail = false;
 
@@ -262,6 +271,7 @@ export class SmartApplyPanel implements ModelBarPanel {
           // Nur den Modus setzen + neu rendern — konsistent mit selectTemplate/Audit-Toggle.
           // Der Run läuft ausschließlich über „Auf aktive Notiz anwenden" (runBtn).
           this.selectedMode = m.id;
+          this.userPickedMode = true;
           this.render();
         });
       }
@@ -320,10 +330,20 @@ export class SmartApplyPanel implements ModelBarPanel {
     }
   }
 
-  /** Rankt für die aktive Notiz neu. noteChanged=true (Notizwechsel) verwirft eine manuelle Auswahl. */
-  private async recomputeRanking(noteChanged = false): Promise<void> {
-    if (noteChanged) { this.userOverrodeTemplate = false; this.expandedRanks = false; }
+  /** Rankt für die aktive Notiz neu. `reset` oder eine andere Notiz als zuvor verwirft die Klicks des Nutzers. */
+  private recomputeRanking(reset = false): Promise<void> {
+    return (this.rankRun = this.rank(reset));
+  }
+
+  private async rank(reset: boolean): Promise<void> {
     const path = this.deps.activeNotePath();
+    // Am Pfad erkannt, nicht nur am Aufrufer: Ein Lauf ohne `reset` kann den des Notizwechsels überholen.
+    if (reset || (path !== null && this.choicesFor !== null && path !== this.choicesFor)) {
+      this.userOverrodeTemplate = false;
+      this.userPickedMode = false;
+      this.expandedRanks = false;
+    }
+    if (path !== null) this.choicesFor = path;
     this.lastContextPath = path;   // seedet/hält onFileOpen's Vergleichsbasis aktuell
     if (path === null) { this.ranking = []; this.render(); return; }
     const gen = ++this.rankGen;
@@ -333,22 +353,34 @@ export class SmartApplyPanel implements ModelBarPanel {
     this.ranking = ranks;
     this.rankedPath = path;
     if (!this.userOverrodeTemplate) this.selectedTemplate = ranks[0]?.templatePath ?? "";
-    // Echter Notizwechsel (nicht bloß ein Index-Reload): Modus aus der Vorlage seeden.
-    if (noteChanged && this.selectedTemplate) {
-      try {
-        this.selectedMode = await this.deps.templateDefaultMode(this.selectedTemplate);
-      } catch {
-        // Fallback: bisherigen Modus beibehalten.
-      }
-      if (gen !== this.rankGen) return; // während des zweiten await veraltet geworden
-    }
+    await this.seedMode();
+    if (gen !== this.rankGen) return;
     this.render();
+  }
+
+  /** Der Modus der gewählten Vorlage (ohne eigene Angabe: die Einstellung). Ein Klick des Nutzers gilt, auch wenn er während des Lesens kommt. */
+  private seedMode(): Promise<void> {
+    const gen = ++this.modeGen;
+    const template = this.selectedTemplate;
+    if (template === "" || this.userPickedMode) return Promise.resolve();
+    return (this.modeRead = (async () => {
+      let mode: ApplyMode;
+      try { mode = await this.deps.templateDefaultMode(template); } catch { return; }
+      if (gen === this.modeGen && !this.userPickedMode) this.selectedMode = mode;
+    })());
   }
 
   private selectTemplate(path: string): void {
     this.selectedTemplate = path;
     this.userOverrodeTemplate = true;
     this.render();
+    this.refreshMode();
+  }
+
+  /** Den Modus neu bestimmen, ohne die Vorlagenwahl anzutasten (auch von außen: die Einstellung „Standardmodus“ hat sich geändert). */
+  refreshMode(): void {
+    const before = this.selectedMode;
+    void this.seedMode().then(() => { if (this.selectedMode !== before) this.render(); });
   }
 
   /** Von außen aufrufbar (z.B. nach Vorlagenpfad-Änderung in den Settings): sofort neu ranken. */
@@ -765,6 +797,8 @@ export class SmartApplyPanel implements ModelBarPanel {
 
   /** "Auf aktive Notiz anwenden" handler. Never throws. */
   async start(): Promise<void> {
+    await this.modeRead;
+    if (this.state === "running") return;
     const path = this.deps.activeNotePath();
     if (path === null) {
       new Notice(t("smartApply.noActiveNote"));
@@ -777,10 +811,20 @@ export class SmartApplyPanel implements ModelBarPanel {
   /** Befehlspalette: lädt die Vorlagen-Rangfolge, falls noch keine Wahl steht, und startet den Lauf wie der Knopf. */
   async runFromCommand(): Promise<void> {
     if (this.state === "running") return;
-    // Nach einem Notizwechsel (verdeckter Reiter, Neuberechnung noch verzögert) gehörte die Vorlage der vorigen Notiz.
-    if (this.selectedTemplate === "" || this.rankedPath !== this.deps.activeNotePath()) await this.recomputeRanking(true);
+    if (this.selectedTemplate === "") await this.recomputeRanking();
+    // Nach einem Notizwechsel (verdeckter Reiter, Neuberechnung noch verzögert oder überholt) gehörte die Vorlage der vorigen Notiz.
+    for (let path = this.deps.activeNotePath(); path !== null && this.rankedPath !== path; path = this.deps.activeNotePath()) {
+      void this.recomputeRanking();
+      await this.latestRanking();
+    }
+    await this.latestRanking();
     if (this.selectedTemplate === "") { new Notice(t("smartApply.chooseTemplate")); return; }
     await this.start();
+  }
+
+  /** Wartet, bis keine Rangliste mehr läuft: Ein überholter Lauf endet, bevor der neuere fertig ist. */
+  private async latestRanking(): Promise<void> {
+    for (let run: Promise<void> | null = null; run !== this.rankRun;) { run = this.rankRun; await run; }
   }
 
   /** Shared build→diff pipeline used by start(), reroll() and stale-rebuild. */

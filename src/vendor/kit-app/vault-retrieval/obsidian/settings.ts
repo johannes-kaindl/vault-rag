@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
 import { errorMessage } from "../../../kit/error-message";
 import type { LmStudioDetails } from "../../../kit/model-context";
@@ -24,12 +24,14 @@ import { readTemplatesFolder } from "../../../kit-obsidian/templates-folder";
 import { capText } from "../../../kit/text-clip";
 import { DEFAULT_SETTINGS, FUNCTION_REFORMAT, FUNCTION_SMART_APPLY, type ReformatPreset, countExcluded, templateDirToStore, type VaultRagSettings, SHIPPED_SYSTEM_PROMPT_VARIANTS, shippedSystemPrompt } from "../core/settings_core";
 import { systemPromptSettingDefinition } from "../../../kit-obsidian/system-prompt-setting";
+import { SHIPPED_REFORMAT_PROMPTS, type ReformatPromptKey } from "../core/reformat_prompts";
+import { LLM_FORMATS } from "../core/reformat_transforms";
 import type { EmbeddingConnection } from "../../../kit-obsidian/embedding-connection";
 import type { EndpointListStrings } from "../../../kit-obsidian/endpoint-list";
 import { resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
 import { resolveModelChoice, type ModelHintKey } from "../../../kit/model-choice";
 import { renderModelPicker } from "../../../kit-obsidian/model-picker";
-import { renderFunctionModels } from "../../../kit-obsidian/function-models-setting";
+import { functionChoiceStore, renderFunctionModelPicker, renderFunctionModels } from "../../../kit-obsidian/function-models-setting";
 import { createModelListCache, type ModelListCache } from "../../../kit/model-list-cache";
 import { MCP_CLIENTS, buildClientSnippet, maskToken, type McpClientId } from "../core/mcp/client_snippets";
 import { debounced } from "../../../kit/debounce";
@@ -67,8 +69,6 @@ export interface VaultRagPluginHost {
   /** Verbindung, Client und „eigener Endpunkt?“ für Smart Apply (die Modell-Auswahl im Tab lädt die Liste dieses Endpunkts). */
   smartApplyModelChoice(): string;
   setSmartApplyModel(model: string): Promise<void>;
-  reformatModelChoice(): string;
-  setReformatModel(model: string): Promise<void>;
   followChatForSmartApply(): Promise<void>;
   smartApplyUnavailable(reason: string): string;
   smartApplyRoute(): { llm: LlmConnection; client: ChatClient; own: boolean };
@@ -87,6 +87,8 @@ export interface VaultRagPluginHost {
   saveSettings(): Promise<void>;
   refresh(): void;
   refreshSmartApplyRanking(): void;
+  /** Der Standardmodus hat sich geändert: ein offenes Smart Apply ohne eigene Wahl des Nutzers zieht nach. */
+  refreshSmartApplyMode(): void;
   /** Die Aufbewahrung der vergangenen Chats hat sich geändert: offene Chat-Fenster zeichnen den Verlauf-Knopf nach. */
   refreshChatArchive(): void;
   refreshReformatTransforms(): void;
@@ -267,6 +269,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
       case "k": case "minSim": this.plugin.refresh(); break;
       case "hideIndexFolder": this.plugin.refreshIndexFolderHiding(); break;
       case "templateDir": this.plugin.refreshSmartApplyRanking(); break;
+      case "smartApplyDefaultMode": this.plugin.refreshSmartApplyMode(); break;
     }
   }
 
@@ -483,13 +486,13 @@ export class VaultRagSettingTab extends PluginSettingTab {
    *  `effectiveSystemPrompt`. Jede ausgelieferte Fassung gilt als „nicht angepasst“ (`SHIPPED_SYSTEM_PROMPT_VARIANTS`). Die Beschreibung bleibt die eigene:
    *  sie sagt, dass der Notiz-Kontext angehängt wird und die Vorgabe der Sprache folgt (Fachwissen, das der Kit-Text nicht kennt). */
   private systemPromptRow(): SettingDefinitionRender {
-    return systemPromptSettingDefinition({
+    return systemPromptSettingDefinition(() => ({
       value: this.plugin.settings.chatSystemPrompt,
       shipped: shippedSystemPrompt(true),
       legacy: SHIPPED_SYSTEM_PROMPT_VARIANTS,
       onChange: async (v) => { this.plugin.settings.chatSystemPrompt = v; await this.plugin.saveSettings(); },
       strings: { lang: getLang(), desc: t("settings.chat.systemPrompt.desc") },
-    });
+    }));
   }
 
   /** „Vergangene Chats“ (Kit `chat-archive-settings`): Ordner im Vault und Aufbewahrung. Texte und die Prüfung des Ordners kommen aus dem Kit; ein ungültiger Ordner wird nicht
@@ -522,13 +525,17 @@ export class VaultRagSettingTab extends PluginSettingTab {
     });
   }
 
-  /** Umformatieren: die Vorschau und die eigenen LLM-Funktionen (Titel + Anweisung) als Listen-Editor des Kits (K6): eine Zeile je Funktion, Bearbeiten im Fenster; beide Felder sind Pflicht (eine halb
+  /** Umformatieren: die Vorschau, die Prompts der eingebauten Funktionen (eigene Seite) und die eigenen LLM-Funktionen (Titel + Anweisung) als Listen-Editor des Kits (K6): eine Zeile je Funktion, Bearbeiten im Fenster; beide Felder sind Pflicht (eine halb
    *  ausgefüllte Funktion wird nie angeboten, `buildTransforms`). Jede Änderung baut die Leiste im offenen Hub neu auf. */
   private reformatItems(): SettingDefinitionItem[] {
     const s = this.plugin.settings;
     return [
       { name: t("settings.reformat.preview.name"), desc: t("settings.reformat.preview.desc"),
         control: { type: "toggle", key: "reformatPreview" } },
+      { type: "page", name: t("settings.reformat.prompts.name"), desc: t("settings.reformat.prompts.desc"), items: [
+        this.reformatPromptRow("base", { name: t("settings.reformat.prompts.base.name"), desc: t("settings.reformat.prompts.base.desc") }),
+        ...LLM_FORMATS.map(({ format, labelKey }) => this.reformatPromptRow(format, { name: t(labelKey) })),
+      ] },
       { name: t("settings.reformat.presets.name"), desc: t("settings.reformat.presets.desc") },
       namedListSettingDefinition<ReformatPreset>({
         app: this.app,
@@ -546,6 +553,20 @@ export class VaultRagSettingTab extends PluginSettingTab {
         lang: getLang(),
       }),
     ];
+  }
+
+  /** Ein eigener Text wirkt ab dem nächsten Umformatieren, auch in der offenen Leiste (`buildTransforms` liest ihn je Lauf). */
+  private reformatPromptRow(key: ReformatPromptKey, strings: { name: string; desc?: string }): SettingDefinitionRender {
+    return systemPromptSettingDefinition(() => ({
+      value: this.plugin.settings.reformatPrompts[key],
+      shipped: SHIPPED_REFORMAT_PROMPTS[key],
+      onChange: async (v) => {
+        this.plugin.settings.reformatPrompts = { ...this.plugin.settings.reformatPrompts, [key]: v };
+        await this.plugin.saveSettings();
+      },
+      rows: 5,
+      strings: { lang: getLang(), ...strings },
+    }));
   }
 
   /** Smart Apply: der Vorlagen-Ordner ist ein natives folder-Control (Vault-Ordner-Suggester); leer folgt Obsidians Vorlagenordner, der als Platzhalter steht (E10). Nur das Modell-Dropdown bleibt ein
@@ -609,7 +630,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
       lang: getLang(),
       listLabel: embeddingLabel,
       listDesc: t("settings.embeddingEndpoints.desc"),
-      listPlaceholder: "http://localhost:11434",   // i18n-exempt: URL-Beispiel, sprachneutral
+      listPlaceholder: "http://127.0.0.1:11434",   // i18n-exempt: URL-Beispiel, sprachneutral
       endpointSource: this.sourceStrings("settings.source.managedDescEmbedding"),
       endpointList: this.endpointStrings(embeddingLabel),
     });
@@ -888,27 +909,12 @@ export class VaultRagSettingTab extends PluginSettingTab {
     });
   };
 
-  /** Das Modell fürs Umformatieren; leer = Modell des Chats. Die Liste kommt vom Chat-Endpunkt, an den die Anfrage geht. */
+  /** Das Modell fürs Umformatieren; leer = Modell des Chats. Liste und Wahl gehören zum Endpunkt des Chats, an den die Anfrage geht. */
   private renderReformatModel = (s: Setting): void => {
-    const gen = this.modelCache.generation();
-    const key = { value: "" };
-    void this.plugin.llm.resolve().then(async (r) => {
-      key.value = r.config?.url ?? "";
-      return this.modelCache.load(key.value, this.plugin.chatClient);
-    }).then(({ models, reachable }) => {
-      if (gen !== this.modelCache.generation()) return;
-      const choice = resolveModelChoice({ reachable, models, current: this.plugin.reformatModelChoice(), allowEmpty: true });
-      renderModelPicker({
-        setting: s,
-        choice: { ...choice, options: choice.options.map(o => o.value === "" ? { ...o, label: t("settings.smartApplyModel.emptyLabel") } : o) },
-        ariaLabel: t("settings.reformatModel.name"),
-        placeholder: t("settings.smartApplyModel.placeholder"),
-        hint: this.modelHint(choice.hintKey),
-        savedSuffix: t("modelChoice.savedSuffix"),
-        refreshTooltip: t("settings.button.fetchModels"),
-        onPick: (v: string) => { void this.plugin.setReformatModel(v).catch((e: unknown) => { this.noticeSaveFailed(e); }); },
-        onRefresh: () => { this.modelCache.invalidate(key.value); this.refreshUi(); },
-      });
+    renderFunctionModelPicker(s, {
+      llm: this.plugin.llm, id: FUNCTION_REFORMAT, name: t("settings.reformatModel.name"), desc: t("settings.reformatModel.desc"),
+      emptyLabel: t("settings.smartApplyModel.emptyLabel"), lang: getLang(),
+      choices: functionChoiceStore(() => this.plugin.settings, () => this.plugin.saveSettings()),
     });
   };
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/reformat_preview_modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/reformat_preview_modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, ButtonComponent, Notice } from "obsidian";
 import { waitingMessage, truncationKey, canApplyWithoutReview } from "../core/reformat_progress";
 import { t } from "../../../kit/i18n";
@@ -13,13 +13,15 @@ export interface ReformatPreviewOpts {
   /** Startet einen Stream: ruft onToken je Token, resolved mit dem Volltext und dem
    *  `finish_reason` des Servers, bricht bei signal ab. `blocked` ist ein fertiger Grund-Text,
    *  wenn der Aufrufer das Ergebnis nicht anwendbar findet (Link-Zaehlung, Welle 14): dann
-   *  bleibt „Anwenden" gesperrt und die Statuszeile nennt den Grund. */
-  stream: (onToken: (t: string) => void, signal: AbortSignal, onReset?: () => void) => Promise<{ text: string; finishReason?: string; blocked?: string }>;
+   *  bleibt „Anwenden" gesperrt und die Statuszeile nennt den Grund. `invalid` ist ebenso ein fertiger Text
+   *  (ein Diagramm, das sich nicht zeichnen lässt), sperrt aber nicht: der Nutzer kann es selbst richten.
+   *  `onReset` verwirft den gezeigten Text; `note` steht dort, bis der nächste kommt. */
+  stream: (onToken: (t: string) => void, signal: AbortSignal, onReset?: (note?: string) => void) => Promise<{ text: string; finishReason?: string; blocked?: string; invalid?: string }>;
   /** Wird bei „Anwenden" mit dem finalen Ergebnis aufgerufen. */
   onApply: (result: string) => void;
   /** Einstellung „Vorschau“ aus: das erste vollständige Ergebnis wird sofort eingesetzt und das Fenster schließt sich. Das Fenster bleibt als
-   *  Fortschrittsanzeige mit Abbrechen (Verwerfen) und ist nur dann eine Vorschau, wenn das Ergebnis abgeschnitten, leer oder von der
-   *  Link-Zählung beanstandet ist. „Neu generieren“ setzt immer eine Vorschau voraus. */
+   *  Fortschrittsanzeige mit Abbrechen (Verwerfen) und ist nur dann eine Vorschau, wenn das Ergebnis abgeschnitten, leer, von der
+   *  Link-Zählung beanstandet oder ein ungültiges Diagramm ist. „Neu generieren“ setzt immer eine Vorschau voraus. */
   autoApply?: boolean;
   /** Überschrift der Vorschau statt „Umformatieren – Vorschau“. */
   title?: string;
@@ -114,11 +116,11 @@ export class ReformatPreviewModal extends Modal {
         this.result += tok;
         this.area?.setTail(this.result);
         this.area?.followTail();
-      }, run.signal, () => {
-        // Der bisher gezeigte Text war Denken (Gemma 4 ohne Öffner): verwerfen, der Antwortteil kommt danach.
+      }, run.signal, (note = "") => {
+        // Der bisher gezeigte Text war Denken (Gemma 4 ohne Öffner) oder ein Diagramm, das neu angefragt wird: verwerfen, die Antwort kommt danach.
         if (!run.isCurrent()) return;
         this.result = "";
-        this.area?.setTail("");
+        this.area?.setTail(note);
       });
       if (!run.isCurrent()) return;
       this.stopWaitTimer();
@@ -128,7 +130,7 @@ export class ReformatPreviewModal extends Modal {
       this.area?.setTail(out.text);
       // Abgeschnitten ist nicht kaputt: der Text bleibt anwendbar, der Hinweis nennt nur den Grund.
       const key = truncationKey(out.finishReason);
-      this.area?.statusEl.setText(out.blocked ?? (key ? t(key) : ""));
+      this.area?.statusEl.setText(out.blocked ?? [key ? t(key) : "", out.invalid ?? ""].filter((s) => s !== "").join(" "));
       this.applyBtn?.setDisabled(out.text.trim().length === 0 || out.blocked !== undefined);
       this.copyBtn?.setDisabled(out.text.trim().length === 0);
     } catch (e) {

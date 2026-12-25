@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/template_matcher.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isFolderNote } from "../../../kit/vault-path";
 import { parseFrontmatter } from "./frontmatter";
 import { noteName } from "../../../kit/rel-path";
@@ -7,7 +7,9 @@ import type { FmValue } from "./frontmatter";
 import type { ApplyMode } from "./note_restructurer";
 
 export interface TemplateSection { heading: string; level: number; placeholder: string; guidance: string }
-export interface TemplateSpec { type: string; keys: string[]; fmDefaults: Record<string, FmValue>; fmGuidance?: Record<string, string>; sections: TemplateSection[]; defaultMode: ApplyMode; raw: string }
+export interface TemplateSpec { type: string; keys: string[]; fmDefaults: Record<string, FmValue>; fmGuidance?: Record<string, string>; sections: TemplateSection[];
+  /** Nur gesetzt, wenn die Vorlage einen wählbaren `smartapply_modus` trägt (`transformativ` ist gesperrt); sonst entscheidet die Einstellung (`smartApplyDefaultMode`). */
+  defaultMode?: ApplyMode; raw: string }
 
 
 /** Entfernt %% ... %%-Annotationen (auch mehrzeilig). Zeilen, die danach nur noch
@@ -37,14 +39,18 @@ export function extractType(noteText: string): string | null {
   return typeof type === "string" ? type.trim() || null : null;
 }
 
+/** Schreibweisen von `smartapply_modus`: der dokumentierte Wert und der Name am englischen Knopf. */
+const TEMPLATE_MODES: ReadonlyMap<string, ApplyMode> = new Map([
+  ["deterministisch", "deterministisch"], ["deterministic", "deterministisch"], ["additiv", "additiv"], ["additive", "additiv"],
+]);
+
 /** Template-Datei → Schema: Frontmatter-Keys + geordnete Body-Überschriften (mit Platzhaltertext). */
 export function parseTemplate(text: string): TemplateSpec {
   const parsed = parseFrontmatter(text, { comments: true });
   const fmGuidance = parsed.comments ?? {};
 
-  const VALID_MODES: ApplyMode[] = ["deterministisch", "additiv", "transformativ"];
-  const rawMode = typeof parsed.data["smartapply_modus"] === "string" ? parsed.data["smartapply_modus"].trim() : "";
-  const defaultMode: ApplyMode = (VALID_MODES as string[]).includes(rawMode) ? (rawMode as ApplyMode) : "deterministisch";
+  const rawMode = parsed.data["smartapply_modus"];
+  const defaultMode = typeof rawMode === "string" ? TEMPLATE_MODES.get(rawMode.trim().toLowerCase()) : undefined;
   // Meta-Key aus keys/fmDefaults entfernen, damit er nie in die Zielnotiz wandert:
   const keysFiltered = parsed.order.filter(k => k !== "smartapply_modus");
   const defaultsFiltered: Record<string, FmValue> = {};
@@ -75,7 +81,7 @@ export function parseTemplate(text: string): TemplateSpec {
     }
   }
   flush();
-  return { type: extractType(text) ?? "", keys: keysFiltered, fmDefaults: defaultsFiltered, fmGuidance, sections, defaultMode, raw: text };
+  return { type: extractType(text) ?? "", keys: keysFiltered, fmDefaults: defaultsFiltered, fmGuidance, sections, ...(defaultMode ? { defaultMode } : {}), raw: text };
 }
 
 /** Emoji + Whitespace raus, lowercase — für robusten Typ/Template-Vergleich. */

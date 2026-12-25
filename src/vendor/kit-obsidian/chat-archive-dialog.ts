@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/obsidian/chat-archive-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Dialog „Vergangene Chats“ (UI-STANDARD § 8, Baustein Chat-Verlauf): `SuggestModal` mit Suche, Titel und Datum je Zeile und zwei Zeilenaktionen, Export und Löschen.
  *
  *  Die Klasse ist dünn. Was sich ohne Obsidians Dialog prüfen lässt, steht außerhalb und wird ohne Stub getestet: `filterArchiveEntries`, `formatArchiveDate`,
@@ -124,6 +124,12 @@ export interface OpenChatArchiveOptions {
   render?: (record: ChatRecord) => string | null;
 }
 
+/** Der Speicher löscht über `chatArchiveAdapter`; ob es einen Weg zurück gibt, entscheidet die Einstellung des Vaults. */
+const DELETE_MESSAGE: Record<ArchiveLang, string> = {
+  en: "Delete this chat? Obsidian’s setting “Deleted files” decides where it goes.",
+  de: "Diesen Chat löschen? Wohin er kommt, bestimmt Obsidians Einstellung „Gelöschte Dateien“.",
+};
+
 export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
   private readonly strings: ChatArchiveStrings;
   private readonly lang: ArchiveLang;
@@ -133,8 +139,8 @@ export class ChatArchiveModal extends SuggestModal<ChatArchiveEntry> {
 
   constructor(app: App, private readonly archive: ChatArchive, private readonly opts: OpenChatArchiveOptions) {
     super(app);
-    this.strings = resolveChatArchiveStrings(opts.strings);
     this.lang = opts.strings?.lang === "de" ? "de" : "en";
+    this.strings = resolveChatArchiveStrings({ deleteMessage: DELETE_MESSAGE[this.lang], ...opts.strings });
     this.clock = opts.clock ?? realClock;
     this.limit = 0;
     this.emptyStateText = this.strings.empty;

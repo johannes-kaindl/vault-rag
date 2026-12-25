@@ -103,7 +103,8 @@ describe.skipIf(!HAS_VAULT)("Smart-Apply Capture-Vorlagen (Vault)", () => {
     for (const s of SPECS) {
       const tpl = parseTemplate(readFileSync(join(TPL_DIR, s.file), "utf8"));
       expect(tpl.keys).not.toContain("smartapply_modus");
-      expect(["deterministisch", "additiv", "transformativ"]).toContain(tpl.defaultMode);
+      // Ohne gültigen smartapply_modus bleibt der Modus leer, dann gilt die Einstellung „Standardmodus“.
+      expect([undefined, "deterministisch", "additiv", "transformativ"]).toContain(tpl.defaultMode);
     }
   });
 });

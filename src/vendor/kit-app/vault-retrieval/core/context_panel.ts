@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/context_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/context_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { noteName } from "../../../kit/rel-path";
 import { t } from "../../../kit/i18n";
 import { makeActivatable } from "../../../kit-obsidian/activatable";

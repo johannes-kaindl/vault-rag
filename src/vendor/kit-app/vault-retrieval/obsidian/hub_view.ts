@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ItemView, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import type { HubPanel, TabId } from "../core/hub_panel";
 import { buildHubInto, type HubController } from "../../../kit-obsidian/hub";
@@ -57,6 +57,11 @@ export class VaultRetrievalView extends ItemView {
   }
   /** Das Panel mit dieser Id (für Befehle des Plugins, die ein bestimmtes Panel ansprechen). */
   panelById(id: TabId): HubPanel | undefined { return this.panels.find(p => p.id === id); }
+  refreshSmartApplyMode(): void {
+    const sa = this.panels.find(p => p.id === "smart-apply") as { refreshMode?: () => void } | undefined;
+    sa?.refreshMode?.();
+  }
+
   refreshRanking(): void {
     const sa = this.panels.find(p => p.id === "smart-apply") as { refreshRanking?: () => void } | undefined;
     sa?.refreshRanking?.();

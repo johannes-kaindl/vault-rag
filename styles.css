@@ -1,4 +1,4 @@
-/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.167.0, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.168.0, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 .setting-item .dropdown.is-measuring {
   left: -10000px;
   top: 0;

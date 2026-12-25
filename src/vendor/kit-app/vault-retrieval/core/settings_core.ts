@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { RequestSettings } from "../../../kit/sampling-profiles";
 import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
@@ -7,8 +7,9 @@ import { t as uebersetze } from "../../../kit/i18n";
 import { VAULT_RETRIEVAL_STRINGS_EN as EN, VAULT_RETRIEVAL_STRINGS_DE as DE } from "../strings";
 import { effectivePrompt, isShippedPrompt } from "../../../kit/prompt-override";
 import type { EndpointChoice } from "../../../kit/endpoint-source";
-import { functionChoice, sanitizeFunctionChoices, withFunctionChoice, type FunctionChoices } from "../../../kit/llm-settings";
+import { DEFAULT_LLM_ENDPOINT_URL, functionChoice, sanitizeFunctionChoices, withFunctionChoice, type FunctionChoices } from "../../../kit/llm-settings";
 import { canonVaultDir } from "../../../kit/vault-path";
+import { readReformatPrompts, type ReformatPrompts } from "./reformat_prompts";
 
 /** Obsidian-freie Settings-Wahrheit: Interface, Defaults, Endpoint-Migration.
  *  Von settings.ts (Plugin-UI) re-exportiert und vom MCP-Server (src/mcp/) direkt
@@ -63,6 +64,8 @@ export interface VaultRagSettings {
   // Integrator (Spec 2026-09-07, §5)
   /** Eigene LLM-Funktionen der Umformatieren-Leiste (Titel + Anweisung); die eingebauten bleiben fest und stehen nicht hier. */
   reformatPresets: ReformatPreset[];
+  /** Eigene Texte für die Grundanweisung und die vier eingebauten Formate; leer = der ausgelieferte Text (`readReformatPrompts`). */
+  reformatPrompts: ReformatPrompts;
   /** Vorschau vor dem Einsetzen eines LLM-Ergebnisses beim Umformatieren (Standard an). Aus: ein vollständiges Ergebnis wird direkt eingesetzt; ein abgeschnittenes oder von der Link-Zählung beanstandetes öffnet die Vorschau trotzdem. Die Sofort-Transforms ohne LLM haben nie eine. */
   reformatPreview: boolean;
   integratorEnabled: boolean;
@@ -198,12 +201,13 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   indexDir: "_vaultrag",
   hideIndexFolder: true,
   exclude: ["Templates/", "Archive/"],
-  embeddingEndpoints: [{ url: "http://localhost:11434", model: "qwen3-embedding:8b" }],
+  // `127.0.0.1` aus demselben Grund wie `DEFAULT_LLM_ENDPOINT_URL`. Gespeicherte Adressen schreibt niemand um.
+  embeddingEndpoints: [{ url: "http://127.0.0.1:11434", model: "qwen3-embedding:8b" }],
   embeddingChoice: {},
   showStatusBar: true,
   debounceMs: 3000,
   embedThrottle: "1",
-  chatEndpoints: [{ url: "http://localhost:1234", model: "qwen3" }],
+  chatEndpoints: [{ url: DEFAULT_LLM_ENDPOINT_URL, model: "qwen3" }],
   chatChoice: {},
   chatK: 5,
   contextCharBudget: 12000,
@@ -220,6 +224,7 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   smartApplyMaxTokens: 4096,
   smartApplyDefaultMode: "deterministisch",
   reformatPresets: [],
+  reformatPrompts: readReformatPrompts(undefined),
   reformatPreview: true,
   integratorEnabled: false,
   integratorFolders: [],

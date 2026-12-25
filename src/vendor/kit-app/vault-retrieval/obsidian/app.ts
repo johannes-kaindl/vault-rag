@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -17,8 +17,8 @@ import { DEFAULT_SETTINGS, VaultRagSettings, VaultRagSettingTab, RestoreBackupMo
 // Endpunkt-Wahrheit direkt aus dem puren Modul, nicht durch das obsidian-gekoppelte ./settings.
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
 import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
-import { describeModel, sanitizeChoice, type EndpointChoice, type EndpointSourceResult } from "../../../kit/endpoint-source";
-import { functionChoice, withFunctionChoice } from "../../../kit/llm-settings";
+import { describeModel, endpointKeyOf, sanitizeChoice, type EndpointChoice, type EndpointSourceResult } from "../../../kit/endpoint-source";
+import { functionChoice, functionModelAt, withFunctionChoice } from "../../../kit/llm-settings";
 import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { readIntegratorStore, writeIntegratorStore } from "./integrator_file";
 import { thinkToggleState } from "../../../kit/think-toggle";
@@ -36,13 +36,15 @@ import { swapNote } from "../../../kit/note-edit";
 import type { EmbeddingConnection, EmbeddingResolution } from "../../../kit-obsidian/embedding-connection";
 import { thinkingLevelTexts, thinkingAlwaysGuessHint, thinkingOffTexts, type ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
 import { createChatArchive, type ChatArchive } from "../../../kit/chat-archive-store";
+import { chatArchiveAdapter } from "../../../kit-obsidian/chat-archive-adapter";
 import { clampChatKeep } from "../../../kit-obsidian/chat-archive-settings";
 import { sanitizeRequestSettings, thinkingFor, onLevelFor, type FamilyId, type ModeId, type RequestSettings } from "../../../kit/sampling-profiles";
 import { migrateLegacySampling, MODE_CHAT, MODE_SMART_APPLY, MODE_REFORMAT } from "../core/request_profile";
 import { chatConnectionOptions, smartApplyConnectionOptions } from "./connection_options";
 import { requestText } from "../core/request_text";
-import { rowModel, migrateEndpointList, type EndpointConfig } from "../core/endpoint_config";
-import { fillMissingRowModels } from "../../../kit/endpoint_config";
+import { rowModel, type EndpointConfig } from "../core/endpoint_config";
+import { readStoredFields } from "../core/stored_settings";
+import { fillMissingRowModels, migrateEndpointListChecked } from "../../../kit/endpoint_config";
 import { confirmAction } from "../../../kit-obsidian/confirm";
 import { hydrateLocalEndpoints, migrateLocalEndpoints } from "../../../kit-obsidian/endpoint-secrets";
 import { normalizeEndpoint } from "../../../kit/endpoint";
@@ -50,7 +52,8 @@ import { embedThrottleFactor, normalizeEmbedThrottle, effectiveSystemPrompt, mig
 import { mergeSettings } from "../../../kit/settings";
 import { loadSecretValue, persistSecretValue } from "../../../kit/secret-value";
 import { secretIdFor } from "../../../kit/secrets";
-import { adoptLinkedSecret, ensureVaultSalt, secretIdWithin } from "../../../kit-obsidian/secret-link";
+import { settingsFile, settingsUnread } from "../../../kit-obsidian/external-settings";
+import { adoptLinkedSecret, ensureVaultSalt, secretIdWithin, vaultSaltMemory } from "../../../kit-obsidian/secret-link";
 import { obsidianSecretStore, secretStorageAvailable } from "../../../kit-obsidian/secrets";
 import { requestWithTimeout } from "../../../kit-obsidian/request";
 import { LiveIndexer, type ReindexReport } from "../../../kit/live-indexer";
@@ -89,10 +92,13 @@ import { watchSelection } from "../../../kit-obsidian/watch-selection";
 import { MCP_SELF_HEADER, type McpHost, type McpTokenRotation } from "../../../kit-obsidian/mcp-host";
 import { pickTransform, promptInstruction } from "./reformat_picker";
 import { buildTransforms, transformLabel, type TransformDef } from "../core/reformat_transforms";
+import { readReformatPrompts } from "../core/reformat_prompts";
+import { runReformat } from "../core/reformat_run";
+import { createMermaidCheck } from "../../../kit-obsidian/mermaid-check";
 import { splitSelectionAffix } from "../../../kit/editor-span";
 import { ReformatPreviewModal } from "./reformat_preview_modal";
 import { annotateActiveTemplate, deriveTemplateFromActive, type TemplateToolDeps } from "./template_tools";
-import { maskProtected, integrityProblem } from "../../../kit/protect-markup";
+import { maskProtected } from "../../../kit/protect-markup";
 import { ReformatReadiness, readinessMessage, canRun } from "../core/reformat_selection_state";
 import { captureSelection as captureKitSelection, type CapturedSelection } from "../../../kit-obsidian/capture-selection";
 import { acceptPanel } from "../../../kit-obsidian/panel-accept";
@@ -118,6 +124,7 @@ import { registerCliActions, type CliRegistration } from "../../../kit-obsidian/
 import { IntegratorStore, INTEGRATOR_FILE } from "../core/integrator_store";
 import { proposeLinks, inScope, type ProposeResult } from "../core/integrator";
 import { djb2 } from "../../../kit/djb2";
+import { baseName } from "../../../kit/rel-path";
 import { appendWikilinkToList, appendWikilinkToSection } from "../../../kit/wikilink-append";
 import { IntegratorPanel, type AcceptOutcome } from "./integrator_panel";
 import { addOpenSidebarCommand } from "../../../kit-obsidian/sidebar-view";
@@ -493,9 +500,13 @@ export class VaultRetrievalApp {
     return this.lastReadiness;
   }
 
+  /** Der Stand im Speicher stammt aus Vorgaben, weil `data.json` beim Start nicht lesbar war: Salz und Kennung darin sind vorläufig. */
+  private fromDefaults = false;
+
   /** Der eine Prüfweg für das Gespeicherte, samt Migrationen: Start und externe Änderung. */
   private async readSettings(loaded: StoredSettings, before?: VaultRagSettings): Promise<void> {
-    this.settings = mergeSettings(DEFAULT_SETTINGS, loaded as Partial<VaultRagSettings> | null);
+    const stored = readStoredFields(loaded);
+    this.settings = { ...mergeSettings(DEFAULT_SETTINGS, loaded as Partial<VaultRagSettings> | null), ...stored.fields };
     // Nur frisch: vorhandene Notizen tragen den bisherigen Abschnitt, ein neuer Name legte einen zweiten an.
     if (loaded === null && getLang() !== "de") this.settings.linkHeading = "Related notes";
     // Wahl je Funktion, vor dem ersten `await`: sonst folgte Smart Apply so lange dem Chat.
@@ -503,6 +514,8 @@ export class VaultRetrievalApp {
     // Kam die Datei von außen, ist sie das neue Ziel eines Zurücksetzens laufender Wahlen.
     for (const [id, state] of Object.entries(this.choiceWrites ?? {})) state.saved = functionChoice(this.settings.functions, id);
     // Salz und Token-Kennungen bleiben, wenn die fremde Datei keine trägt; bringt sie ein anderes Salz mit, liegt der Wert dieses Geräts noch unter der bisherigen Kennung.
+    // Nach einem Start mit unlesbarer Datei zählen sie nur, wenn inzwischen ein Token entstanden ist; sonst zeigten sie auf ein Salz, das es nie gab.
+    if (before !== undefined && this.fromDefaults && !this.hasSecret(before.mcpTokenSecretId)) before = undefined;
     if (before !== undefined && !this.settings.vaultSalt) {
       this.settings.vaultSalt = before.vaultSalt;
       this.settings.mcpTokenSecretId ||= before.mcpTokenSecretId;
@@ -518,12 +531,23 @@ export class VaultRetrievalApp {
     // Speichern in jede data.json kopiert. Wer ihn nie angefasst hat, bekommt jetzt den
     // sprachabhängigen Default (leeres Feld) statt eines deutschen Satzes in englischer UI.
     this.settings.chatSystemPrompt = migrateSystemPrompt(this.settings.chatSystemPrompt);
+    this.settings.reformatPrompts = readReformatPrompts(this.settings.reformatPrompts);
     // Verlauf vergangener Chats: ein Wert, der keine Zahl ist, bleibt aus (0), nie die 50 des Kits; eine Zahl wird auf 0 bis 500 begrenzt.
     normalizeChatArchiveSettings(this.settings, clampChatKeep);
     normalizeEmbedThrottle(this.settings);
-    // Migration: alte Einzel-Endpoint-Settings und Prä-0.19-String-Listen → EndpointConfig-Listen.
-    this.settings.embeddingEndpoints = migrateEndpointList(loaded?.embeddingEndpoint, loaded?.embeddingEndpoints);
-    this.settings.chatEndpoints = migrateEndpointList(loaded?.chatEndpoint, loaded?.chatEndpoints);
+    // Migration: alte Einzel-Endpoint-Settings und Prä-0.19-String-Listen → EndpointConfig-Listen. Nicht `loadLlmSettings`: Es kennt das alte Einzelfeld der Adresse nicht
+    // und lässt eine leere Liste leer, hier steht dann wieder die Vorgabe-Zeile.
+    const embeddingList = migrateEndpointListChecked(loaded?.embeddingEndpoint, loaded?.embeddingEndpoints);
+    const chatList = migrateEndpointListChecked(loaded?.chatEndpoint, loaded?.chatEndpoints);
+    this.settings.embeddingEndpoints = embeddingList.list;
+    this.settings.chatEndpoints = chatList.list;
+    if (embeddingList.dropped > 0) stored.dropped.push("embeddingEndpoints");
+    if (chatList.dropped > 0) stored.dropped.push("chatEndpoints");
+    // Nur melden, nicht deswegen speichern: So bleibt der Wert in der Datei, bis der Nutzer etwas ändert.
+    if (stored.dropped.length > 0) {
+      console.warn("vault-retrieval: Einstellungen in data.json nicht lesbar, Vorgabe gilt:", stored.dropped.join(", "));
+      new Notice(t("settings.dropped", stored.dropped.join(", ")), 10000);
+    }
     // Tiefe Kopie: die Default-Einträge sind jetzt veränderliche Objekte — eine flache Kopie
     // teilte sie mit DEFAULT_SETTINGS, und ein späteres `cfg.apiKey = …` schriebe ein Geheimnis
     // in die Modul-Defaults.
@@ -546,16 +570,17 @@ export class VaultRetrievalApp {
     // MCP-Token (einzelner Wert) in den Schlüsselbund; erzeugt wird nur bei `empty` (ensureMcpToken). Das Token
     // bleibt im Speicher (`settings.mcpToken`), `saveSettings` schreibt nur `mcpTokenInFile` in die Datei.
     // Die Kennung trägt ein Vault-Salz (am Telefon ist der Schlüsselbund für alle Vaults gemeinsam). Der alte Eintrag bleibt; ein neuer Vault beginnt mit der festen Kennung.
-    const salt = ensureVaultSalt(this.settings.vaultSalt);
+    const salt = ensureVaultSalt(this.settings.vaultSalt, vaultSaltMemory(this.app, this.manifest.id, settingsFile(this.plugin)));
     this.settings.vaultSalt = salt.salt;
+    this.fromDefaults = settingsUnread(this.plugin);
     const fixed = this.mcpSecretId();
     // Ein Klartext-Altwert in data.json geht gleich unter die feste Kennung.
     const legacyId = secretIdFor(this.manifest.id, "mcp-token");
     let legacyValue = "";
     try { legacyValue = this.mcpSecretStore()?.get(legacyId) ?? ""; } catch { /* nicht lesbar: wie leer */ }
-    // Ein vorhandener alter Eintrag gilt vor dem Klartext, wie vor dem Umzug.
-    const linked = this.settings.mcpTokenSecretId || (loaded && (!this.settings.mcpToken || legacyValue !== "") ? legacyId : fixed);
-    const adopted = adoptLinkedSecret(this.mcpSecretStore(), { linked, fixed, previous: this.settings.mcpTokenPreviousSecretId });
+    // Ein vorhandener alter Eintrag gilt vor dem Klartext, wie vor dem Umzug. Käme das Salz vom Gerät zurück (vorerst aus, `restore` in `vaultSaltMemory`), wäre hier längst umgestellt: der alte Eintrag ist überholt.
+    const linked = this.settings.mcpTokenSecretId || (loaded && !salt.restored && (!this.settings.mcpToken || legacyValue !== "") ? legacyId : fixed);
+    const adopted = adoptLinkedSecret(this.mcpSecretStore(), { linked, fixed, previous: this.settings.mcpTokenPreviousSecretId, restored: salt.restored });
     const idsChanged = salt.changed || adopted.changed || this.settings.mcpTokenSecretId !== adopted.id;
     this.settings.mcpTokenSecretId = adopted.id;
     this.settings.mcpTokenPreviousSecretId = adopted.previous;
@@ -586,11 +611,9 @@ export class VaultRetrievalApp {
     }
     if (legacy.overridesCreated) new Notice(t("request.legacyOverride"));
     if (legacy.touched || dropped.length > 0) await this.saveSettings();
-    // Kopien statt der Default-Objekte: `chatChoice`/`embeddingChoice` werden nur ersetzt, nie
-    // mutiert — aber eine geteilte Referenz auf DEFAULT_SETTINGS ist genau die Falle, die die
-    // tiefe Kopie der Endpunkt-Listen oben schon benennt.
-    this.settings.embeddingChoice = { ...this.settings.embeddingChoice };
-    this.settings.chatChoice = { ...this.settings.chatChoice };
+    // Ergibt frische Objekte, nie die der Vorgabe (wie die tiefe Kopie der Endpunkt-Listen oben).
+    this.settings.embeddingChoice = sanitizeChoice(this.settings.embeddingChoice);
+    this.settings.chatChoice = sanitizeChoice(this.settings.chatChoice);
   }
 
   /** Der Index-Ordner kam von außen: die Datei selbst kann noch unterwegs sein. Dann bleibt der Indexer schreibgeschützt, bis `maybeReload` sie sieht. */
@@ -636,7 +659,8 @@ export class VaultRetrievalApp {
     this.settingTab?.update();
   }
 
-  async onload() {
+  /** `editable`: läuft direkt vor dem Einstellungs-Tab. Danach lädt noch der Index, und was die Person in der Zeit ändert, muss gespeichert werden (Kit `external-settings`). */
+  async onload(editable: () => void = () => undefined) {
     this.addChild(this.markdownComponent);
     initPluginLanguage();
     // Prä-0.19-data.json trägt die Endpunkte als blanke URL-Strings (und noch älter als
@@ -692,7 +716,7 @@ export class VaultRetrievalApp {
     }));
     this.saClient = this.newSmartApplyClient(this.saLlm);
     this.archive = createChatArchive({
-      adapter: this.app.vault.adapter,
+      adapter: chatArchiveAdapter(this.app),
       folder: () => this.settings.chatFolder,
       defaultFolder: `${this.manifest.name}/Chats`,
       keep: () => this.settings.chatKeep,
@@ -726,6 +750,7 @@ export class VaultRetrievalApp {
     );
 
     this.settingTab = new VaultRagSettingTab(this.app, this);
+    editable();
     this.addSettingTab(this.settingTab);
 
     // File-Events
@@ -1131,10 +1156,10 @@ export class VaultRetrievalApp {
     const reformat = new ReformatPanel({
       getReadiness: () => this.reformatReadiness(),
       run: (def, instruction) => void this.runTransform(def, instruction),
-      transforms: () => buildTransforms(this.settings.reformatPresets),
+      transforms: () => this.reformatTransforms(),
       app: this.app,
       llm: this.llm,
-      thinking: this.thinkingDeps(MODE_REFORMAT, () => this.reformatModelChoice() || this.chatModelInUse),
+      thinking: this.thinkingDeps(MODE_REFORMAT, () => this.reformatModelAt(this.llm.endpointKey()) || this.chatModelInUse),
     });
     this.reformatPanel = reformat;
     panels.push(reformat);
@@ -1412,18 +1437,10 @@ export class VaultRetrievalApp {
     this.settings.functions = withFunctionChoice(this.settings.functions, FUNCTION_SMART_APPLY, choice);
   }
 
-  /** Das eigene Modell fürs Umformatieren; leer = Modell des Chats. */
-  reformatModelChoice(): string {
-    const stored = functionChoice(this.settings.functions, FUNCTION_REFORMAT);
-    // Das Umformatieren geht an den Endpunkt des Chats: ein Modell, das zu einem anderen Endpunkt gehört, gilt nicht.
-    return stored.endpointId ? "" : stored.model?.trim() ?? "";
-  }
-
-  async setReformatModel(model: string): Promise<void> {
-    await this.keepChoiceOnFailure(FUNCTION_REFORMAT, async () => {
-      this.settings.functions = withFunctionChoice(this.settings.functions, FUNCTION_REFORMAT, { model });
-      await this.saveSettings();
-    });
+  /** Das eigene Modell fürs Umformatieren an dem Endpunkt des Chats, der gerade antwortet; leer = Modell des Chats. Eine Wahl von einem anderen Endpunkt
+   *  gilt hier nicht: Ihn nach einem Modell zu fragen, das er nicht hat, scheiterte. */
+  private reformatModelAt(endpointKey: string | undefined): string {
+    return functionModelAt(this.settings.functions, FUNCTION_REFORMAT, endpointKey);
   }
 
   private smartApplyParams(): { model: string; maxTokens: number } {
@@ -1578,9 +1595,11 @@ export class VaultRetrievalApp {
    *  Hauptfensters (`rootSplit.doc`), nicht `activeDocument`: beim Laden kann `activeDocument` auf
    *  ein wiederhergestelltes Pop-out zeigen (die Bauart, an der slide-deck 0.4.0 nicht mehr lud).
    *  Ohne Constructable Stylesheets (Safari/iOS < 16.4) bleibt der Ordner sichtbar, das Plugin
-   *  lädt normal weiter. */
+   *  lädt normal weiter. Nach dem Entladen nichts mehr: weder ein später Rückruf noch ein später Lauf
+   *  (`rebindIndexDir`) darf installieren, denn die Abmeldung, die das Blatt entfernt, feuert dann nie. */
   refreshIndexFolderHiding(): void {
     this.app.workspace.onLayoutReady(() => {
+      if (this.unloaded) return;
       const { indexDir, hideIndexFolder } = this.settings;
       if (this.folderHide) { this.folderHide.update(indexDir, hideIndexFolder); return; }
       this.folderHide = installFolderHide(this.app.workspace.rootSplit.doc, indexDir, hideIndexFolder,
@@ -1713,7 +1732,7 @@ export class VaultRetrievalApp {
   private async backupNames(): Promise<string[]> {
     try {
       const listing = await this.app.vault.adapter.list(this.backupsRoot());
-      return (listing.folders ?? []).map(p => p.split("/").pop() ?? p);
+      return (listing.folders ?? []).map((p) => baseName(p));
     } catch { return []; }
   }
 
@@ -1752,7 +1771,7 @@ export class VaultRetrievalApp {
     // Wiederherstellung wäre still wirkungslos). Das Tripel im Backup ist an dieser Stelle bereits
     // als vollständig bewiesen; enthält das Backup einen Container, überschreibt migrateIndex die
     // Ziel-Datei ohnehin — dann ist nichts zu löschen.
-    if (!files.some(f => (f.split("/").pop() ?? f) === CONTAINER_FILE)) {
+    if (!files.some(f => baseName(f) === CONTAINER_FILE)) {
       try { await this.app.vault.adapter.remove(`${this.settings.indexDir}/${CONTAINER_FILE}`); } catch { /* nicht vorhanden ok */ }
     }
     await migrateIndex(this.app.vault.adapter, src, this.settings.indexDir);
@@ -1760,11 +1779,15 @@ export class VaultRetrievalApp {
     new Notice(this.indexHealthy ? t("main.restoredFromBackup") : t("main.restoredIndexNotLoadable"));
   }
 
+  private reformatTransforms(): TransformDef[] {
+    return buildTransforms(this.settings.reformatPresets, () => this.settings.reformatPrompts);
+  }
+
   /** Command-/Kontextmenü-Weg: Zustand frisch erfassen, Picker zeigen, ausführen. */
   private async reformatFromCommand(): Promise<void> {
     this.captureSelection();
     if (!canRun(this.lastReadiness)) { new Notice(readinessMessage(this.lastReadiness)); return; }
-    const def = await pickTransform(this.app, buildTransforms(this.settings.reformatPresets));
+    const def = await pickTransform(this.app, this.reformatTransforms());
     if (!def) return;
     await this.runTransform(def);
   }
@@ -1796,29 +1819,28 @@ export class VaultRetrievalApp {
     // gesetzt wird erst nach Streamende; die eigentliche Sicherung ist die Link-Zaehlung.
     const prot = maskProtected(core);
     const messages = def.buildMessages(prot.masked, instr);
-    const model = this.reformatModelChoice();
+    const promptTemplate = def.promptTemplate();   // zusammen mit den Nachrichten: „Neu generieren“ nach einer Änderung in den Einstellungen meldete sonst einen anderen Prompt, als es sendet
 
     new ReformatPreviewModal(this.app, {
       autoApply: !this.settings.reformatPreview,
       original: core,
-      stream: (onToken, signal, onReset) => this.chatClient
-        .stream(messages, onToken, () => {}, signal, {
-          mode: MODE_REFORMAT,
-          ...(model ? { model } : {}),
-          // Das Ergebnis ersetzt Text des Nutzers: seine Zeichen (etwa geschützte Trennstriche) bleiben, wie sie sind.
-          normalizeChars: false,
-          ...(onReset ? { onContentReset: onReset } : {}),
-          trace: { feature: `reformat:${def.id}`, app: this.app, contextPaths: [cap.path], promptTemplate: def.promptTemplate(), turnId: newTurnId() },
-        })
-        .then(r => {
-          const back = prot.restore(r.content);
-          const problem = integrityProblem(core, back.text, back.lost, back.duplicated);
-          return {
-            text: back.text,
-            finishReason: r.finishReason,
-            blocked: problem ? t("reformatPreview.linksChanged", problem.missing, problem.added, problem.lost, problem.duplicated) : undefined,
-          };
-        }),
+      stream: async (onToken, signal, onReset) => {
+        const model = this.reformatModelAt(endpointKeyOf(await this.llm.resolve()));   // je Lauf: Bei „Neu generieren“ kann ein anderer Endpunkt antworten
+        const turnId = newTurnId();   // eine Rückfrage zum Diagramm gehört zum selben Durchgang
+        return runReformat({
+          original: core, restore: prot.restore, messages, signal, onToken,
+          check: def.id === "to-mermaid" ? await createMermaidCheck() : null,
+          onContentReset: () => { onReset?.(t("reformatPreview.mermaidRetry")); },
+          send: (turns) => this.chatClient.stream(turns, onToken, () => {}, signal, {
+            mode: MODE_REFORMAT,
+            ...(model ? { model } : {}),
+            // Das Ergebnis ersetzt Text des Nutzers: seine Zeichen (etwa geschützte Trennstriche) bleiben, wie sie sind.
+            normalizeChars: false,
+            ...(onReset ? { onContentReset: () => { onReset(); } } : {}),
+            trace: { feature: `reformat:${def.id}`, app: this.app, contextPaths: [cap.path], promptTemplate, turnId },
+          }),
+        });
+      },
       onApply: (result) => {
         // acceptPanel prüft erneut: zwischen Öffnen des Modals und „Anwenden" kann editiert worden sein.
         void this.writeSelection(cap, lead + result + trail);
@@ -2898,8 +2920,6 @@ export class VaultRetrievalApp {
         return;
       }
       this.index = li.buildIndex();
-      // Ein Voll-Reindex stempelt jede Zeile; eine behaltene trägt ihren alten Stempel oder keinen (ein Abbruch mischt, dann bleibt die Zahl wie sie war).
-      if (!report.cancelled) this.adoptRunStamps(li, this.index, report.kept.length);
       // Löste der Endpunkt im Lauf ein anderes Modell auf, stammen die Vektoren von ihm, `li` trägt aber noch den alten Namen: mit dem neuen stempeln, sonst sperrt der
       // Modell-Guard jedes spätere Live-Schreiben. Was vor dem Wechsel gerechnet oder aus dem alten Bestand behalten wurde, geht in die Warteschlange.
       // Auch nach einem Abbruch: nach einem Wechsel schreibt der Indexer selbst nichts, die Zeilen nach dem Wechsel stammen aber vom neuen Modell. Dann gehen
@@ -2919,7 +2939,11 @@ export class VaultRetrievalApp {
       // Totalausfall: keine Notiz neu gerechnet. Ein Schreiben gäbe dem alten Stand ein neues `built_at`, und das ist das Alter, nach dem die Auto-Heilung eine Sicherung
       // beurteilt (`decideHealWrite`); dazu entstünde eine Sicherung ohne neuen Inhalt. Ist die Platte unlesbar oder fremd, wird wie bisher geschrieben.
       const nichtsNeues = !report.cancelled && report.added === 0 && report.failed.length > 0 && (await li.checkModelAgainstDisk("heal")).allowed;
-      if (!nichtsNeues) await li.persist("reindex", stempel);
+      if (!nichtsNeues) {
+        // Erst nach dem Verwerfen zählen, und nur, wenn der Stand auch geschrieben wird: Beim Totalausfall behält die Platte ihre Stempel.
+        this.adoptRunStamps(li, this.index, { complete: !report.cancelled && report.kept.length === 0 && !verworfen, verworfen });
+        await li.persist("reindex", stempel);
+      }
       this.indexHealthy = true;
       this.refresh();
       if (!nichtsNeues) void this.snapshotIndex();
@@ -2955,11 +2979,12 @@ export class VaultRetrievalApp {
     }
   }
 
-  /** Nach einem Lauf, der den Bestand ersetzt: ohne behaltene Zeilen ist jede gestempelt, sonst zählen die Stempel des Laufs. */
-  private adoptRunStamps(li: LiveIndexer, index: VectorIndex, kept: number): void {
-    if (kept === 0) { this.stampGap.settle(); return; }
+  /** Nach einem Lauf, der den Bestand ersetzt oder nach einem Abbruch mischt. `complete`: jede Zeile ist neu gerechnet und gestempelt; sonst zählen die Stempel des Indexers.
+   *  `verworfen`: kein einziger Stempel heißt dann „alle sollen neu gebettet werden“, nicht „Altbestand ohne Stempel-Feld“. */
+  private adoptRunStamps(li: LiveIndexer, index: VectorIndex, { complete, verworfen }: { complete: boolean; verworfen: boolean }): void {
+    if (complete) { this.stampGap.settle(); return; }
     const stamps = li.stampsSnapshot();
-    this.stampGap.load(index.paths, stamps.size === 0 ? undefined : index.paths.map((p) => stamps.get(p) ?? ([0, 0] as [number, number])));
+    this.stampGap.load(index.paths, stamps.size === 0 && !verworfen ? undefined : index.paths.map((p) => stamps.get(p) ?? ([0, 0] as [number, number])));
   }
 
   /** Stand von `index.bin` als Vergleichswert (Änderungszeit und Größe); `null`: keiner zu bekommen. */
@@ -3049,7 +3074,7 @@ export class VaultRetrievalApp {
     this.liveIndexer.init(index, offer.li.stampsSnapshot());
     this.indexHealthy = true;
     this.drainBlock = null;
-    this.adoptRunStamps(offer.li, index, offer.kept);
+    this.adoptRunStamps(offer.li, index, { complete: offer.kept === 0, verworfen: false });
     await this.queueFailedNotes([...offer.failed, ...offer.renamed]);
     this.syncProgress();
     this.refresh();
@@ -3224,6 +3249,13 @@ export class VaultRetrievalApp {
   /** Eigene Umformatier-Funktionen geändert: die Leiste im offenen Hub neu aufbauen. */
   refreshReformatTransforms(): void { this.reformatPanel?.rebuild(); }
 
+  /** Die Einstellung „Standardmodus“ hat sich geändert: Das offene Panel nimmt sie, ohne die Vorlagenwahl zu verwerfen. */
+  refreshSmartApplyMode(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HUB)) {
+      if (leaf.view instanceof VaultRetrievalView) leaf.view.refreshSmartApplyMode();
+    }
+  }
+
   /** Offene Smart-Apply-Cockpits sofort neu ranken (z.B. nach Vorlagenpfad-Änderung). */
   refreshSmartApplyRanking(): void {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HUB)) {
@@ -3358,12 +3390,12 @@ export class VaultRetrievalApp {
     return core.propose(notePath, tpl, mode, onToken, onReasoning, undefined, detection, onContentReset);
   }
 
-  /** Liest+parst die Vorlage und liefert ihren defaultMode; Fallback auf den Settings-Default,
-   *  falls die Vorlage nicht gelesen/geparst werden kann (z.B. noch keine Auswahl getroffen). */
+  /** Liest+parst die Vorlage und liefert ihren defaultMode; Fallback auf den Settings-Default, wenn sie keinen (gültigen)
+   *  Modus angibt oder nicht gelesen/geparst werden kann (z.B. noch keine Auswahl getroffen). */
   private async templateDefaultMode(templatePath: string): Promise<ApplyMode> {
     try {
       const text = await this.app.vault.adapter.read(templatePath);
-      return parseTemplate(text).defaultMode;
+      return parseTemplate(text).defaultMode ?? this.settings.smartApplyDefaultMode;
     } catch {
       return this.settings.smartApplyDefaultMode;
     }
@@ -3376,6 +3408,9 @@ export class VaultRetrievalApp {
   }
 
   private mcpSecretId(): string { return secretIdWithin(this.manifest.id, "mcp-token", this.settings.vaultSalt); }
+  private hasSecret(id: string): boolean {
+    try { return id !== "" && (this.mcpSecretStore()?.get(id) ?? "") !== ""; } catch { return true; }
+  }
   private mcpSecretStore() { return secretStorageAvailable(this.app) ? obsidianSecretStore(this.app) : null; }
   /** Legt ein Token in den Schlüsselbund und merkt, was die Datei tragen darf (nie das Token, solange er es hält). */
   private storeMcpToken(token: string): void {

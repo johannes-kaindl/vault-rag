@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/pure/link-graph.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/pure/link-graph.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // link-graph — Kennzahlen über `metadataCache.resolvedLinks`: Grad je Notiz, Waisen, Rangfolge innerhalb einer Menge (Welle 50, für die Struktur-Werkzeuge in vault-rag).
 // Was zählt, bestimmt der Aufrufer über `counts` (Notizen, keine Anhänge, keine ausgeschlossenen Ordner); gezählt wird die Zahl der verlinkenden Notizen, nicht die der Links.
 import type { ResolvedLinks } from "./link-sources";

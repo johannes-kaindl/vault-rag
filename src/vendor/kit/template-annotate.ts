@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/pure/template-annotate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/pure/template-annotate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vorlagen-Annotator: je Überschrift eine `%%`-Anleitung, je Frontmatter-Schlüssel ein `# Kommentar` (der Vertrag, den Smart Apply aus einer Vorlage liest).
  *  Es wird nur eingefügt, nie ersetzt: {@link removeInsertions} ergibt byte-genau das Original (CRLF, BOM, Datei ohne Zeilenende). Vorhandene Anleitungen und Kommentare bleiben, dort kommt nichts hinzu.
  *  Die Kommentare sieht `parseFrontmatter` nur mit `{ comments: true }` getrennt vom Wert (so liest Smart Apply eine Vorlage). */

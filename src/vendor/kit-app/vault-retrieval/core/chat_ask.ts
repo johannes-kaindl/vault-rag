@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/core/chat_ask.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/chat_ask.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { chatRoundMessages, chatRoundQuestion, type ChatRoundMessage } from "../../../kit/chat-round";
 import type { ContextResult } from "./context_source";
 import { isRecord } from "../../../kit/is-record";

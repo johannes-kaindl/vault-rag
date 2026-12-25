@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.167.0, src/apps/vault-retrieval/obsidian/template_tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/template_tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Befehle rund um Vorlagen: „Vorlage annotieren“ (Modell liefert die Sätze, `template-annotate` setzt sie ein) und „Vorlage aus Notizen ableiten“ (ohne Modell, `template-derive`). Geschrieben wird nur nach der Vorschau.
 import { Notice, parseYaml, type App, type TFile } from "obsidian";
 import { editAtomic, readNoteText, sameNoteText, swappedText } from "../../../kit/note-edit";

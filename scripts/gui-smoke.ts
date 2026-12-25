@@ -278,7 +278,7 @@ const STREAM_PUNKTE = {
 /** Welle 50, obsidian-kit 0.170.0: Umbenennen in der Ruhezeit, Heilung eines als beschädigt geltenden Index (Vorlage der Linie b-rag-6). */
 const W50_PUNKTE = {
   umbenannt: "Umbenennen, während eine Änderung wartet: Die Zeile unter dem neuen Pfad trägt den Stand der Datei",
-  heilt: "Index gilt als beschädigt, und nur abgelehnte Notizen warten: Der nächste Takt schreibt und hebt die Meldung auf",
+  heilt: "Index gilt als beschädigt, und nur eine abgelehnte Notiz wartet: Der nächste Takt schreibt und hebt die Meldung auf",
   heiltKontrolle: "Kontrolle: Gilt der Index als heil, schreibt derselbe Takt nichts",
 } as const;
 
@@ -4472,7 +4472,7 @@ async function main(): Promise<void> {
             await warte(1100);
             await app.vault.modify(f, "# Smoke\\n\\nZweiter Stand, deutlich länger als der erste, damit sich auch die Größe der Datei ändert.\\n");
             await app.fileManager.renameFile(f, neu);                   // sofort, die Änderung liegt noch in der Ruhezeit
-            await warte(4000); await p.maybeDrainPending(); await ruhig();
+            await warte(4000); await p.drainPending(); await ruhig();   // der Nachzug, ohne auf den Minutentakt zu warten
             const r = { vorher, zeile: stempel(neu), datei: [f.stat.mtime, f.stat.size], alt: p.index.paths.includes(alt), wartend: p.pendingQueue.size };
             await app.vault.delete(f); return r;`);
           if (!um.vorher) unmeasured(N50.umbenannt, "die Notiz kam nicht in den Index, kein Ausgangspunkt");
@@ -4481,20 +4481,55 @@ async function main(): Promise<void> {
           if (!bilanz.eintraege().some((x) => x.name === N50.umbenannt)) unmeasured(N50.umbenannt, `Messung abgebrochen: ${String(e)}`);
         }
         try {
-          const heil = await main.evaluate<{ kontrolle: boolean; geschrieben: boolean; heil: boolean; wartet: boolean }>(`
-            const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}], a = app.vault.adapter, bin = p.settings.indexDir + "/index.bin", note = "Notes/Atomic notes.md";
-            const warte = (ms) => new Promise((r) => setTimeout(r, ms)), zeit = async () => (await a.stat(bin)).mtime;
-            const due = p.drainRetry.due;
-            try {
-              await p.pendingQueue.add(note);
-              p.drainRetry.due = () => false;                           // wie nach einer Ablehnung: Die Notiz wartet, ist aber noch nicht wieder dran
-              await warte(1100); const t0 = await zeit(); await p.maybeDrainPending(); const kontrolle = (await zeit()) === t0;
-              p.indexHealthy = false;                                   // so markiert das Plugin selbst einen beschädigten Index
-              await warte(1100); const t1 = await zeit(); await p.maybeDrainPending();
-              return { kontrolle, geschrieben: (await zeit()) > t1, heil: p.indexHealthy === true, wartet: p.pendingQueue.has(note) };
-            } finally { p.drainRetry.due = due; p.indexHealthy = true; await p.maybeDrainPending(); }`);
-          record(N50.heiltKontrolle, heil.kontrolle, `index.bin unverändert: ${heil.kontrolle}`);
-          record(N50.heilt, heil.geschrieben && heil.heil && heil.wartet, `geschrieben ${heil.geschrieben}, gilt als heil ${heil.heil}, Notiz wartet weiter ${heil.wartet}`);
+          // Der Server lehnt genau eine Notiz ab, alles andere bettet er ein. Der Takt (`maybeDrainPending`) läuft im Plugin jede Minute und beim Fortsetzen nach einer Pause: Diesen Weg geht der Treiber.
+          const dim = await main.evaluate<number>(`return app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].index.dim;`);
+          let abgelehnt = 0;
+          stubLage?.konfiguriere({ zusatz: { "POST /v1/embeddings": (anfrage) => {
+            if (anfrage.body.includes("SMOKE-ABGELEHNT")) { abgelehnt++; return { status: 400, json: { error: { message: "input rejected" } } }; }
+            const input = (anfrage.json as { input?: string | string[] } | null)?.input;
+            return { json: { object: "list", data: (Array.isArray(input) ? input : [input]).map((_, index) => ({ object: "embedding", index, embedding: Array.from({ length: dim }, () => 1 / Math.sqrt(dim)) })) } };
+          } } });
+          try {
+            const heil = await main.evaluate<{ wartetVorher: boolean; kontrolle: boolean; beschaedigt: boolean; geladen: number; geschrieben: boolean; heil: boolean; wartet: boolean }>(`
+              const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}], a = app.vault.adapter, bin = p.settings.indexDir + "/index.bin", note = "Notes/Smoke abgelehnt.md";
+              const warte = (ms) => new Promise((r) => setTimeout(r, ms)), zeit = async () => (await a.stat(bin)).mtime;
+              const bis = async (fertig, ms) => { for (let i = 0; i < ms / 100 && !fertig(); i++) await warte(100); return fertig(); };
+              const frei = () => !p.embeddingProgress.isEmbedding && p.indexOpsRunning === 0;
+              const takt = async () => { p.setEmbeddingPaused(true); await warte(50); p.setEmbeddingPaused(false); await warte(1500); await bis(frei, 15000); };
+              // Der eigene Wächter über index.bin läse den Index mitten in der Messung neu und gälte dann ohne Schreiben als heil.
+              const reload = p.maybeReload, load = p.loadIndex; let geladen = 0;
+              p.maybeReload = async () => {}; p.loadIndex = function (...x) { geladen++; return load.apply(this, x); };
+              let bytes = null, f = null, weg = null;
+              try {
+                f = await app.vault.create(note, "# Smoke\\n\\nSMOKE-ABGELEHNT, lang genug für einen eigenen Abschnitt im Index.\\n");
+                weg = await app.vault.create("Notes/Smoke weg.md", "# Smoke\\n\\nDiese Notiz wird gleich gelöscht, damit das Plugin schreiben will.\\n");
+                await warte(4000); await bis(frei, 15000);
+                await p.pendingQueue.add(note); await p.drainPending(); await bis(frei, 15000);
+                const wartetVorher = p.pendingQueue.has(note) && p.pendingQueue.size === 1 && p.indexDelta().healthy;
+                await warte(1100); const t0 = await zeit(); await takt(); const kontrolle = (await zeit()) === t0;
+                // Der Container auf der Platte ist kurz unlesbar (halb übertragener Sync): Das nächste Schreiben lehnt das Plugin ab und merkt sich den Index als beschädigt.
+                bytes = await a.readBinary(bin);
+                const kaputt = new Uint8Array(bytes.slice(0)); kaputt[Math.floor(kaputt.length / 2)] ^= 0xff;
+                await a.writeBinary(bin, kaputt.buffer);
+                await app.vault.delete(weg); weg = null;
+                const beschaedigt = await bis(() => !p.indexDelta().healthy, 15000); await bis(frei, 15000);
+                await a.writeBinary(bin, bytes); bytes = null;
+                await warte(1100); const t1 = await zeit(); await takt();
+                return { wartetVorher, kontrolle, beschaedigt, geladen, geschrieben: (await zeit()) > t1, heil: p.indexDelta().healthy, wartet: p.pendingQueue.has(note) };
+              } finally {
+                if (bytes !== null) await a.writeBinary(bin, bytes);
+                p.maybeReload = reload; p.loadIndex = load;
+                if (weg !== null) await app.vault.delete(weg);
+                if (f !== null) await app.vault.delete(f);
+              }`);
+            const lage = `Notiz abgelehnt ${abgelehnt}-mal, wartete ${heil.wartetVorher}, Index galt als beschädigt ${heil.beschaedigt}, neu geladen ${heil.geladen}`;
+            if (abgelehnt === 0 || !heil.wartetVorher) { unmeasured(N50.heiltKontrolle, `kein Ausgangspunkt: ${lage}`); unmeasured(N50.heilt, `kein Ausgangspunkt: ${lage}`); }
+            else {
+              record(N50.heiltKontrolle, heil.kontrolle, `index.bin unverändert: ${heil.kontrolle}; ${lage}`);
+              if (!heil.beschaedigt || heil.geladen > 0) unmeasured(N50.heilt, `kein Ausgangspunkt: ${lage}`);
+              else record(N50.heilt, heil.geschrieben && heil.heil && heil.wartet, `geschrieben ${heil.geschrieben}, gilt als heil ${heil.heil}, Notiz wartet weiter ${heil.wartet}; ${lage}`);
+            }
+          } finally { stubLage?.konfiguriere({ zusatz: {} }); }
         } catch (e) {
           for (const n of [N50.heiltKontrolle, N50.heilt]) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
         }

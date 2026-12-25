@@ -2344,20 +2344,26 @@ async function main(): Promise<void> {
             document.querySelector(".vault-rag-int-card .vault-rag-int-accept").click();
             return { before, len0 };
           `);
-          const erst = await pollUntil<number>(main, `
-            const cur = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].integratorStore.get(${JSON.stringify(PLAIN)});
-            return cur && cur.links.length < ${klick.before} ? cur.links.length + 1 : null;
-          `, 5000, 250);
+          // Mit dem letzten Ziel verschwindet die ganze Karte aus dem Speicher: keine Karte heißt 0 übrig, nicht „nichts geschehen“ (2026-12-25: 3 statt 5 Ziele, beide Klicks griffen, der Punkt war rot).
+          const UEBRIG = `const cur = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].integratorStore.get(${JSON.stringify(PLAIN)}), uebrig = cur ? cur.links.length : 0;`;
+          const erst = await pollUntil<number>(main, `${UEBRIG} return uebrig < ${klick.before} ? uebrig + 1 : null;`, 5000, 250);
           const len1 = await main.evaluate<number>(`return (await app.vault.adapter.read(${JSON.stringify(PLAIN)})).length;`);
           // Erst klicken, wenn das Panel die erste Aktion beendet hat: der Knopf ist bis dahin gesperrt, ein Mensch kann ihn nicht druecken.
           const zweitBereit = await pollUntil<number>(main, PANEL_FREI, 20000, 100);
           await main.evaluate(`document.querySelector(".vault-rag-int-card .vault-rag-int-accept")?.click(); return true;`);
           const nach = await pollUntil<{ links: number; stale: boolean; staleEl: boolean }>(main, `
-            const cur = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].integratorStore.get(${JSON.stringify(PLAIN)});
-            return cur && cur.links.length < ${klick.before - 1} ? { links: cur.links.length, stale: cur.stale, staleEl: !!document.querySelector(".vault-rag-int-stale") } : null;
+            ${UEBRIG}
+            return uebrig < ${klick.before - 1} ? { links: uebrig, stale: cur ? cur.stale : false, staleEl: !!document.querySelector(".vault-rag-int-stale") } : null;
           `, 5000, 250);
-          record(INTEGRATOR_PRUEFPUNKTE[6]!, erst !== null && zweitBereit !== null && !!nach && !nach.stale && !nach.staleEl,
-            nach ? `Text ${klick.len0} → ${len1} Zeichen (nach Klick 1) · Ziele ${klick.before} → ${klick.before - 1} → ${nach.links} · stale=${String(nach.stale)} · Stale-Hinweis ${nach.staleEl ? "DA" : "fehlt (richtig)"}` : "der zweite Klick änderte nichts (veraltet?)");
+          await pollUntil<number>(main, PANEL_FREI, 20000, 100);
+          const stand = await main.evaluate<{ len2: number; uebrig: number; meldungen: string[] }>(`
+            ${UEBRIG}
+            return { len2: (await app.vault.adapter.read(${JSON.stringify(PLAIN)})).length, uebrig, meldungen: [...document.querySelectorAll(".notice")].map((n) => n.textContent.trim().slice(0, 120)) };
+          `);
+          const verlauf = `Text ${klick.len0} → ${len1} → ${stand.len2} Zeichen · Ziele ${klick.before} → `;
+          record(INTEGRATOR_PRUEFPUNKTE[6]!, erst !== null && zweitBereit !== null && !!nach && !nach.stale && !nach.staleEl && len1 > klick.len0 && stand.len2 > len1,
+            nach ? `${verlauf}${klick.before - 1} → ${nach.links} · stale=${String(nach.stale)} · Stale-Hinweis ${nach.staleEl ? "DA" : "fehlt (richtig)"}`
+              : `der zweite Klick änderte nichts: ${verlauf}${stand.uebrig} · erster Klick ${erst === null ? "ohne Wirkung" : "griff"} · Meldungen: ${stand.meldungen.join(" | ") || "keine"}`);
 
           // Hotkey-Commands über die Palette (executeCommandById): erst ablehnen, dann annehmen — beide an der aktiven Notiz.
           const hk = await main.evaluate<Record<string, unknown>>(`

@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- If the embedding server answers but cannot embed, for example because the model is missing there, the plugin no longer tries every waiting note again each minute. It stops after three failures, says why, and tries again after 2, 4, 8 and at most 60 minutes. The notes stay queued. Version 0.61.0 also wrote the whole index to disk again and again in this case, which kept the computer busy.
+- A single note the server rejects, for example because it is too long for the model, is tried again after 2, 10, 50 and then every 60 minutes instead of every minute. Other notes no longer wait for it.
+- A note you rename right after editing it is now found by its new text. Before, search could keep the old text until the next start of Obsidian.
+- If moving the index folder fails, a message names the reason. “Index moved to …” appears only when the move has worked.
+- Smart Apply no longer loses a change when you switch notes at the moment it writes. If Obsidian does not finish loading or saving the note in time, nothing is written and a message names the note.
+- In a German interface, the chat now shows messages about a request that was not sent or was stopped in German, and they name the cause.
+- A file explorer in a pop-out window hides the index folder too.
+- Reformatting a selection in a note that is not saved in UTF-8 no longer damages characters such as ä, é or ß. The note stays as it is, and a message says why.
+
 ## [0.61.0] — 2026-12-25
 
 ### Added

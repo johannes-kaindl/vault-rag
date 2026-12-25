@@ -1,4 +1,4 @@
-// vendored from code-kit@0.146.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.2, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -90,6 +90,8 @@ const GOOGLE_KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2]
 
 // A password (Welle 50). Only the password is the hit; user, host and label stay.
 //  - In an address behind `//`: everything between the first `:` of the userinfo and the last `@` of the authority.
+//    The name may be an e-mail address (`//name@firma.example:word@host`): a rule of its own, because `//git@host.example:2222,max@example.org` is a port and a list, and in JSON a
+//    written `\n` or `\t` ends the address. Limit: behind such a name a password stays that starts with one to five digits followed by a list separator or a `\`, or holds `\n`, `\r` or `\t`.
 //  - `user:password@host` without `//`: only after a space, quote, `(` or `=`, with a host that has a dot-separated name, an IPv4 address or is
 //    `localhost`, and a password of 6+ characters holding a letter AND a digit or symbol; `mailto:`, `Kontakt:`, `support:` … are labels, no user names, unless the host is an IPv4 address or `localhost`; `@sha256:…` behind `//` is an image digest.
 //  - Behind `password`, `passwd`, `passwort`, `kennwort`, `pwd` with `:` or `=`: a value of 6+ characters without white space that holds a digit, or a
@@ -97,6 +99,10 @@ const GOOGLE_KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2]
 // Limits: a password of letters only stays behind a label, and so does one with a space, one starting with `$ { [ < * / . ~` and one behind another
 // label (`pass:`, `secret:`); trailing `, ; . )` are read as punctuation of the sentence.
 const URL_PASSWORD_RULE: readonly [RegExp, string] = [/(\/\/[^\s/?#:@"'<>`]*:)((?!\[redacted)[^\s/?#"<>`]+)(?=@(?!sha(?:1|256|384|512):[0-9a-fA-F]))/g, "[redacted-password]"];
+const URL_MAIL_NAME_RULE: readonly [RegExp, string] = [
+  /(\/\/[^\s/?#:@"'<>`]*@[^\s/?#:"'<>`]*:)((?!\[redacted|\d{1,5}[,;|&)\]}'\\])(?:[^\s/?#"<>`\\]|\\(?![nrt]))+)(?=@(?!sha(?:1|256|384|512):[0-9a-fA-F]))/g,
+  "[redacted-password]",
+];
 const BARE_PASSWORD_RULE: readonly [RegExp, string] = [
   /((?:^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[\s"'`(=])(?!(?:mailto|mail|e-?mail|sip|sips|xmpp|tel|acct|to|from|cc|bcc|an|von|kontakt|contact|support|hilfe|help|sales|vertrieb|service|presse|press|billing|abuse|security|office|team|name|ansprechpartner|absender|adresse):(?![^\s@]{1,128}@(?:(?:\d{1,3}\.){3}\d|localhost)))(?:[A-Za-z0-9.-]{1,64}\\{1,8})?[A-Za-z0-9._-]{1,64}:)((?=[^\s@]{0,127}[A-Za-z])(?=[^\s@]{0,127}[0-9!$%^&*+=~#])[^\s:/@"'<>`[\]]{6,128})(?=@(?:(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?![A-Za-z0-9-]))/gi,
   "[redacted-password]",
@@ -129,11 +135,18 @@ const API_FIELD_RULE: readonly [RegExp, string] = [
 // to its quote (blanks included, but no further switch or address; a quote with a letter or digit behind it closes nothing), `-uname:word`, bundled switches (`-sSu`), a Windows
 // domain (`FIRMA\erika`, not when the name starts with `n`, `r`, `t` or `u`: `\n` is a line break in JSON), and every hit, from left to right. It stays inside the
 // command: not past the next `curl`, `;`, `|`, `&&`, ` & `, a backtick, a bracket, a quote in the middle of a word, or a written `\n`, so `curl … && rsync -avu host:/path` stays; nor past the
-// name of a command that has a `-u` of its own ("not curl but rsync -avu nas:photos"). PowerShell's `-Uri:`, `-UserAgent:` are no user. Limit: any other command in the same line with none of these in
-// between is read as part of it.
-const CURL_PLAIN = String.raw`(?:(?!curl\b)[^\s"'\`;|&\\()]|[ \t](?!(?:date|docker|git|podman|rsync|sudo)[ \t])|&(?![&\s]|$)|\\\r?\n|\\{3}(?:r\\)?n|\\{1,8}(?![\\nrtu\s"']))`;
+// name of a command that has a `-u` of its own ("not curl but rsync -avu nas:photos"). PowerShell's `-Uri:`, `-UserAgent:` are no user. It goes on over the end of a line behind `\`, `^` (cmd) and a blank
+// with a backtick (PowerShell; a backtick directly behind a word closes a code span), as they are and written in JSON, and `curl` may stand directly behind a written `\n`. `curlUser` does neither: it would
+// take text 0.145.0 kept.
+// Limits, decided: any other command in the same line with none of these in between is read as part of it. `curlUser` reads on into another command: behind one only a pair of numbers
+// (`docker run -u 1000:1000`) and a date format (`date -u +%H:%M:%S`) stay ({@link noLogin}), `sudo --user www:data1` does not. A quoted value of more than 256 characters hides the login behind it.
+/** Commands with a `-u` of their own. */
+const OTHER_TOOLS = "(?:date|docker|git|podman|rsync|sudo)";
+/** The command goes on in the next line: the line break itself, or written in JSON or in JSON in JSON. */
+const CURL_LINE = String.raw`(?:(?:\\|\^|[ \t]\`)\r?\n|(?:\\{2}|\^|[ \t]\`)\\(?:r\\)?n|(?:\\{4}|\^|[ \t]\`)\\{2}(?:r\\{2})?n)`;
+const CURL_PLAIN = String.raw`(?:(?!curl\b)[^\s"'\`;|&\\()]|[ \t](?!${OTHER_TOOLS}[ \t])|&(?![&\s]|$)|${CURL_LINE}|\\{1,8}(?![\\nrtu\s"']))`;
 const CURL_QUOTED = String.raw`(?:[ \t=]|-[A-Za-z0-9#]{1,9})(?:\\{0,8}"(?!\s{0,8}[,:]\s{0,8}\\{0,8}")[^"\\\n]{0,256}\\{0,8}"|'[^'\n]{0,256}')(?=\s|$)`;
-const CURL_WAY = String.raw`${CURL_PLAIN}{0,300}?(?:${CURL_QUOTED}${CURL_PLAIN}{0,120}?){0,6}?(?:[ \t]|\\\r?\n)`;
+const CURL_WAY = String.raw`${CURL_PLAIN}{0,300}?(?:${CURL_QUOTED}${CURL_PLAIN}{0,120}?){0,6}?(?:[ \t]|${CURL_LINE})`;
 const CURL_BUNDLE = String.raw`-[0-6aBfgGiIjJklLMnNOpqRsSvZ#]{1,8}[uU]`;
 const CURL_SWITCH = String.raw`(?:(?:-[uU]|--user|--proxy-user)[ \t=]{1,8}|-[uU](?!(?:[rR][iIlL]|[sS]er[aA]gent|[sS]e(?:Basic|Default)[A-Za-z]{1,30})[:=])|${CURL_BUNDLE}(?![ \t]{0,8}(?:\\{0,8}["'])?[^\s:"'\\]{1,64}:\/)[ \t]{0,8})`;
 const CURL_NAME = String.raw`[^\s:"'\\]{1,64}(?:(?:\\(?![nrtu])|\\\\)[^\s:"'\\]{1,64})?:`;
@@ -147,7 +160,7 @@ const CURL_LOGIN = CURL_SWITCH + String.raw`(?:` + [
   [String.raw`(?:\\{0,8}["'])?`, String.raw`(?!\/\/)${CURL_BARE}`],
 ].map(([open, value]) => String.raw`${open}${CURL_NAME}((?![$<{*[])${value})`).join("|") + ")";
 /** From `curl` to its first password, which ends the match (group 1, 2 or 3). */
-const CURL_RULE: readonly [RegExp, string] = [new RegExp(String.raw`\bcurl\b${CURL_WAY}${CURL_LOGIN}`, "g"), "[redacted-password]"];
+const CURL_RULE: readonly [RegExp, string] = [new RegExp(String.raw`(?:\b|\\[nrt])curl\b${CURL_WAY}${CURL_LOGIN}`, "g"), "[redacted-password]"];
 const CURL_NEXT = String.raw`(?:\\{0,8}["'](?=\s|\\\r?\n))?${CURL_WAY}${CURL_LOGIN}`;
 const curlUser = (stop: string): RegExp =>
   new RegExp(String.raw`(\bcurl\b(?:${stop}[^\n\\]|\\[^\n]|\\\n){0,300}?[ \t](?:-u|--user)[ \t=]{1,8}(?:\\{0,8}["'])?[^\s:"'\\]{1,64}:)((?![$<{*[])${CURL_BARE})`, "g");
@@ -155,6 +168,37 @@ const CURL_USER_FIRST = curlUser("");
 /** `-u name:[redacted-password]@host` is none: there another rule took the password, and 0.145.0 read on. */
 const CURL_USER_AGAIN = curlUser(String.raw`(?!${CURL_SWITCH}(?:\\{0,8}["'])?${CURL_NAME}\[redacted-password(?:-\d{1,9})?\](?!@))`);
 const CURL_BLANK = "[redacted-password]";
+
+/** Another command begins between `curl` and the switch. */
+const OTHER_COMMAND = new RegExp(String.raw`[;|]\s|\s[;|]|&&|&\s|[^\\]\\{1,2}[nr]|[\s;|&\`]${OTHER_TOOLS}[ \t]`);
+/** What is no command although it looks like one: a Windows path (`C:\\new`, `.\\reports`) and the name of a command as the value of a switch (`-o git`). */
+const NO_COMMAND = new RegExp(String.raw`(?:[A-Za-z]:|(?:^|[\s="'])\.{1,2}|%[A-Za-z]{1,32}%)\\[^\s"']*|[ \t]--?[A-Za-z][A-Za-z0-9-]*[ \t=]${OTHER_TOOLS}(?=[ \t])`, "g");
+/** `text` without its quoted parts. A quote closes at the next one with as many backslashes in front, or fewer: inside `"…"` stands `\"`, in JSON inside `\"…\"` stands `\\\"`. One that never closes stays. */
+const unquoted = (text: string): string => {
+  let out = "";
+  let at = 0;
+  let open: { mark: string; depth: number; start: number } | null = null;
+  for (const m of text.matchAll(/(\\*)(["'])/g)) {
+    const [whole, slashes = "", mark = ""] = m;
+    if (open === null) open = { mark, depth: slashes.length, start: m.index };
+    else if (mark === open.mark && (mark === "'" || slashes.length <= open.depth)) {
+      out += text.slice(at, open.start);
+      at = m.index + whole.length;
+      open = null;
+    }
+  }
+  return out + text.slice(at);
+};
+const outside = (front: string): string => {
+  // The last `curl` in front of the switch is the one it belongs to.
+  const open = unquoted(front.slice(front.lastIndexOf("curl"))).replace(new RegExp(CURL_LINE, "g"), " ").replace(NO_COMMAND, " ");
+  return open.slice(Math.max(0, open.lastIndexOf(")"), open.lastIndexOf("`")));
+};
+/** What `curlUser` takes for a login and is none: in another command than `curl` a pair of numbers (user and group) or a date format. `front` ends with the name and its `:`, and
+ *  is short (300 characters and a name); the value may be long, so it is only looked at from its beginning. A command inside `$(…)`, backticks or quotes is part of this one:
+ *  `curl $(host | head -1) -u 1000:12345` is a login. */
+const noLogin = (front: string, value: string): boolean =>
+  ((/^\d{1,10}$/.test(value) && /[\s="'\\]\d{1,10}:$/.test(front)) || (/^%[A-Za-z]/.test(value) && /\+%[A-Za-z][^\s:]{0,32}:$/.test(front))) && OTHER_COMMAND.test(outside(front));
 
 type Places = [start: number, end: number][];
 /** Sorted, and those that overlap as one. */
@@ -179,7 +223,12 @@ function curlPasswords(text: string, user: RegExp | null): Places {
     found.push([end - (m[1] ?? m[2] ?? m[3] ?? "").length, end]);
     first.lastIndex = next.lastIndex = end;
   }
-  if (user !== null) for (const m of text.matchAll(user)) found.push([m.index + (m[1] ?? "").length, m.index + m[0].length]);
+  if (user !== null) {
+    for (const m of text.matchAll(user)) {
+      const [hit, front = "", value = ""] = m;
+      if (!noLogin(front, value)) found.push([m.index + front.length, m.index + hit.length]);
+    }
+  }
   return joined(found);
 }
 
@@ -283,8 +332,10 @@ export const SECRET_REDACT_RULES: RedactRules = [
   PASSWORD_FLAG_RULE,
   // Behind the label rules: the key runs on over `/`, `-` and letters, so in `Authorization: <key>/Passwort: …` it would take the label the password is known by.
   HEX_AUTH_RULE,
-  // Last: `curl -u a:password: x` would otherwise take the label for the password, and a hit of another rule made shorter afterwards would bring a further `-u` within reach.
+  // Behind the rules above: `curl -u a:password: x` would otherwise take the label for the password, and a hit of another rule made shorter afterwards would bring a further `-u` within reach.
   CURL_RULE,
+  // Behind `curl`: its placeholder is mostly longer than the password and would push a later `-u` out of the 300 characters `curlUser` reads.
+  URL_MAIL_NAME_RULE,
 ];
 
 // The letters of an address: Latin, Greek, Cyrillic, Armenian and Georgian, and combining accents (a decomposed `ü` is `u` and U+0308). Up to 0.145.0 only ASCII was read,
@@ -316,7 +367,7 @@ export const EMAIL_REDACT_RULE: readonly [RegExp, string] = [new RegExp(MAIL_SRC
 // Safari before 16.4 does not parse `(?<!…)` and the whole bundle fails to load, which is what eslint-plugin-obsidianmd's
 // `regex-lookbehind` guards against). The lead is kept, only the hit is replaced. Without it every start inside a long
 // run of local-part characters would scan to the end of the run, quadratic; with it only the start of a run is tried.
-const LEAD_RULES = new WeakSet<RegExp>([EMAIL_REDACT_RULE[0], BEARER_RULE[0], KEY_RULE[0], AKIA_RULE[0], GOOGLE_KEY_RULE[0], URL_PASSWORD_RULE[0], BARE_PASSWORD_RULE[0], NAMED_PASSWORD_RULE[0],
+const LEAD_RULES = new WeakSet<RegExp>([EMAIL_REDACT_RULE[0], BEARER_RULE[0], KEY_RULE[0], AKIA_RULE[0], GOOGLE_KEY_RULE[0], URL_PASSWORD_RULE[0], URL_MAIL_NAME_RULE[0], BARE_PASSWORD_RULE[0], NAMED_PASSWORD_RULE[0],
   AUTH_HEADER_RULE[0], API_FIELD_RULE[0], PASSWORD_FLAG_RULE[0], PASSWORD_ELEMENT_RULE[0], JSON_PASSWORD_RULE[0], HEX_AUTH_RULE[0], CUT_PASSWORD_ELEMENT_RULE[0],
   ...NESTED_JSON_PASSWORD_RULES.map(([re]) => re)]);
 
@@ -734,6 +785,7 @@ export interface PiiRedactor {
  *  so an extra term that occurs inside a placeholder (`EMAIL`) corrupts it; choose terms that cannot, and credentials in a
  *  URL with a dotted host (`https://user:pw@host.example`) are taken as one e-mail address (`https://[EMAIL_1]`) before
  *  URLCRED sees them (the original and 0.145.0 kept the name, and the password up to a character no address can hold).
+ *  Limit: where the name is an e-mail address itself (`https://name@firma.example:word!42@host.example`) the password stays up to such a character; run {@link redactText} over the text first.
  *
  *  Placeholders are not restorable: this is for data that leaves for good (traces, datasets). For text whose answer is
  *  written back use {@link createRedactionSession}. Origin: llm-lab `createPiiRedactor`; the record wrapper

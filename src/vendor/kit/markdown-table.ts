@@ -1,4 +1,4 @@
-// vendored from code-kit@0.146.0, src/ts/pure/markdown-table.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.2, src/ts/pure/markdown-table.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Text that stands in a Markdown table cell: what is written around it and what is done to it.
  *
  *  Two different jobs that five local versions did under one name, measured 2026-10-18:
@@ -29,6 +29,8 @@
  *
  *  Pure, no I/O; linear in the length of the text (the parser up to {@link MAX_TABLE_CELLS}). */
 
+import { quietMarks } from "./quiet-text";
+
 /** Escapes the one character that breaks a table row: `|` becomes `\|`. Everything else stays as it is. */
 export function escapeTableCell(cell: string): string {
   return cell.replace(/\|/g, "\\|");
@@ -41,7 +43,8 @@ export interface NeutralizeOptions {
 
 /** Foreign text made safe to put into a table cell (or, with `escapePipe: false`, into a line of prose): runs of control
  *  characters (`\p{Cc}`, which includes `\n`, `\r`, `\t`, NUL and DEL) and the Unicode line and paragraph separators become ONE
- *  space, `[`, `]` and `` ` `` are removed, `<` becomes `&lt;`, `>` becomes `&gt;`, `|` becomes `\|`. Not idempotent on the pipe: a
+ *  space, `[`, `]` and `` ` `` are removed, `<` becomes `&lt;`, `>` becomes `&gt;`, `|` becomes `\|`, and the result goes
+ *  through `quietMarks` (`quiet-text`), which may add an invisible U+2060. Not idempotent on the pipe: a
  *  second pass escapes the backslash's pipe again, so call it once, on the raw text. */
 export function neutralizeCellText(text: string, options: NeutralizeOptions = {}): string {
   const safe = text
@@ -49,7 +52,7 @@ export function neutralizeCellText(text: string, options: NeutralizeOptions = {}
     .replace(/[[\]`]/g, "")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
-  return options.escapePipe === false ? safe : safe.replace(/\|/g, "\\|");
+  return quietMarks(options.escapePipe === false ? safe : safe.replace(/\|/g, "\\|"));
 }
 
 /** A Markdown table: the head line, a `| --- |` line with one `---` per head cell, and one line per row. Every cell goes through

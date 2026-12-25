@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/core/index_backup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/core/index_backup.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Pure-core (obsidian-frei): Namens-/Rotations-/Sortier-Logik für geräte-lokale Index-Backups.
 // Die eigentliche Datei-I/O passiert in der Obsidian-Schicht (main.ts) via migrateIndex.
 
@@ -45,4 +45,18 @@ export interface BackupEntry { name: string; count: number }
 /** Neueste zuerst — für die Restore-Auswahl. */
 export function sortBackupsNewestFirst(entries: BackupEntry[]): BackupEntry[] {
   return [...entries].sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+}
+
+/** Welche Sicherung jemand von Hand zurückgeholt hat, und wann (`at`, geschrieben wie ein Sicherungsname). */
+export interface RestoredBackup { name: string; at: string }
+
+/** So viele Sicherungen liest der Start höchstens, um fehlende Zeilen zurückzuholen: Was in den drei jüngsten nicht steht, steht in den älteren kaum. */
+const RECOVER_FROM = 3;
+
+/** Die Sicherungen, aus denen der Start fehlende Zeilen holen darf, jüngste zuerst. Hat jemand von Hand eine ältere zurückgeholt, bleiben die dazwischen außen vor: Gegen sie hat er sich entschieden. */
+export function backupsToRecoverFrom(names: readonly string[], restored: RestoredBackup | null): string[] {
+  return names
+    .filter((n) => timeFromStampedName(n) !== null && (restored === null || n <= restored.name || n >= restored.at))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, RECOVER_FROM);
 }

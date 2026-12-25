@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.170.0, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/block-writer.ts` (Kit-Kandidat seit 2026-07-25 laut
 // Dach-REGISTRY, gehoben 2026-11-02 ins Kit nach Bibliothek-ab-Eins fuer svg-studio). Inhalt
 // unveraendert uebernommen: kein obsidian-Import, die Obsidian-Seite steht in
@@ -87,7 +87,10 @@ export interface EditorHandle {
     text: string,
     from: { line: number; ch: number },
     to: { line: number; ch: number },
+    origin?: string,
   ): void;
+  /** Mehrere Ersetzungen in einem Zug; alle Positionen zählen im Text davor. Fehlt sie, geht `replaceDiff` (`editor-write`) von hinten nach vorn. */
+  transaction?(tx: { changes: { from: { line: number; ch: number }; to: { line: number; ch: number }; text: string }[] }, origin?: string): void;
 }
 
 export interface VaultPort {
@@ -103,8 +106,26 @@ export interface WritePorts {
   settled?(path: string): Promise<boolean> | null;
   /** Die Meldung dazu in der Sprache der Oberfläche, mit dem Namen der Notiz. */
   busyText?(path: string): string;
+  /** Sind die Bytes der Datei UTF-8 (ein BOM ist erlaubt)? Gefragt wird nur, wenn der Text ein Ersatzzeichen (U+FFFD) trägt; `false`, dann wird nichts geschrieben. */
+  isUtf8?(path: string): Promise<boolean>;
+  /** Die Meldung dazu in der Sprache der Oberfläche, mit dem Namen der Notiz. */
+  notUtf8Text?(path: string): string;
+  /** Die Meldung in der Sprache der Oberfläche, wenn der Editor nach dem Schreiben nicht den geplanten Text trägt, mit dem Namen der Notiz; `changed`: auch nicht mehr den alten. */
+  alteredText?(path: string, changed: boolean): string;
   /** Sichert die Ansicht zu `editor` sofort statt nach Obsidians 2 s. Fehlt der Port, bleibt es bei Obsidians Takt. */
   save?(path: string, editor: EditorHandle): Promise<void>;
+  /** Darf mit dem Anlass `set` geschrieben werden? Nur, wenn `editor` zu einem Markdown-Blatt gehört, das `path` zeigt (dessen Ansicht kann `setText` zum Sichern vormerken; der Editor einer Canvas-Karte gehört zu
+   *  keinem), und dort keine Tabellenzelle offen ist: Die schlösse `set`. */
+  inView?(path: string, editor: EditorHandle): boolean;
+  /** Setzt den Text der Ansicht zu `editor` im Ganzen, an ihm vorbei; die Schreibmarke bleibt an ihrer Stelle, und es gilt als ungesichert, auch wenn der Text schon stimmt. Gefragt nach jedem Schreiben mit dem
+   *  Anlass `set`, sonst wenn der Editor eine Änderung verworfen oder verändert hat. */
+  setText?(path: string, editor: EditorHandle, text: string): void;
+  /** Verlässt das Eigenschaften-Feld, in dem die Schreibmarke steht, wenn sein Wert von `before` nach `after` ein anderer wird; ohne die beiden Texte in jedem Fall. `true`: Es stand eines offen. Was dort
+   *  getippt ist, gehört jetzt zum Text der Notiz, und Obsidian sichert es vielleicht gerade: Wer schreibt, beginnt von vorn. */
+  leaveField?(path: string, before?: string, after?: string): boolean;
+  /** Steht die Schreibmarke in der Seitenleiste in einem Eigenschaften-Feld der Notiz, das von `before` nach `after` ein anderes wird? Dann der Satz dazu für die Person, und es wird nichts geschrieben;
+   *  sonst `null`. */
+  heldField?(path: string, before: string, after: string): string | null;
   vault: VaultPort;
 }
 
@@ -143,20 +164,60 @@ function provenBy(seen: string | undefined, now: readonly string[], from: number
   return (then.length > to && same(0, to + 1)) || (then.length === now.length && same(from, now.length));
 }
 
-/** Stehen die Zeilen `from..to` noch einmal in `lines`? `ends` prüft die erste und die letzte Zeile, dazwischen zählt der Text ohne Einzug und Zeichen davor. */
-function hasTwin(lines: readonly string[], from: number, to: number, ends: (first: string, last: string, atEnd: boolean) => boolean): boolean {
-  const inner = lines.slice(from + 1, to).map(bare);
-  const span = to - from;
+type Ends = (first: string, last: string, atEnd: boolean) => boolean;
+
+/** Die Anfangszeilen, an denen der Block `block` in `lines` steht. `ends` prüft die erste und die letzte Zeile, dazwischen zählt der Text ohne Einzug und Zeichen davor. */
+function copiesOf(block: readonly string[], lines: readonly string[], ends: Ends): number[] {
+  const inner = block.slice(1, -1).map(bare);
+  const span = block.length - 1;
+  const at: number[] = [];
   for (let i = 0; i + span < lines.length; i++) {
-    if (i !== from && ends(bare(lines[i] ?? ""), bare(lines[i + span] ?? ""), i + span === lines.length - 1) && inner.every((l, k) => l === bare(lines[i + 1 + k] ?? ""))) return true;
+    if (ends(bare(lines[i] ?? ""), bare(lines[i + span] ?? ""), i + span === lines.length - 1) && inner.every((l, k) => l === bare(lines[i + 1 + k] ?? ""))) at.push(i);
   }
-  return false;
+  return at;
 }
 
-/** Der ganze neue Text oder die Ablehnung, wie `editAtomic` sie erwartet. `unsure` wird nur gefragt, wenn wirklich etwas geschrieben würde. */
-function decided(current: string, next: string | null, unsure: () => boolean): EditDecision<BlockVerdict> {
+/** Ist unklar, welcher von gleichen Blöcken gemeint ist? Steht er mehrmals da, muss `seen` die Stelle belegen. Und es müssen so viele sein wie in `seen`: Ist eine Kopie dazugekommen oder
+ *  verschwunden, kann hinter gleichem Anfang auf denselben Zeilen der andere stehen. Kennt `seen` den Block nicht (der Rumpf stammt vom eigenen Schreiben), sagt seine Zahl nichts. */
+function unsure(seen: string | undefined, lines: readonly string[], from: number, to: number, ends: Ends): boolean {
+  const block = lines.slice(from, to + 1);
+  const now = copiesOf(block, lines, ends).length;
+  const then = seen === undefined ? 0 : copiesOf(block, linesOf(seen), ends).length;
+  if (then > 0 && then !== now) return true;
+  return now > 1 && !provenBy(seen, lines, from, to);
+}
+
+/** Merkt sich, der wievielte von wie vielen gleichen Blöcken ein Element zeigt, sobald jemand es anfasst. Obsidian verwendet Elemente in der Live-Vorschau nach Sprache und Rumpf wieder:
+ *  Ändert sich der erste von zwei gleichen Blöcken, steht sein Element danach am zweiten, mit frischen Zeilen, und der Schreiber hat keinen Grund abzulehnen.
+ *  `touch` gehört an jedes Anfassen, nicht nur an den Wechsel des aktiven Elements. */
+export class BlockAnchor {
+  private mark: string | null = null;
+
+  constructor(private readonly place: () => { lineStart: number; lineEnd: number; text?: string | undefined } | null) {}
+
+  touch(): void { this.mark = this.rank(); }
+
+  /** Steht das Element noch am selben Block? `true` auch, wo nichts zu vergleichen ist (nie angefasst, Obsidian nennt keine Zeilen): dann entscheidet der Schreiber allein. */
+  held(): boolean {
+    if (this.mark === null) return true;
+    const now = this.rank();
+    return now === null || now === this.mark;
+  }
+
+  private rank(): string | null {
+    const at = this.place();
+    if (at === null || at.text === undefined) return null;
+    const lines = linesOf(at.text);
+    const [first, last] = [bare(lines[at.lineStart] ?? ""), bare(lines[at.lineEnd] ?? "")];
+    const copies = copiesOf(lines.slice(at.lineStart, at.lineEnd + 1), lines, (a, b) => a === first && b === last);
+    return `${String(copies.indexOf(at.lineStart))}/${String(copies.length)}`;
+  }
+}
+
+/** Der ganze neue Text oder die Ablehnung, wie `editAtomic` sie erwartet. `unclear` wird nur gefragt, wenn wirklich etwas geschrieben würde. */
+function decided(current: string, next: string | null, unclear: () => boolean): EditDecision<BlockVerdict> {
   if (next === null) return { outcome: "changed", next: null };
-  if (next !== current && unsure()) return { outcome: "ambiguous", next: null };
+  if (next !== current && unclear()) return { outcome: "ambiguous", next: null };
   return { outcome: "ok", next };
 }
 
@@ -174,10 +235,7 @@ function decideBody(content: string, loc: BlockLocation, expectedBody: string, n
     const open = /^(?:`{3,}|~{3,})\s*(\S*)/.exec(first);
     return open !== null && (open[1] ?? "").toLowerCase() === lang && (atEnd || /^(?:`{3,}|~{3,})$/.test(last));
   };
-  return decided(content, replaceFenceBody(content, loc, expectedBody, nextBody), () => {
-    const lines = linesOf(content);
-    return hasTwin(lines, loc.lineStart, loc.lineEnd, isTwin) && !provenBy(loc.seen, lines, loc.lineStart, loc.lineEnd);
-  });
+  return decided(content, replaceFenceBody(content, loc, expectedBody, nextBody), () => unsure(loc.seen, linesOf(content), loc.lineStart, loc.lineEnd, isTwin));
 }
 
 /** Nähme {@link writeBlockBody} diesen Rumpf an, stünde die Notiz bei `content`? Für einen Aufrufer, der vor dem Schreiben etwas anlegt (Schnappschuss): eine Ablehnung ließe es sonst liegen.
@@ -224,6 +282,6 @@ export async function replaceLines(
   settle(await editAtomic<BlockVerdict>(ports, path, (current) => decided(current, replaceLinesIfUnchanged(current, from, to, expected, replacement), () => {
     const lines = linesOf(current);
     const [first, last] = [bare(lines[from] ?? ""), bare(lines[to] ?? "")];
-    return hasTwin(lines, from, to, (a, b) => a === first && b === last) && !provenBy(seen, lines, from, to);
+    return unsure(seen, lines, from, to, (a, b) => a === first && b === last);
   }), { persistWaitMs: 0 }));
 }

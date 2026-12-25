@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.170.0, src/obsidian/note-settled.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/note-settled.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Steht die Notiz noch fertig geladen in ihrer Ansicht? Wer nach einem `await` (Anhang geschrieben, Anfrage beantwortet) in den Editor schreibt, fragt das zuerst.
 // Gelesen an Obsidian 1.16.2: Beim Wechsel sichert die Ansicht erst die alte Notiz und leert dann den Editor, und bis dahin nennt `view.file` noch die alte. Wer in dieser Zeit einfügt, verliert den Text
 // ohne Meldung, und Obsidian reicht den geleerten oder fremden Editorinhalt an andere Ansichten der neuen Notiz weiter, die ihn sichern. `view.file` und `getMode()` allein genügen deshalb nicht.
@@ -28,19 +28,28 @@ export async function noteSettled(app: App, view: MarkdownView, file: TFile): Pr
   return false;
 }
 
+/** Reicht den Text von `view` an die anderen Bereiche derselben Notiz weiter. Obsidian tut das 10 ms nach einer Änderung, ein Sichern davor hebt es aber auf (`save` setzt `data`, danach sieht die Weitergabe keine
+ *  Änderung mehr): Der andere Bereich zeigt dann den alten Text, bis das Schreiben fertig ist, und wer solange dort tippt, sichert ihn zurück. Obsidian ruft in `saveFrontmatter` selbst erst `onInternalDataChange`,
+ *  dann `save`. Die Methode steht nicht in seinen Typen; fehlt sie, bleibt es bei Obsidians Takt. Nicht, solange die Ansicht lädt oder wechselt: Dann gehört ihr Text nicht sicher zu dieser Notiz. */
+function passOn(view: MarkdownView): void {
+  const { saving, onInternalDataChange } = view as { saving?: unknown; onInternalDataChange?: unknown };
+  if (typeof onInternalDataChange === "function" && saving !== true && (view.data as unknown) !== null) onInternalDataChange.call(view);
+}
+
 /** Sichert `view` sofort, aber erst, wenn sie den Stand auf der Platte kennt. Hat gerade jemand anders die Datei geändert (`vault.process`, `processFrontMatter`, der Abgleich), lädt die Ansicht das erst
  *  einige Millisekunden später nach, und ein Sichern dazwischen überschriebe die Änderung ohne Meldung. Kommt der Stand nicht an, bleibt der Text ungesichert stehen und Obsidian mischt ihn selbst.
  *  Grenze: Schreibt ein anderes Programm an Obsidian vorbei in die Datei, bleiben zwischen Lesen und Sichern wenige Millisekunden offen. `lastSavedData` und `TFile.saving` stehen nicht in Obsidians Typen;
  *  fehlt eines, sichert Obsidian in seinem Takt. Befund und Weg: Review-Urteil 70 (Welle 50). */
 export async function saveSeen(app: App, view: MarkdownView): Promise<void> {
   const { file } = view;
+  passOn(view);
   for (let i = 0; file !== null && i < ROUNDS && view.file === file; i++) {
     let disk: string;
     try { disk = await app.vault.read(file); } catch { return; }
     if (view.file !== file) return;
     const { saving, lastSavedData } = view as { saving?: unknown; lastSavedData?: unknown };
     // Ab hier ohne `await`: Niemand schreibt, und die Ansicht kennt die Platte. Wer jetzt noch dazukommt, stellt sich hinter dem Sichern an und liest dessen Stand.
-    if ((file as { saving?: unknown }).saving === 0 && saving !== true && lastSavedData === disk) { await view.save(); return; }
+    if ((file as { saving?: unknown }).saving === 0 && saving !== true && lastSavedData === disk) { passOn(view); await view.save(); return; }
   }
 }
 

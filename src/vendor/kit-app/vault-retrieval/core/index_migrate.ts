@@ -1,17 +1,17 @@
-// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/core/index_migrate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { VaultAdapter } from "./index";
 import { normalizeFolder } from "../../../kit/folder-hide";
 import { CONTAINER_FILE } from "../../../kit/index-container";
-import { readTextOrPrev, replaceTextSafely, REPLACE_TMP_SUFFIX, REPLACE_PREV_SUFFIX, type ReplaceFileAdapter } from "../../../kit-obsidian/replace-file-safely";
+import { REPLACE_TMP_SUFFIX, REPLACE_PREV_SUFFIX } from "../../../kit-obsidian/replace-file-safely";
 import { ensureDir, type DirStore } from "../../../kit/ensure-dir";
 import { baseName } from "../../../kit/rel-path";
 
 const INDEX_BINARY_FILES = [CONTAINER_FILE, "notes.i8"];
 // manifest.json bewusst zuletzt (Reload-Trigger-Konvention, vgl. live_indexer.persist)
-const INDEX_TEXT_FILES = ["paths.json", "pending.json", "manifest.json"];
+const INDEX_TEXT_FILES = ["paths.json", "manifest.json"];
 
-/** Alle Index-Dateien als Basenames — für Migration und Cleanup-Sicherheitscheck. */
-export const INDEX_ALL_FILES: string[] = [...INDEX_BINARY_FILES, ...INDEX_TEXT_FILES];
+/** Alles, was im Index-Ordner liegen kann, als Basenames (Cleanup-Sicherheitscheck). `pending.json` schreibt dort nur noch eine ältere Version; sie zieht nicht mit um, jedes Gerät führt seine eigene Liste. */
+export const INDEX_ALL_FILES: string[] = [...INDEX_BINARY_FILES, ...INDEX_TEXT_FILES, "pending.json"];
 
 /** Zum LADEN nötig: der Container. (Legacy-Vollständigkeit prüft hasAllRequiredFiles.) */
 export const INDEX_REQUIRED_FILES = [CONTAINER_FILE];
@@ -24,7 +24,7 @@ const LEGACY_REQUIRED_FILES = ["notes.i8", "paths.json", "manifest.json"];
  * (code-kit): ein Index-Ordner wie `a/b` braucht `a`, und `adapter.mkdir` ist nicht auf jeder Plattform rekursiv. `exists` kommt aus `DirStore`,
  * nicht aus dem `VaultAdapter`-Kerninterface (das bleibt unberührt); Obsidians Adapter hat beides.
  */
-export async function migrateIndex(adapter: VaultAdapter & DirStore & ReplaceFileAdapter, from: string, to: string): Promise<void> {
+export async function migrateIndex(adapter: VaultAdapter & DirStore, from: string, to: string): Promise<void> {
   const src = normalizeFolder(from);
   const dst = normalizeFolder(to);
   if (dst === "" || src === dst) return;
@@ -34,13 +34,7 @@ export async function migrateIndex(adapter: VaultAdapter & DirStore & ReplaceFil
     catch { /* fehlende Datei überspringen */ }
   }
   for (const f of INDEX_TEXT_FILES) {
-    try {
-      if (f === "pending.json") {
-        // Die Warteschlange schreibt abbruchsicher (Kit B9): gelesen wird mit `.prev`-Rückfall, geschrieben auf demselben Weg, sonst geht eine nach einem Abbruch liegengebliebene Liste verloren.
-        const text = await readTextOrPrev(adapter, `${src}/${f}`);
-        if (text !== null) await replaceTextSafely(adapter, `${dst}/${f}`, text);
-      } else await adapter.write(`${dst}/${f}`, await adapter.read(`${src}/${f}`));
-    }
+    try { await adapter.write(`${dst}/${f}`, await adapter.read(`${src}/${f}`)); }
     catch { /* fehlende Datei überspringen */ }
   }
 }

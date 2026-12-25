@@ -298,7 +298,8 @@
         "note-settled",
         "short-name",
         "transport-error-texts",
-        "workspace-documents"
+        "workspace-documents",
+        "settings-file-notices"
       ],
       "rewrite": [
         [

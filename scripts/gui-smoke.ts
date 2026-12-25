@@ -4461,21 +4461,22 @@ async function main(): Promise<void> {
       if (!bereit50) for (const n of Object.values(N50)) unmeasured(n, "die Warteschlange wurde nicht leer, kein sauberer Ausgangspunkt");
       else {
         try {
-          const um = await main.evaluate<{ vorher: boolean; zeile: number[] | null; datei: number[]; alt: boolean; wartend: number }>(`
+          const um = await main.evaluate<{ vorher: boolean; offen: boolean; zeile: number[] | null; datei: number[]; alt: boolean; wartend: number }>(`
             const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}], warte = (ms) => new Promise((r) => setTimeout(r, ms));
             const alt = "Notes/Smoke wartend.md", neu = "Notes/Smoke umbenannt.md";
             const stempel = (path) => { const s = p.liveIndexer.stampsSnapshot().get(path); return s ? [s[0], s[1]] : null; };
             const ruhig = async () => { for (let i = 0; i < 60 && (p.pendingQueue.size > 0 || p.embeddingProgress.isEmbedding || p.indexOpsRunning > 0); i++) await warte(500); };
             const f = await app.vault.create(alt, "# Smoke\\n\\nErster Stand, lang genug für einen eigenen Abschnitt im Index.\\n");
-            await p.pendingQueue.add(alt); await p.drainPending(); await ruhig();
+            // Neue Dateien sammelt das Plugin debounceMs lang, und diese Sammlung zog schon in 0.61.0 mit um: Erst wenn sie durch ist, läuft die Änderung über die Ruhezeit.
+            await warte(p.settings.debounceMs + 1500); await ruhig();
             const vorher = stempel(alt) !== null;                       // Voraussetzung: Die Notiz steht im Index
-            await warte(1100);
             await app.vault.modify(f, "# Smoke\\n\\nZweiter Stand, deutlich länger als der erste, damit sich auch die Größe der Datei ändert.\\n");
+            const offen = stempel(alt)?.[1] !== f.stat.size;            // Voraussetzung: Die Zeile trägt noch den ersten Stand
             await app.fileManager.renameFile(f, neu);                   // sofort, die Änderung liegt noch in der Ruhezeit
-            await warte(4000); await p.drainPending(); await ruhig();   // der Nachzug, ohne auf den Minutentakt zu warten
-            const r = { vorher, zeile: stempel(neu), datei: [f.stat.mtime, f.stat.size], alt: p.index.paths.includes(alt), wartend: p.pendingQueue.size };
+            await warte(p.settings.debounceMs + 1500); await p.drainPending(); await ruhig();   // der Nachzug, ohne auf den Minutentakt zu warten
+            const r = { vorher, offen, zeile: stempel(neu), datei: [f.stat.mtime, f.stat.size], alt: p.index.paths.includes(alt), wartend: p.pendingQueue.size };
             await app.vault.delete(f); return r;`);
-          if (!um.vorher) unmeasured(N50.umbenannt, "die Notiz kam nicht in den Index, kein Ausgangspunkt");
+          if (!um.vorher || !um.offen) unmeasured(N50.umbenannt, `kein Ausgangspunkt: Notiz im Index ${um.vorher}, Änderung noch nicht eingebettet ${um.offen}`);
           else record(N50.umbenannt, JSON.stringify(um.zeile) === JSON.stringify(um.datei) && !um.alt && um.wartend === 0, `Stempel der Zeile ${JSON.stringify(um.zeile)}, der Datei ${JSON.stringify(um.datei)}, alter Pfad im Index: ${um.alt}, wartend ${um.wartend}`);
         } catch (e) {
           if (!bilanz.eintraege().some((x) => x.name === N50.umbenannt)) unmeasured(N50.umbenannt, `Messung abgebrochen: ${String(e)}`);

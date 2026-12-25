@@ -53,7 +53,7 @@ Two kinds of transform:
 - **LLM-backed** (→ list, → prose, → table, → Mermaid, or a free-text instruction) — streamed into a preview window. Nothing is replaced until you click **Apply**; you can regenerate first. The finished preview shows exactly the text that will be written, and **Copy** takes the same text to the clipboard.
 - **Your own functions** — under **Settings → Vault Retrieval → Reformat** add a title and an instruction; the function appears next to the built-in LLM ones and works the same way.
 
-Text from the model stays text in your note. Tables, callouts, diagrams and ordinary code blocks are written as the model gave them. In some places there is an invisible character (U+2060) in the note and in the copied text.
+Text from the model stays text in your note. Tables, callouts, diagrams and ordinary code blocks are written as the model gave them. In some places there is an invisible character (U+2060) in the note and in the copied text. If you want another plugin to run a code block from the answer, type its first line again; otherwise it stays text.
 
 Reformatting requires editing mode. In reading mode Obsidian exposes no editor state, so the buttons stay disabled and tell you why. If you edit the note while a preview is open, the replacement is refused rather than applied at a position that has moved.
 

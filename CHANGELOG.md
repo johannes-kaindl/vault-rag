@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.61.1] — 2026-12-25
+
 ### Fixed
 
 - If the embedding server answers but cannot embed, for example because the model is missing there, the plugin no longer tries every waiting note again each minute. It stops after three failures, says why, and tries again after 2, 4, 8 and at most 60 minutes. The notes stay queued. Version 0.61.0 also wrote the whole index to disk again and again in this case, which kept the computer busy.

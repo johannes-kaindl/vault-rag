@@ -1084,7 +1084,7 @@ async function messeEigenschaften(main: Cdp): Promise<void> {
     else {
       type Platz = { breite: number; ueber: number; getroffen: boolean; statt: string; daneben: boolean };
       const platzBei = (px: number | null) => main.evaluate<Platz | null>(`
-        const seite = app.workspace.rightSplit; window.__saBreite ??= seite.containerEl.offsetWidth;
+        const seite = app.workspace.rightSplit; window.__saBreite ??= seite.size;
         seite.setSize(${JSON.stringify(px)} ?? window.__saBreite); await new Promise(r => setTimeout(r, 300));
         const k = document.querySelector(".vault-rag-sa-fm-set input[type=checkbox]"); if (!k) return null;
         k.scrollIntoView({ block: "center" });
@@ -1096,7 +1096,11 @@ async function messeEigenschaften(main: Cdp): Promise<void> {
         const mitten = [[b.left + 2, b.top + b.height / 2], [b.right - 2, b.top + b.height / 2]].map(([x, y]) => document.elementFromPoint(x, y));
         return { breite: Math.round(document.querySelector(".vault-rag-sa-fm-set").getBoundingClientRect().width), ueber: Math.round(Math.max(b.right - rechts, links - b.left)), daneben: mitte > e0.top && mitte < e0.bottom, getroffen: mitten.every((e) => e === k), statt: mitten.map((e) => e?.className ?? e?.tagName ?? "nichts").join(" | ") + " bei " + Math.round(b.left) + "," + Math.round(b.top) + " in " + innerWidth + "x" + innerHeight };`);
       const plaetze: (Platz | null)[] = [];
-      for (const px of [null, 220, 260, 300, 330, 360, 400, 480, 560]) plaetze.push(await platzBei(px));
+      // 200 px ist die Untergrenze, die Obsidian beim Ziehen der Leiste setzt.
+      for (const px of [null, 200, 220, 260, 300, 330, 360, 400, 480, 560]) {
+        plaetze.push(await platzBei(px));
+        if (px === 200) await bild("smart-apply-eigenschaften-200px");
+      }
       await platzBei(null);
       const schlecht = plaetze.filter((x) => x === null || x.ueber > 0 || !x.getroffen || !x.daneben);
       record(eKaestchen, schlecht.length === 0, `Feldliste ${plaetze.map((x) => x?.breite ?? "-").join(", ")} px breit; nicht in Ordnung: ${schlecht.length === 0 ? "keine" : schlecht.map((x) => (x ? `${x.breite} px (${x.ueber} px über den Rand, zu treffen ${x.getroffen} ${x.statt}, neben der Einschätzung ${x.daneben})` : "kein Kästchen da")).join("; ")}`);
@@ -1778,7 +1782,7 @@ async function main(): Promise<void> {
     } else {
       // Die Breite ist eine Einstellung des Nutzers — vorher merken, im finally zurueckgeben.
       const userWidth = await main.evaluate<number>(`
-        return Math.round(app.workspace.rightSplit.containerEl.getBoundingClientRect().width);
+        return app.workspace.rightSplit.size;
       `);
       // Voraussetzung herstellen (REGISTRY-Falle 11): eine EINGEKLAPPTE Sidebar ignoriert
       // `setSize` — der Hub blieb 24 px breit, beide Breiten meldeten 2 Zeilen, der Punkt war
@@ -3143,7 +3147,9 @@ async function main(): Promise<void> {
         // und jede Erreichbarkeitsprobe ist rot ohne Befund am Plugin). Zustand merken, `stelleZurueck` stellt ihn wieder her.
         await main.evaluate(`
           const rs = app.workspace.rightSplit;
-          window.__pflichtSide = { breite: Math.round(rs.containerEl.getBoundingClientRect().width) || 300, eingeklappt: rs.collapsed };
+          // \`size\` ist die eingestellte Breite. Die gezeichnete ist während der Klappbewegung ein Zwischenwert: So stand die Leiste danach auf 147 px,
+          // schmaler, als Obsidian sie beim Ziehen werden lässt (200 px), und ein späterer Punkt wurde rot (2026-12-25).
+          window.__pflichtSide = { breite: rs.size || 300, eingeklappt: rs.collapsed };
           if (rs.collapsed) rs.expand();
           rs.setSize(480);
           return true;`);

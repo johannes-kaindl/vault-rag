@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - With the same note open in two panes, typing in the second pane while the plugin was still saving could bring back the old text. The change now reaches both panes before it is saved.
 - Smart Apply also works if the properties of an open note become shorter, or if the cursor is in a property that changes. Until now Obsidian could bring the old value back.
+- Smart Apply, reformatting and inserting a link no longer change the numbers of your own numbered lines. Until now `24. December` could become `6. December`.
 - Smart Apply does not change a note that is not stored as UTF-8 text, for example in Latin-1, and says why. Until now it replaced umlauts and other special characters for good.
 - While the LLM Endpoint Manager is turned on but cannot read its settings, nothing is sent to an older address stored in this plugin.
 - If a settings change cannot be saved, for example on a full disk, a notice says so. Until now it was lost without a message when Obsidian closed.

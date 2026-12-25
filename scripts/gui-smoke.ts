@@ -275,6 +275,13 @@ const STREAM_PUNKTE = {
 
 /** Welle 27 (V2): der Reload-Wächter und `pending.json`. Alle vier laufen am Drain der Stub-Lage; die Zwischenstände von
  *  `reindexAll` (alle 250 Notizen) erzeugt das Fixture mit 20 Notizen nicht, dieser Punkt bleibt darum „nichts gemessen“. */
+/** Welle 50, obsidian-kit 0.170.0: Umbenennen in der Ruhezeit, Heilung eines als beschädigt geltenden Index (Vorlage der Linie b-rag-6). */
+const W50_PUNKTE = {
+  umbenannt: "Umbenennen, während eine Änderung wartet: Die Zeile unter dem neuen Pfad trägt den Stand der Datei",
+  heilt: "Index gilt als beschädigt, und nur abgelehnte Notizen warten: Der nächste Takt schreibt und hebt die Meldung auf",
+  heiltKontrolle: "Kontrolle: Gilt der Index als heil, schreibt derselbe Takt nichts",
+} as const;
+
 const W27_PUNKTE = {
   modellJeFunktion: "Einstellungen: „Modell je Funktion“ steht zugeklappt unter Verbindung und hat je eine Zeile für Smart Apply und Umformatieren",
   reloadEigen: "Index-Reload: nach einem eigenen Drain-Persist lädt maybeReload den Index nicht neu",
@@ -442,6 +449,7 @@ const PUNKTE = [
   ...Object.values(W7I),
   ...Object.values(STREAM_PUNKTE),
   ...Object.values(W27_PUNKTE),
+  ...Object.values(W50_PUNKTE),
   ...Object.values(W28_PUNKTE),
   ...VORLAGEN_PUNKTE,
 ] as const;
@@ -4441,6 +4449,56 @@ async function main(): Promise<void> {
         for (const n of [N27.reloadEigen, N27.reloadLauf, N27.reloadFremd, N27.pendingLeer]) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
       }
       unmeasured(N27.reloadZwischenstand, "das Fixture hat 20 Notizen, `reindexAll` schreibt Zwischenstände erst alle 250 (CHECKPOINT_EVERY): belegt ist die Sperre durch den laufenden Drain (Punkt oben) und den Unit-Test, nicht der Zwischenstand selbst");
+    }
+
+    // --- 7k2. Umbenennen in der Ruhezeit, Heilung eines als beschädigt geltenden Index (Welle 50, Kit 0.170.0) ---------------
+    // Wie 7k: Stub-Lage, erst warten, bis Warteschlange und Lauf leer sind.
+    if (nur === null) {
+      const N50 = W50_PUNKTE;
+      const bereit50 = await pollUntil<boolean>(main, `
+        const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+        return p.pendingQueue.size === 0 && !p.embeddingProgress.isEmbedding && p.indexOpsRunning === 0 ? true : null;`, 150000, 1000);
+      if (!bereit50) for (const n of Object.values(N50)) unmeasured(n, "die Warteschlange wurde nicht leer, kein sauberer Ausgangspunkt");
+      else {
+        try {
+          const um = await main.evaluate<{ vorher: boolean; zeile: number[] | null; datei: number[]; alt: boolean; wartend: number }>(`
+            const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}], warte = (ms) => new Promise((r) => setTimeout(r, ms));
+            const alt = "Notes/Smoke wartend.md", neu = "Notes/Smoke umbenannt.md";
+            const stempel = (path) => { const s = p.liveIndexer.stampsSnapshot().get(path); return s ? [s[0], s[1]] : null; };
+            const ruhig = async () => { for (let i = 0; i < 60 && (p.pendingQueue.size > 0 || p.embeddingProgress.isEmbedding || p.indexOpsRunning > 0); i++) await warte(500); };
+            const f = await app.vault.create(alt, "# Smoke\\n\\nErster Stand, lang genug für einen eigenen Abschnitt im Index.\\n");
+            await p.pendingQueue.add(alt); await p.drainPending(); await ruhig();
+            const vorher = stempel(alt) !== null;                       // Voraussetzung: Die Notiz steht im Index
+            await warte(1100);
+            await app.vault.modify(f, "# Smoke\\n\\nZweiter Stand, deutlich länger als der erste, damit sich auch die Größe der Datei ändert.\\n");
+            await app.fileManager.renameFile(f, neu);                   // sofort, die Änderung liegt noch in der Ruhezeit
+            await warte(4000); await p.maybeDrainPending(); await ruhig();
+            const r = { vorher, zeile: stempel(neu), datei: [f.stat.mtime, f.stat.size], alt: p.index.paths.includes(alt), wartend: p.pendingQueue.size };
+            await app.vault.delete(f); return r;`);
+          if (!um.vorher) unmeasured(N50.umbenannt, "die Notiz kam nicht in den Index, kein Ausgangspunkt");
+          else record(N50.umbenannt, JSON.stringify(um.zeile) === JSON.stringify(um.datei) && !um.alt && um.wartend === 0, `Stempel der Zeile ${JSON.stringify(um.zeile)}, der Datei ${JSON.stringify(um.datei)}, alter Pfad im Index: ${um.alt}, wartend ${um.wartend}`);
+        } catch (e) {
+          if (!bilanz.eintraege().some((x) => x.name === N50.umbenannt)) unmeasured(N50.umbenannt, `Messung abgebrochen: ${String(e)}`);
+        }
+        try {
+          const heil = await main.evaluate<{ kontrolle: boolean; geschrieben: boolean; heil: boolean; wartet: boolean }>(`
+            const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}], a = app.vault.adapter, bin = p.settings.indexDir + "/index.bin", note = "Notes/Atomic notes.md";
+            const warte = (ms) => new Promise((r) => setTimeout(r, ms)), zeit = async () => (await a.stat(bin)).mtime;
+            const due = p.drainRetry.due;
+            try {
+              await p.pendingQueue.add(note);
+              p.drainRetry.due = () => false;                           // wie nach einer Ablehnung: Die Notiz wartet, ist aber noch nicht wieder dran
+              await warte(1100); const t0 = await zeit(); await p.maybeDrainPending(); const kontrolle = (await zeit()) === t0;
+              p.indexHealthy = false;                                   // so markiert das Plugin selbst einen beschädigten Index
+              await warte(1100); const t1 = await zeit(); await p.maybeDrainPending();
+              return { kontrolle, geschrieben: (await zeit()) > t1, heil: p.indexHealthy === true, wartet: p.pendingQueue.has(note) };
+            } finally { p.drainRetry.due = due; p.indexHealthy = true; await p.maybeDrainPending(); }`);
+          record(N50.heiltKontrolle, heil.kontrolle, `index.bin unverändert: ${heil.kontrolle}`);
+          record(N50.heilt, heil.geschrieben && heil.heil && heil.wartet, `geschrieben ${heil.geschrieben}, gilt als heil ${heil.heil}, Notiz wartet weiter ${heil.wartet}`);
+        } catch (e) {
+          for (const n of [N50.heiltKontrolle, N50.heilt]) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
+        }
+      }
     }
 
     // --- 7l. Stempel-Lücke in der Index-Zustand-Zeile (Welle 27, V4) -------------------------------------------------------

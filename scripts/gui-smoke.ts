@@ -273,7 +273,7 @@ const STREAM_PUNKTE = {
   rfAbsatz: "Umformulieren: der Ergebnisbereich folgt auch bei absatzgroßen Stücken (Kontrolle)",
 } as const;
 
-/** Welle 27 (V2): der Reload-Wächter und `pending.json`. Alle vier laufen am Drain der Stub-Lage; die Zwischenstände von
+/** Welle 27 (V2): der Reload-Wächter und die Warteliste (seit Welle 50 je Gerät). Alle vier laufen am Drain der Stub-Lage; die Zwischenstände von
  *  `reindexAll` (alle 250 Notizen) erzeugt das Fixture mit 20 Notizen nicht, dieser Punkt bleibt darum „nichts gemessen“. */
 /** Welle 50, obsidian-kit 0.170.0: Umbenennen in der Ruhezeit, Heilung eines als beschädigt geltenden Index (Vorlage der Linie b-rag-6). */
 const W50_PUNKTE = {
@@ -287,7 +287,7 @@ const W27_PUNKTE = {
   reloadEigen: "Index-Reload: nach einem eigenen Drain-Persist lädt maybeReload den Index nicht neu",
   reloadLauf: "Index-Reload: während ein eigener Drain läuft und schreibt, lädt maybeReload nicht neu",
   reloadFremd: "Index-Reload: eine fremde Änderung von index.bin lädt genau einmal neu (Gegenprobe)",
-  pendingLeer: "pending.json ist nach einem erfolgreichen Drain leer",
+  pendingLeer: "Die Warteliste dieses Geräts ist nach einem erfolgreichen Drain leer und liegt im Plugin-Ordner; im Index-Ordner ändert sich keine pending.json",
   reloadZwischenstand: "Index-Reload: die Zwischenstände eines laufenden Voll-Reindex lösen keinen Reload aus",
   linkEinstellung: "Einstellungen: die Gruppe „Links and images in answers“ hat zwei Schalter, beide aus, und ein Umlegen schreibt die Einstellung (und zurück)",
   stempelNull: "Index-Zustand: ein vollständig gestempelter Index zeigt keine Stempel-Lücke (Nullfall)",
@@ -347,11 +347,11 @@ const POPOUT_PUNKT = "Der Index-Ordner wird im Hauptfenster ausgeblendet, auch w
 
 /** Abbruchsicheres Schreiben, „keine Notiz offen“ und die Frist von `modelInfo` am echten Obsidian (Welle 48). Die Punkte laden das Plugin neu und stehen darum am Ende, vor dem Ladetest. */
 const W48_PUNKTE = [
-  "pending.json: Abbruch nach dem Beiseitelegen (nur .prev) - eine neue Warteschlange lädt 3 Pfade",
-  "pending.json: Abbruch beim Schreiben (Ziel heil, .tmp abgeschnitten) - lädt 3 Pfade",
-  "pending.json: nur eine abgeschnittene .tmp - wird nicht geglaubt (0 Pfade)",
-  "pending.json: Kontrolle - ein Leser, der nur das Ziel kennt, sähe die Liste leer",
-  "pending.json: Plugin neu geladen mit nur .prev - Warteschlange nicht leer",
+  "Warteliste: Abbruch nach dem Beiseitelegen (nur .prev) - eine neue Warteschlange lädt 3 Pfade",
+  "Warteliste: Abbruch beim Schreiben (Ziel heil, .tmp abgeschnitten) - lädt 3 Pfade",
+  "Warteliste: nur eine abgeschnittene .tmp - wird nicht geglaubt (0 Pfade)",
+  "Warteliste: Kontrolle - ein Leser, der nur das Ziel kennt, sähe die Liste leer",
+  "Warteliste: Plugin neu geladen mit nur .prev - Warteschlange nicht leer",
   "integrator.json: Plugin neu geladen mit nur .prev und abgeschnittener .tmp - Speicher unverändert",
   "integrator.json: Kontrolle - ein leerer Start sähe anders aus",
   "Umformatieren ohne offene Notiz zeigt den Hinweis",
@@ -635,28 +635,28 @@ async function messeW48(main: Cdp): Promise<void> {
   // Pausiert, damit das neu geladene Plugin die eingelegte Warteschlange nicht sofort einbettet und leert.
   const gesichert = await main.evaluate<{ chat: string; paused: boolean; pf: string; pendingText: string | null; inf: string; integr: string | null }>(`
     const p = app.plugins.plugins[${P}]; const a = app.vault.adapter;
-    const pf = p.settings.indexDir + "/pending.json"; const inf = ((p.manifest.dir || (app.vault.configDir + "/plugins/" + p.manifest.id)) + "/integrator.json");
+    const pf = p.pendingQueue.file; const inf = ((p.manifest.dir || (app.vault.configDir + "/plugins/" + p.manifest.id)) + "/integrator.json");
     const paused = p.embeddingPaused(); p.setEmbeddingPaused(true);
     return { chat: JSON.stringify(p.settings.chatEndpoints), paused, pf, inf,
       pendingText: (await a.exists(pf)) ? await a.read(pf) : null, integr: (await a.exists(inf)) ? await a.read(inf) : null };`);
   try {
     const b9 = await main.evaluate<{ a: number; b: number; c: number; naiv: number; dateien: string[] }>(`
       const p = app.plugins.plugins[${P}]; const a = app.vault.adapter; const dir = "_w48scratch";
-      const PQ = p.pendingQueue.constructor;
+      const PQ = p.pendingQueue.constructor; const datei = dir + "/pending.json";
       const sauber = async () => { for (const f of ["pending.json", "pending.json.tmp", "pending.json.prev"]) if (await a.exists(dir + "/" + f)) await a.remove(dir + "/" + f); };
       if (!(await a.exists(dir))) await a.mkdir(dir);
       await sauber();
-      const q = new PQ(a, dir); await q.addMany(["n/eins.md", "n/zwei.md", "n/drei.md"]);
+      const q = new PQ(a, datei); await q.addMany(["n/eins.md", "n/zwei.md", "n/drei.md"]);
       const dateien = (await a.list(dir)).files;
       const voll = await a.read(dir + "/pending.json");
       await a.rename(dir + "/pending.json", dir + "/pending.json.prev");
       await a.write(dir + "/pending.json.tmp", voll.slice(0, 9));
       const naiv = (await a.exists(dir + "/pending.json")) ? 3 : 0;
-      const qa = new PQ(a, dir); await qa.load();
+      const qa = new PQ(a, datei); await qa.load();
       await sauber(); await a.write(dir + "/pending.json", voll); await a.write(dir + "/pending.json.tmp", voll.slice(0, 9));
-      const qb = new PQ(a, dir); await qb.load();
+      const qb = new PQ(a, datei); await qb.load();
       await sauber(); await a.write(dir + "/pending.json.tmp", voll.slice(0, 9));
-      const qc = new PQ(a, dir); await qc.load();
+      const qc = new PQ(a, datei); await qc.load();
       await sauber(); try { await a.rmdir(dir, false); } catch {}
       return { a: qa.size, b: qb.size, c: qc.size, naiv, dateien };`);
     record(pA, b9.a === 3, `geladen ${b9.a} (Soll 3); Dateien nach dem Schreiben: ${b9.dateien.join(", ")}`);
@@ -4398,7 +4398,7 @@ async function main(): Promise<void> {
       }
     }
 
-    // --- 7k. Index-Reload und pending.json (Welle 27, V2) ------------------------------------------------------------------
+    // --- 7k. Index-Reload und Warteliste (Welle 27, V2) ------------------------------------------------------------------
     // `maybeReload` lud neu, sobald `index.bin` eine andere mtime trug: auch nach dem EIGENEN Schreiben. Gemessen wird am Zähler um
     // `loadIndex`, der Aufruf von `maybeReload` ist direkt (statt auf das 30-s-Intervall zu warten). Die frische Instanz hat einen
     // Start-Drain (die Fixture-Notizen sind jünger als die Stempel des Schnappschusses): erst warten, bis Warteschlange und Lauf leer
@@ -4413,7 +4413,7 @@ async function main(): Promise<void> {
           for (const n of [N27.reloadEigen, N27.reloadLauf, N27.reloadFremd, N27.pendingLeer]) unmeasured(n, "die Warteschlange wurde nicht leer (Start-Drain), kein sauberer Ausgangspunkt");
         } else {
           const NOTE = "Notes/Atomic notes.md";
-          const m = await main.evaluate<{ eigen: number; lauf: number; fremd: number; pending: string; sahLauf: boolean; polls: number; kopiert: boolean }>(`
+          const m = await main.evaluate<{ eigen: number; lauf: number; fremd: number; pending: string; ort: string; gemeinsameStill: boolean; sahLauf: boolean; polls: number; kopiert: boolean }>(`
             const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
             const dir = p.settings.indexDir;
             const warte = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -4423,9 +4423,12 @@ async function main(): Promise<void> {
             try {
               // Fall 1: ein Drain mit eigenem Persist (mtime von index.bin ändert sich)
               await warte(1100);
+              const alteListe = async () => (await app.vault.adapter.stat(dir + "/pending.json"))?.mtime ?? 0;
+              const alteVorher = await alteListe();
               await p.pendingQueue.add(${JSON.stringify(NOTE)});
               await p.drainPending();
-              const pending = await app.vault.adapter.read(dir + "/pending.json");
+              const ort = p.pendingQueue.file; const pending = await app.vault.adapter.read(ort);
+              const gemeinsameStill = (await alteListe()) === alteVorher && !ort.startsWith(dir + "/");
               await p.maybeReload();
               const eigen = calls;
               // Fall 2: maybeReload feuert, WÄHREND der Drain läuft und schreibt
@@ -4443,13 +4446,13 @@ async function main(): Promise<void> {
               await app.vault.adapter.writeBinary(dir + "/index.bin", bytes);
               const vorFremd = calls;
               await p.maybeReload();
-              return { eigen, lauf: laufZaehler, fremd: calls - vorFremd, pending, sahLauf, polls, kopiert: bytes.byteLength > 0 };
+              return { eigen, lauf: laufZaehler, fremd: calls - vorFremd, pending, ort, gemeinsameStill, sahLauf, polls, kopiert: bytes.byteLength > 0 };
             } finally { p.loadIndex = orig; }`);
           record(N27.reloadEigen, m.eigen === 0, `loadIndex-Aufrufe nach dem Drain-Persist: ${m.eigen} (Soll 0)`);
           if (!m.sahLauf) unmeasured(N27.reloadLauf, `maybeReload sah den Lauf nie als aktiv (${m.polls} Aufrufe): die Messung fiel nicht in das Fenster`);
           else record(N27.reloadLauf, m.lauf === 0, `loadIndex-Aufrufe während und nach dem laufenden Drain: ${m.lauf} bei ${m.polls} Aufrufen von maybeReload (Soll 0)`);
           record(N27.reloadFremd, m.kopiert && m.fremd === 1, `loadIndex-Aufrufe nach der fremden Änderung: ${m.fremd} (Soll 1)`);
-          record(N27.pendingLeer, m.pending.trim() === "[]", `pending.json nach dem Drain: ${m.pending.slice(0, 80)}`);
+          record(N27.pendingLeer, m.pending.trim() === "[]" && m.gemeinsameStill, `${m.ort} nach dem Drain: ${m.pending.slice(0, 80)} · Index-Ordner unverändert: ${String(m.gemeinsameStill)}`);
         }
       } catch (e) {
         for (const n of [N27.reloadEigen, N27.reloadLauf, N27.reloadFremd, N27.pendingLeer]) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);

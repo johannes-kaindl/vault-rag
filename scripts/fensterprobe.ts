@@ -291,13 +291,14 @@ runDriver(async () => {
       const meldung = await notices(c);
       const nach = await modal();
       const s = status();
-      const pending = existsSync(join(vault, "_vaultrag", "pending.json")) ? readFileSync(join(vault, "_vaultrag", "pending.json"), "utf8") : "";
+      const liste = await c.evaluate<string>(`return app.vault.adapter.getFullPath(app.plugins.plugins["vault-retrieval"].pendingQueue.file);`);
+      const pending = existsSync(liste) ? readFileSync(liste, "utf8") : "";
       const fehlende = Object.keys(plan.vault_files).filter((p) => pending.includes(p)).length;
       await bild("nach-dem-ja");
       const erwartet = EN["main.heldWritten"].replace("{0}", "32");
       bericht.ja = { meldung, status: s, pending_pfade: fehlende };
       bilanz.record(PUNKTE[6], geklickt && nach === null && indexSha() !== vorher && s.note_count === 32 && s.queued_notes === TOTAL - 32 && s.last_reindex === "incomplete" && meldung.includes(erwartet),
-        `index.bin ${vorher} → ${indexSha()}; ${s.note_count} Notizen, ${s.queued_notes} vorgemerkt (${fehlende} in pending.json), last_reindex ${s.last_reindex}; Meldung ${JSON.stringify(meldung.slice(0, 200))}`);
+        `index.bin ${vorher} → ${indexSha()}; ${s.note_count} Notizen, ${s.queued_notes} vorgemerkt (${fehlende} in der Warteliste), last_reindex ${s.last_reindex}; Meldung ${JSON.stringify(meldung.slice(0, 200))}`);
       await wegMitFenstern();
     });
 

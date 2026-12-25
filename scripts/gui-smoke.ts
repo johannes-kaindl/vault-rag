@@ -1279,6 +1279,8 @@ async function main(): Promise<void> {
   // Stub-Lage des vollen Laufs: der Stub und die gesicherten Fixture-Listen, im finally zurueckgeschrieben.
   let stubLage: Awaited<ReturnType<typeof startLlmStub>> | null = null;
   let stubLageSaved: { emb: unknown; chat: unknown } | null = null;
+  /** Der Vektor, mit dem der Stub der Stub-Lage jede Einbettung beantwortet (für Punkte, die seine Antwort nur verzögern). */
+  let stubLageVektor: number[] = [];
 
 
   // Alles, was dieser Lauf am Wirt verändert, räumt EIN Schritt zurück: der Normalweg im `finally` (`zustand.schliesse()`),
@@ -1485,9 +1487,10 @@ async function main(): Promise<void> {
         const f = p.index ? app.vault.getMarkdownFiles().find((x) => p.index.vectorFor(x.path)) : null;
         return f ? Array.from(p.index.vectorFor(f.path)) : null;
       `);
+      stubLageVektor = stubVektor ?? Array.from({ length: 256 }, () => 0.0625);
       stubLage = await startLlmStub({
         models: [modelle.emb, modelle.chat].filter((m) => m !== ""),
-        embeddings: { vektor: stubVektor ?? Array.from({ length: 256 }, () => 0.0625) },
+        embeddings: { vektor: stubLageVektor },
         lmStudioV1: true,
       });
       stubLageSaved = await main.evaluate<{ emb: unknown; chat: unknown }>(`
@@ -4767,6 +4770,8 @@ async function main(): Promise<void> {
           for (const n of [N27.reloadEigen, N27.reloadLauf, N27.reloadFremd, N27.pendingLeer]) unmeasured(n, "die Warteschlange wurde nicht leer (Start-Drain), kein sauberer Ausgangspunkt");
         } else {
           const NOTE = "Notes/Atomic notes.md";
+          // Antwortet der Stub sofort, ist der Drain oft vorbei, bevor `maybeReload` ihn sieht (2 Aufrufe, einmal nur 1: „nichts gemessen“).
+          stubLage?.konfiguriere({ embeddings: { vektor: stubLageVektor, verzoegerungMs: 200 } });
           const m = await main.evaluate<{ eigen: number; lauf: number; fremd: number; pending: string; ort: string; gemeinsameStill: boolean; sahLauf: boolean; polls: number; kopiert: boolean }>(`
             const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
             const dir = p.settings.indexDir;
@@ -4801,7 +4806,7 @@ async function main(): Promise<void> {
               const vorFremd = calls;
               await p.maybeReload();
               return { eigen, lauf: laufZaehler, fremd: calls - vorFremd, pending, ort, gemeinsameStill, sahLauf, polls, kopiert: bytes.byteLength > 0 };
-            } finally { p.loadIndex = orig; }`);
+            } finally { p.loadIndex = orig; }`).finally(() => { stubLage?.konfiguriere({ embeddings: { vektor: stubLageVektor } }); });
           record(N27.reloadEigen, m.eigen === 0, `loadIndex-Aufrufe nach dem Drain-Persist: ${m.eigen} (Soll 0)`);
           if (!m.sahLauf) unmeasured(N27.reloadLauf, `maybeReload sah den Lauf nie als aktiv (${m.polls} Aufrufe): die Messung fiel nicht in das Fenster`);
           else record(N27.reloadLauf, m.lauf === 0, `loadIndex-Aufrufe während und nach dem laufenden Drain: ${m.lauf} bei ${m.polls} Aufrufen von maybeReload (Soll 0)`);

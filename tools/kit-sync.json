@@ -180,7 +180,8 @@
         "mermaid-verdict",
         "retry-later",
         "round-model",
-        "strict-text"
+        "strict-text",
+        "editor-write"
       ],
       "rewrite": [
         [

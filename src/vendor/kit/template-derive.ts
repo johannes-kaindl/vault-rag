@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/pure/template-derive.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/pure/template-derive.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Muster-Erkenner ohne Modell: aus Notizen eines Typs eine Rohvorlage. Gezählt werden Überschriften (Ebene und Text, außerhalb von Codeblöcken und `%%`-Blöcken)
  *  und Frontmatter-Schlüssel; übernommen wird, was in mindestens der Hälfte der Notizen steht, in der häufigsten Reihenfolge. Werte bleiben leer (nur `type`), Notiztext wandert nicht mit. */
 import { listFences } from "./fences";

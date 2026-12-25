@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/link_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/core/link_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Link in eine Nutzernotiz schreiben — atomar, ohne Fenster zwischen Lesen und Schreiben. Obsidian-frei: die Ports
 // (`WritePorts` aus dem Kit-Modul block-writer) kommen aus main.ts (`obsidianWritePorts`).
 //
@@ -8,7 +8,7 @@
 // UND Rechnung in `vault.process` (liest und schreibt in einem Zug) oder, bei einer im Quellmodus offenen Notiz, auf dem Stand
 // des Editors (Strg+Z wirkt, kein getipptes Zeichen geht verloren).
 import type { WritePorts } from "../../../kit/block-writer";
-import { editAtomic, type EditDecision } from "../../../kit/note-edit";
+import { editAtomic, type EditDecision, type EditFailure } from "../../../kit/note-edit";
 /** Ergebnis eines Schreibversuchs in eine Notiz; die Fehlercodes sind Teil der Plugin-API (`VaultRetrievalApplyReason`). */
 export type WriteResult =
   | { ok: true; content: string; changed: boolean }
@@ -18,7 +18,7 @@ export type LinkApplyOutcome =
   | { kind: "written"; content: string }
   | { kind: "unchanged"; content: string }
   | { kind: "stale" }
-  | { kind: "error"; reason: "not-found" | "write-failed" | Exclude<WriteResult, { ok: true }>["reason"] };
+  | { kind: "error"; reason: EditFailure | Exclude<WriteResult, { ok: true }>["reason"] };
 
 export interface LinkApplyInput {
   path: string;

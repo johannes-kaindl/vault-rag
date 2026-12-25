@@ -71,7 +71,7 @@ The body is rebuilt from **your** bytes — the model decides where blocks go, n
 A template can carry two more hints. Both are optional.
 
 - **A comment behind a frontmatter key** explains what belongs in that property. The model gets it as a hint; the comment itself is not part of the value. The `#` needs a space before it (or sits where the value would start), and it works for top-level keys only. A value that itself contains ` #` has to be quoted.
-- **`smartapply_modus`** sets the mode the panel preselects when you switch to a note and this template is the preselected one: `deterministisch` (assign only) or `additiv` (assign and infer). Without the key, or with an unknown value, it is `deterministisch`. The key is not copied into your note.
+- **`smartapply_modus`** sets the mode the panel preselects when you switch to a note and this template is the preselected one: `deterministisch` (assign only) or `additiv` (assign and infer). The English names `deterministic` and `additive` work too. Without the key, or with an unknown value, **Smart Apply default mode** in the settings decides. The key is not copied into your note.
 
 ```markdown
 ---

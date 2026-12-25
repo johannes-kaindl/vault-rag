@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -38,6 +38,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "settings.indexFolder.desc": "Where the vector index is stored. Syncs cross-device (incl. iPhone) only with Obsidian Sync's \"Sync all other types\" option. A path starting with \".\" is ignored by Obsidian Sync.",
   "settings.indexFolder.dotWarning": "Index folder starts with \".\" — it will not sync cross-device (not even to iPhone).",
   "settings.indexFolder.moved": "Index moved to \"{0}\".",
+  "settings.indexFolder.failed": "Moving the index to \"{0}\" failed: {1}. The folder in use is \"{2}\".",
   "settings.indexHealth.name": "Index health",
   "settings.mcpEnable.name": "Enable MCP server",
   "settings.mcpEnable.desc": "Local HTTP server that lets external LLM agents (e.g. Claude Code) search the vault. Desktop only, only while Obsidian is running. Loopback (127.0.0.1) + token.",
@@ -147,6 +148,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "main.heldIndexUnreadable": "⚠ Vault Retrieval: The index file cannot be read right now, nothing was written. Wait for sync to finish, then run \"Reindex vault\" again.",
   "main.heldWritten": "Vault Retrieval: Index written with {0} notes. The missing ones are queued for a retry.",
   "main.drainEmbedFailed": "{0} changed notes could not be embedded and stay queued for a retry (details in the developer console).",
+  "main.drainServerSilent": "Embedding is failing ({0}). Check that the server is running and offers the model \"{1}\". {2} notes stay queued; the next try comes in 2 minutes, then at growing intervals.",
   "main.indexingFailed": "Vault indexing failed.",
   "main.indexingCancelled": "Indexing stopped: {0} of {1} notes were rebuilt. The index stays complete — the rest keeps its previous vectors.",
   "main.indexingCancelledUnchanged": "Indexing stopped after {0} of {1} notes. The index on disk was built with a different embedding model, so nothing was written — the index is unchanged.",
@@ -387,6 +389,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "integrator.reason.frontmatter-unparseable": "Frontmatter block does not close.",
   "integrator.reason.unlinkable": "Path cannot be written as a wikilink.",
   "integrator.reason.write-failed": "Writing the note failed.",
+  "integrator.reason.busy": "{0} is still being loaded or saved; nothing was written. Try again in a moment.",
   "integrator.reason.not-found": "Note not found.",
   "integrator.reason.disabled": "Integrator is disabled in the settings.",
   "integrator.done.singular": "{0} note with new suggestions.",
@@ -658,6 +661,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "settings.indexFolder.desc": "Wo der Vektor-Index gespeichert wird. Synct cross-device (inkl. iPhone) nur mit der Obsidian-Sync-Option „Sync all other types\". Ein Pfad mit „.\" am Anfang wird von Obsidian Sync ignoriert.",
   "settings.indexFolder.dotWarning": "Index-Ordner beginnt mit „.\" — synct dann nicht cross-device (auch nicht aufs iPhone).",
   "settings.indexFolder.moved": "Index verschoben nach „{0}\".",
+  "settings.indexFolder.failed": "Das Verschieben des Index nach „{0}“ ist gescheitert: {1}. In Gebrauch ist „{2}“.",
   "settings.indexHealth.name": "Index-Zustand",
   "settings.mcpEnable.name": "MCP-Server aktivieren",
   "settings.mcpEnable.desc": "Lokaler HTTP-Server, über den externe LLM-Agents (z. B. Claude Code) den Vault durchsuchen. Nur Desktop, nur solange Obsidian läuft. Loopback (127.0.0.1) + Token.",
@@ -766,6 +770,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "main.heldIndexUnreadable": "⚠ Vault Retrieval: Die Index-Datei ist gerade nicht lesbar, es wurde nichts geschrieben. Das Ende der Synchronisation abwarten, dann „Vault neu indizieren“ erneut ausführen.",
   "main.heldWritten": "Vault Retrieval: Index mit {0} Notizen geschrieben. Die fehlenden stehen für einen neuen Versuch in der Warteschlange.",
   "main.drainEmbedFailed": "{0} geänderte Notizen ließen sich nicht einbetten und bleiben für einen neuen Versuch in der Warteschlange (Einzelheiten in der Entwicklerkonsole).",
+  "main.drainServerSilent": "Das Einbetten scheitert gerade ({0}). Prüfe, ob der Server läuft und das Modell „{1}“ anbietet. {2} Notizen bleiben in der Warteschlange; der nächste Versuch kommt in 2 Minuten, danach in wachsendem Abstand.",
   "main.indexingFailed": "Vault-Indizierung fehlgeschlagen.",
   "main.indexingCancelled": "Indizierung gestoppt: {0} von {1} Notizen wurden neu berechnet. Der Index bleibt vollständig — der Rest behält seine bisherigen Vektoren.",
   "main.indexingCancelledUnchanged": "Indizierung nach {0} von {1} Notizen gestoppt. Der Index auf der Platte stammt von einem anderen Embedding-Modell, deshalb wurde nichts geschrieben — der Index ist unverändert.",
@@ -1002,6 +1007,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "integrator.reason.frontmatter-unparseable": "Der Frontmatter-Block schließt nicht.",
   "integrator.reason.unlinkable": "Pfad lässt sich nicht als Wikilink schreiben.",
   "integrator.reason.write-failed": "Schreiben der Notiz fehlgeschlagen.",
+  "integrator.reason.busy": "{0} wird noch geladen oder gesichert; nichts geschrieben. Versuch es gleich noch einmal.",
   "integrator.reason.not-found": "Notiz nicht gefunden.",
   "integrator.reason.disabled": "Der Integrator ist in den Einstellungen ausgeschaltet.",
   "integrator.done.singular": "{0} Notiz mit neuen Vorschlägen.",

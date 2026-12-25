@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -18,6 +18,7 @@ import { DEFAULT_SETTINGS, VaultRagSettings, VaultRagSettingTab, RestoreBackupMo
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
 import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
 import { describeModel, endpointKeyOf, sanitizeChoice, type EndpointChoice, type EndpointSourceResult } from "../../../kit/endpoint-source";
+import { createRetryLater } from "../../../kit/retry-later";
 import { functionChoice, functionModelAt, withFunctionChoice } from "../../../kit/llm-settings";
 import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { readIntegratorStore, writeIntegratorStore } from "./integrator_file";
@@ -200,6 +201,12 @@ function linkStructure(app: App, exclude: () => readonly string[]): StructurePor
 
 /** So viele eingebettete Notizen, bis der Drain Index und `pending.json` zwischendurch schreibt. */
 const DRAIN_CHECKPOINT = 200;
+/** So viele Notizen dürfen im Drain nacheinander scheitern, bevor er nachfragt, ob der Server überhaupt einbettet. Tut er es, verdoppelt sich die Zahl bis zur nächsten Nachfrage. */
+const DRAIN_FAILURES_IN_A_ROW = 3;
+/** Nach 2, 10, 50, dann je 60 Minuten fragt der Drain wieder nach einer Notiz, die der Server abgelehnt hat. */
+const DRAIN_RETRY_WAITS = [2 * 60_000, 10 * 60_000, 50 * 60_000, 60 * 60_000] as const;
+/** Wofür eine Ablehnung gilt: Server, Modell und Stand der Notiz. Ändert sich eines davon, ist die Notiz sofort wieder dran. */
+const drainState = (endpoint: string | null, model: string, stamp: [number, number] | undefined): string => [endpoint, model, stamp].join("|");
 
 /** Stempel für ein Neusäen aus dem Suchindex: dessen Zeile kann älter sein als der Stempel des Indexers (Schreiben geblockt), also bekommen vorgemerkte Pfade keinen. */
 function withoutQueued(stamps: Map<string, [number, number]>, queue: { has?: (path: string) => boolean }): Map<string, [number, number]> {
@@ -322,8 +329,12 @@ export class VaultRetrievalApp {
   /** Embedding-Fehler im Drain seit dem Laden (gezählt je Versuch) und die Notizen, die schon gemeldet wurden. */
   drainEmbedFailures = 0;
   private drainFailedReported = new Set<string>();
-  /** Ein Drain, dessen Persist blockt, bettete dieselben Notizen sonst jede Minute neu ein: gemeldet wird einmal je Art, wiederholt mit wachsendem Abstand. */
-  private drainBlock: { kind: string; count: number; until: number } | null = null;
+  /** Notizen, die der Server einzeln abgelehnt hat (zum Beispiel zu lange): jede wartet für sich, alle anderen warten nicht mit. */
+  private readonly drainRetry = createRetryLater(DRAIN_RETRY_WAITS);
+  /** Ein Drain, dessen Persist blockt oder dessen Server nicht einbettet, liefe sonst jede Minute für alle wartenden Notizen von vorn: gemeldet wird einmal je Art, wiederholt mit wachsendem Abstand. */
+  private drainBlock: { kind: string; count: number; until: number; endpoint: string | null } | null = null;
+  /** „Der Server bettet nicht ein“ ist gemeldet. Wieder erst, wenn ein Durchgang bis zum Ende kam oder die Einstellung sich ändert: Ein Server, der je Versuch ein paar Notizen schafft, meldete sonst jedes Mal neu. */
+  private drainSilentReported = false;
   private pendingQueue!: PendingQueue;
   private embedAfterQuiet: DebouncedByKey<string, []> | null = null;
   private createdAfterQuiet: DebouncedByKey<"created", []> | null = null;
@@ -1223,6 +1234,8 @@ export class VaultRetrievalApp {
    *  nach der aus Liste und Wahl im Einstellungs-Tab: hier nur anstoßen, nicht ein zweites Mal übernehmen. */
   async resolveAndReconnectEmbedder(): Promise<void> {
     this.drainBlock = null;   // anderer Endpunkt oder neue Einstellung: der nächste Drain darf sofort
+    this.drainRetry.clear();
+    this.drainSilentReported = false;
     await this.emb.resolve({ force: true });
   }
 
@@ -1250,6 +1263,7 @@ export class VaultRetrievalApp {
     }
     this.activeEmbeddingEndpoint = r.state === "active" && cfg ? normalizeEndpoint(cfg.url) : null;
     if (this.activeEmbeddingEndpoint !== null) this.embeddingReachedThisSession = true;
+    if (this.drainBlock && this.activeEmbeddingEndpoint !== null && this.activeEmbeddingEndpoint !== this.drainBlock.endpoint) this.drainBlock = null;   // ein anderer Server ist eingesprungen
     this.searchOnlyEndpoint = r.state === "skipped-model" && r.source.kind === "local" && cfg ? normalizeEndpoint(cfg.url) : null;
     this.embeddingModelMismatch = r.state === "skipped-model";
     // Der Indexer trägt nur das Modell, nie die URL (sein Embedder löst den Endpunkt bei jedem Aufruf selbst auf): ohne Modellwechsel bliebe ein Neusäen ein Austausch
@@ -1568,7 +1582,7 @@ export class VaultRetrievalApp {
    *  Public, weil der Settings-Tab denselben Check nutzt (keine Logik-Dopplung). */
   async embedderReady(): Promise<boolean> {
     if (await this.embedderPing()) return true;
-    await this.resolveAndReconnectEmbedder();
+    await this.emb.resolve({ force: true });   // nicht `resolveAndReconnectEmbedder()`: jede Suche bei stummem Server höbe sonst den wachsenden Abstand des Drains auf
     return this.embedderPing();
   }
 
@@ -1591,8 +1605,8 @@ export class VaultRetrievalApp {
 
   /** Blendet den Index-Ordner im Datei-Explorer aus bzw. ein (Kit `folder-hide`, Constructable
    *  Stylesheet — kein <style>-Element, Lint-Regel no-forbidden-elements). Installiert wird einmal
-   *  nach `onLayoutReady`, danach nur noch `update`. Ziel ist seit Welle 11 das Dokument des
-   *  Hauptfensters (`rootSplit.doc`), nicht `activeDocument`: beim Laden kann `activeDocument` auf
+   *  nach `onLayoutReady`, danach nur noch `update`. Ziel sind die Dokumente des
+   *  Arbeitsbereichs, nicht `activeDocument`: beim Laden kann `activeDocument` auf
    *  ein wiederhergestelltes Pop-out zeigen (die Bauart, an der slide-deck 0.4.0 nicht mehr lud).
    *  Ohne Constructable Stylesheets (Safari/iOS < 16.4) bleibt der Ordner sichtbar, das Plugin
    *  lädt normal weiter. Nach dem Entladen nichts mehr: weder ein später Rückruf noch ein später Lauf
@@ -1602,7 +1616,7 @@ export class VaultRetrievalApp {
       if (this.unloaded) return;
       const { indexDir, hideIndexFolder } = this.settings;
       if (this.folderHide) { this.folderHide.update(indexDir, hideIndexFolder); return; }
-      this.folderHide = installFolderHide(this.app.workspace.rootSplit.doc, indexDir, hideIndexFolder,
+      this.folderHide = installFolderHide(this.app, indexDir, hideIndexFolder,
         (e) => console.warn("vault-rag: Index-Ordner-Ausblenden auf dieser Plattform nicht unterstützt", e));
       this.register(() => { this.folderHide?.remove(); this.folderHide = null; });
     });
@@ -1612,11 +1626,12 @@ export class VaultRetrievalApp {
    * Verlegt den Index-Ordner: Dateien kopieren (kein Reindex) → Komponenten neu verdrahten
    * → Hide-CSS aktualisieren → alten Ordner aufräumen (nur wenn er ausschließlich unsere
    * Dateien enthält). Reihenfolge strikt B-vor-A (kein Datenverlust, vgl. Reindex-Lehre).
+   * `true`: verlegt, und der Index ist geladen. `false`: nicht, der Grund steht dann schon in einer Meldung. Ein Fehler der Platte wird geworfen.
    */
-  async changeIndexDir(newDir: string): Promise<void> {
+  async changeIndexDir(newDir: string): Promise<boolean> {
     const oldDir = normalizeFolder(this.settings.indexDir);
     const target = normalizeFolder(newDir);
-    if (target === "" || target === oldDir) return;
+    if (target === "" || target === oldDir) return false;
     this.expireHeldOffer();
     this.isSwitchingIndexDir = true;
     try {
@@ -1625,7 +1640,7 @@ export class VaultRetrievalApp {
       // neue ihn nach der Migration auch haben — sonst nichts umstellen, nichts persistieren, nichts löschen.
       if ((await this.indexComplete(oldDir)) && !(await this.indexComplete(target))) {
         new Notice(t("main.indexMoveIncomplete", target, oldDir));
-        return;
+        return false;
       }
       this.settings.indexDir = target;
       await this.saveSettings();
@@ -1639,9 +1654,11 @@ export class VaultRetrievalApp {
       // jetzt laut als Gefahrenzustand, statt sie still zu schlucken).
       if (this.index) {
         await this.cleanupIndexDir(oldDir);
-      } else {
-        new Notice(t("main.newIndexNotLoadable", target, oldDir));
+        return true;
       }
+      if (this.indexHealthy) return true;   // es gab noch keinen Index: nichts zu sichern, nichts zu löschen
+      new Notice(t("main.newIndexNotLoadable", target, oldDir));
+      return false;
     } finally {
       this.isSwitchingIndexDir = false;
     }
@@ -2276,7 +2293,7 @@ export class VaultRetrievalApp {
   /** Smart Apply tauscht den Text einer Nutzernotiz atomar (Prüfung im selben Zug wie das Schreiben), nie mit `adapter.read` + `adapter.write`. */
   private async swapNoteText(path: string, expected: string, next: string): Promise<boolean> {
     const r = await swapNote(obsidianWritePorts(this.app), path, expected, next);
-    if (r.kind === "error") throw new Error(r.reason);
+    if (r.kind === "error") throw r.reason === "busy" ? r.error : new Error(r.reason);
     return r.kind !== "stale";
   }
 
@@ -2311,7 +2328,8 @@ export class VaultRetrievalApp {
     const r = await applyLinkAtomic(obsidianWritePorts(this.app), {
       path, expectHash: noteHash ?? null, hash: djb2, compute: (text) => this.writeLinkInto(text, target),
     });
-    if (r.kind === "error") return { ok: false, reason: r.reason };
+    // Der Vertrag der Plugin-API kennt „beschäftigt“ nicht; für den Aufrufer ist es dasselbe wie ein gescheitertes Schreiben.
+    if (r.kind === "error") return { ok: false, reason: r.reason === "busy" ? "write-failed" : r.reason };
     if (r.kind === "stale") return { ok: false, reason: "stale" };
     return { ok: true, changed: r.kind === "written" };
   }
@@ -2331,7 +2349,7 @@ export class VaultRetrievalApp {
     } else {
       const r = await this.acceptLink(card.notePath, link.path);
       if (r.kind === "stale") new Notice(t("integrator.reason.stale"));
-      else if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey)); }
+      else if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey, card.notePath)); }
       else new Notice(t("integrator.next.accepted", names));
     }
     this.integratorPanel?.refresh();
@@ -2351,7 +2369,7 @@ export class VaultRetrievalApp {
       if (action === "reject") { await this.rejectLink(card.notePath, target); done++; continue; }
       const r = await this.acceptLink(card.notePath, target);
       if (r.kind === "stale") { new Notice(t("integrator.reason.stale")); break; }
-      if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey)); continue; }
+      if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey, card.notePath)); continue; }
       done++;
     }
     new Notice(t(action === "accept" ? "integrator.all.accepted" : "integrator.all.rejected", String(done), card.notePath));
@@ -2567,11 +2585,17 @@ export class VaultRetrievalApp {
     // Warteschlange, und die Zeile unter dem alten Pfad blieb tot stehen (siehe handleDelete).
     // liveIndexer VOR der Serialisierung snapshotten (Minor 6, analog handleDelete).
     const li = this.indexerForLive();
+    const waited = this.pendingQueue.has(oldPath);
     await this.runIndexOp(async () => {
       try {
         // In „Ausgeschlossene Dateien“ verschoben: die Zeile fällt weg, statt mitzuziehen.
         if (isExcluded(this.app, this.settings?.exclude ?? [], newPath)) li.remove(oldPath);
-        else li.rename(oldPath, newPath);
+        else {
+          li.rename(oldPath, newPath);
+          // Wartete eine Änderung noch auf das Einbetten (vorgemerkt, in der Ruhezeit oder gerade in Arbeit), trägt die Zeile den alten Text, und unter dem alten Pfad fände der Nachzug keine Datei.
+          const row = li.stampsSnapshot().get(newPath), file = this.stampOf(newPath);
+          if (waited || this.pendingQueue.has(oldPath) || (row && file && (row[0] !== file[0] || row[1] !== file[1]))) await this.pendingQueue.add(newPath);
+        }
         this.stampGap.moved(oldPath, newPath);
         if (this.emptyNotePaths.delete(oldPath)) this.emptyNotePaths.add(newPath);
         // buildIndex ERST nach erfolgreichem persist — siehe handleModify/handleDelete.
@@ -2591,14 +2615,34 @@ export class VaultRetrievalApp {
   private noteDrainBlock(e: PersistBlockedError): void {
     this.indexHealthy = false;
     const text = this.persistBlockedMessage(e, t("main.persistBlockedGeneric"));   // merkt die Art und schreibt sie in die Konsole
-    const count = this.drainBlock?.kind === e.kind ? this.drainBlock.count + 1 : 1;
-    if (count === 1) new Notice(text, 8000);
-    this.drainBlock = { kind: e.kind, count, until: Date.now() + Math.min(60_000 * 2 ** count, 3_600_000) };
+    if (this.postponeDrain(e.kind)) new Notice(text, 8000);
+  }
+
+  /** Der nächste Drain erst nach 2, 4, 8 … höchstens 60 Minuten. `true` beim ersten Mal je Art: dann gehört eine Meldung dazu. */
+  private postponeDrain(kind: string): boolean {
+    const count = this.drainBlock?.kind === kind ? this.drainBlock.count + 1 : 1;
+    this.drainBlock = { kind, count, until: Date.now() + Math.min(60_000 * 2 ** count, 3_600_000), endpoint: this.activeEmbeddingEndpoint ?? null };
+    return count === 1;
+  }
+
+  /** Der Server antwortet, bettet aber nicht ein: einmal melden, dann in wachsendem Abstand wieder versuchen. Gerufen, wenn alles Offene schon wieder in der Warteschlange steht. */
+  private noteDrainGivenUp(e: unknown): void {
+    this.postponeDrain("embed");
+    if (this.drainSilentReported) return;
+    this.drainSilentReported = true;
+    new Notice(t("main.drainServerSilent", errorMessage(e), this.embeddingModelInUse, this.pendingQueue.size), 10000);
+  }
+
+  /** Bettet der Server überhaupt ein? Gefragt mit einem Wort, wenn mehrere Notizen nacheinander scheiterten: `embedderReady()` sieht nur, ob er Modelle auflistet, nicht, ob er dieses hat. */
+  private async serverEmbeds(): Promise<boolean> {
+    try { return (await this.underEmbedOp("drain", () => this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true).embed(["test"]))).length > 0; } catch { return false; }
   }
 
   private async maybeDrainPending(): Promise<void> {
     if (this.isSwitchingIndexDir) return;
     if (this.pendingQueue.size === 0) return;
+    // Gilt der Index als beschädigt, zeigt erst ein gelungenes Schreiben, dass er heil ist: Das wartet nicht auf die abgelehnten Notizen.
+    if (this.indexHealthy && !this.pendingQueue.anyDue((p) => this.drainRetry.due(p, drainState(this.activeEmbeddingEndpoint, this.embeddingModelInUse, this.stampOf(p))))) return;
     if (this.pause.isPaused()) return;
     if (this.drainBlock && Date.now() < this.drainBlock.until) return;
     if (!(await this.embedderReady())) return;
@@ -2618,8 +2662,8 @@ export class VaultRetrievalApp {
         if (this.liveIndexer !== li && dir === this.settings?.indexDir) this.liveIndexer.init(index, li.stampsSnapshot());
       };
       // Erst hier herausnehmen: zwei überlappende Drains strichen sonst einander die laufenden Pfade aus `pending.json`.
-      const paths = this.pendingQueue.drain();
-      if (paths.length === 0) return;
+      const paths = this.pendingQueue.drain((p) => this.drainRetry.due(p, drainState(this.activeEmbeddingEndpoint, this.embeddingModelInUse, this.stampOf(p))));
+      if (paths.length === 0 && this.indexHealthy) return;
       let done: string[] = [];
       const settled = new Set<string>();
       try {
@@ -2628,6 +2672,12 @@ export class VaultRetrievalApp {
         const gate = await li.checkModelAgainstDisk("heal");
         if (!gate.allowed) throw new PersistBlockedError(gate.kind ?? "model-mismatch", gate.message ?? "Persist verweigert.");
         const failed: string[] = [];
+        const rejected = new Map<string, string>();   // davon vom Server abgelehnt, mit dem Stand (`drainState`), für den das gilt
+        let inARow = 0;             // gescheiterte Notizen nacheinander, seit der Server zuletzt etwas eingebettet hat
+        let askAfter = DRAIN_FAILURES_IN_A_ROW;
+        let unsaved = false;        // im Speicher steht etwas, das noch nicht im Index auf der Platte ist
+        let saved = false;          // dieser Lauf hat den Index geschrieben
+        let givenUp: unknown = null;   // der letzte Fehler, wenn der Server gar nicht einbettet
         // Zeilen, deren Stempel zum Stand auf der Platte passt, sind aktuell und werden nicht neu eingebettet; ein Nullvektor ist es trotz Stempel nicht.
         const stamps = li.stampsSnapshot();
         const rows = li.buildIndex();
@@ -2635,11 +2685,13 @@ export class VaultRetrievalApp {
         let embedded = 0;
         for (const path of paths) {
           if (this.unloaded) break;
-          // Zwischenstand: Index und `pending.json` alle paar hundert Notizen, damit ein Schließen der App den Lauf nicht verliert.
+          // Zwischenstand: Index und `pending.json` alle paar hundert eingebettete Notizen, damit ein Schließen der App den Lauf nicht verliert. Gescheiterte zählen nicht: ein Server ohne das
+          // Modell löste sonst alle 200 Versuche ein Schreiben des ganzen Index aus, in dem nichts Neues stand.
           if (embedded >= DRAIN_CHECKPOINT) {
             embedded = 0;
             try {
               await li.persist("live");
+              unsaved = false; saved = true;
               this.index = li.buildIndex();   // vor `settle`: ein Neusäen dazwischen nähme sonst die alte Zeile
               nachziehen(this.index);
               this.indexHealthy = true;
@@ -2659,15 +2711,20 @@ export class VaultRetrievalApp {
           if (isExcluded(this.app, this.settings?.exclude ?? [], path)) continue;
           const now = this.stampOf(path);
           const old = stamps.get(path);
-          if (now && old && old[0] === now[0] && old[1] === now[1] && !dead.has(path)) continue;
+          if (now && old && old[0] === now[0] && old[1] === now[1] && !dead.has(path)) {
+            unsaved = true;   // Sie wartet noch, obwohl ihre Zeile stimmt: Das letzte Schreiben kann gescheitert sein. Ob, weiß hier niemand, also einmal schreiben.
+            continue;
+          }
           let content: string;
           try { content = await readForEmbedding(this.app.vault.adapter, path); }
           catch { continue; /* Datei gelöscht oder unlesbar — überspringen */ }
           try {
+            const result = await this.underEmbedOp("drain", () => li.update(path, content, now));
             embedded++;
-            const updated = await this.underEmbedOp("drain", () => li.update(path, content, now));
+            unsaved = true;
+            if (result !== "empty") { inARow = 0; askAfter = DRAIN_FAILURES_IN_A_ROW; }   // eine leere Notiz fragt den Server nicht
             if (now) this.stampGap.stamped(path);
-            if (updated === "empty") this.emptyNotePaths.add(path); else this.emptyNotePaths.delete(path);
+            if (result === "empty") this.emptyNotePaths.add(path); else this.emptyNotePaths.delete(path);
             this.drainFailedReported.delete(path);
           } catch (e) {
             // Ein Embedding-Fehler (zu große Notiz, Zeitüberschreitung, Server) ist kein Löschen: zurücklegen und zählen wie der Voll-Reindex
@@ -2675,9 +2732,25 @@ export class VaultRetrievalApp {
             console.warn(`vault-rag: Drain konnte ${path} nicht einbetten`, e);
             failed.push(path);
             done.pop();
+            rejected.set(path, drainState(this.activeEmbeddingEndpoint, this.embeddingModelInUse, now));
+            // Drei nacheinander: liegt es am Server statt an den Notizen, scheiterten alle übrigen genauso, bei Tausenden Wartenden jede Minute von vorn.
+            if (++inARow < askAfter) continue;
+            if (!(await this.serverEmbeds())) {
+              givenUp = e;
+              for (const p of failed.slice(-inARow)) rejected.delete(p);   // an ihnen lag es nicht: Sie kommen mit dem Server zurück
+              break;
+            }
+            inARow = 0;
+            askAfter = Math.min(askAfter * 2, 48);   // die Grenze ist zugleich, was höchstens ins Leere geht, wenn der Server jetzt ausfällt
           }
         }
-        if (failed.length > 0) {
+        for (const p of paths) { const state = rejected.get(p); if (state === undefined) this.drainRetry.forget(p); else this.drainRetry.failed(p, state); }
+        if (givenUp !== null) {
+          // Alles Unversuchte zurück in die Warteschlange, die gescheiterten dahinter: Der nächste Versuch beginnt mit anderen Notizen.
+          const finished = new Set([...done, ...settled, ...failed]);
+          this.drainEmbedFailures += failed.length;
+          await this.pendingQueue.addMany([...paths.filter((p) => !finished.has(p)), ...failed]);
+        } else if (failed.length > 0) {
           this.drainEmbedFailures += failed.length;
           await this.pendingQueue.addMany(failed);
           const neu = failed.filter((p) => !this.drainFailedReported.has(p));
@@ -2687,15 +2760,22 @@ export class VaultRetrievalApp {
         // clear() nicht aufrufen: sonst gehen Pfade verloren, die während des Laufs neu reinkamen.
         // buildIndex ERST nach erfolgreichem persist (Begründung s. handleModify): ein geblockter
         // Persist lässt `this.index` unberührt, statt ihn mit einem fremden Modell zu stempeln.
-        await li.persist("live");
-        this.drainBlock = null;
-        this.index = li.buildIndex();
-        nachziehen(this.index);
+        // Ohne Neues wird nicht geschrieben: eine Notiz, die immer scheitert, schriebe sonst jede Minute den ganzen Index. Ausnahme: Nach einem geblockten Schreiben zeigt erst ein gelungenes, dass
+        // der Index wieder heil ist, auch wenn gerade keine Notiz eingebettet werden kann.
+        if (unsaved || !this.indexHealthy) {
+          await li.persist("live");
+          saved = true;
+          this.index = li.buildIndex();
+          nachziehen(this.index);
+          this.indexHealthy = true;
+        }
+        if (saved || givenUp === null) this.drainBlock = null;   // sonst wächst der Abstand weiter
+        if (givenUp === null) this.drainSilentReported = false;
         // Erst jetzt aus `pending.json` streichen: gescheiterte stehen per `addMany` wieder in der Liste, neu Hinzugekommene bleiben. Beim Entladen nur das Erledigte.
         await this.pendingQueue.settle(this.unloaded ? done : paths);
-        this.indexHealthy = true;
+        if (givenUp !== null) this.noteDrainGivenUp(givenUp);
         this.syncProgress();
-        this.refresh();
+        if (saved) this.refresh();
       } catch (e) {
         if (e instanceof PersistBlockedError) this.noteDrainBlock(e);
         else console.warn("vault-rag: Drain fehlgeschlagen", e);
@@ -3074,6 +3154,7 @@ export class VaultRetrievalApp {
     this.liveIndexer.init(index, offer.li.stampsSnapshot());
     this.indexHealthy = true;
     this.drainBlock = null;
+    this.drainRetry.clear();
     this.adoptRunStamps(offer.li, index, { complete: offer.kept === 0, verworfen: false });
     await this.queueFailedNotes([...offer.failed, ...offer.renamed]);
     this.syncProgress();

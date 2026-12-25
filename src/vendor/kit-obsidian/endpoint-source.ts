@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting, type App } from "obsidian";
 import { resolveModelChoice, type ModelHintKey } from "../kit/model-choice";
 import type { EndpointConfig } from "../kit/endpoint_config";
@@ -176,7 +176,7 @@ export function buildEndpointSourceSection(opts: EndpointSourceSectionOptions): 
   if (!api) {
     if (opts.strictChoice === true && opts.choice().endpointId) {
       new Setting(opts.containerEl)
-        .setDesc(st.choiceNoManager ?? "The chosen endpoint belongs to the LLM Endpoint Manager, which is not active. Nothing is sent until you enable it or remove the choice.")
+        .setDesc(st.choiceNoManager ?? "The chosen endpoint belongs to the LLM Endpoint Manager, which is not active. No request goes to a model until you enable the manager or remove the choice.")
         .addButton((b) => b.setButtonText(st.discardChoice ?? "Remove choice").onClick(() => {
           void opts.setChoice({ endpointId: undefined, model: undefined })
             .then(() => opts.rerender())

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/ask-mermaid.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/ask-mermaid.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Fragt ein Modell bis zu dreimal nach einem Mermaid-Diagramm, das sich zeichnen lässt, mit Mermaids Meldung als Rückfrage. Den Prüfer liefert `createMermaidCheck` (`null`: hier nicht
  *  prüfbar, dann ruft der Träger das Modell einmal ohne diesen Baustein). Kein `obsidian`-Import, keine Meldung: was der Nutzer sieht, entscheidet der Träger an `invalid`.
  *

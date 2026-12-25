@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
 import { errorMessage } from "../../../kit/error-message";
 import type { LmStudioDetails } from "../../../kit/model-context";
@@ -101,7 +101,8 @@ export interface VaultRagPluginHost {
   reindexVault(): Promise<boolean>;
   healVault(): Promise<void>;
   refreshIndexFolderHiding(): void;
-  changeIndexDir(newDir: string): Promise<void>;
+  /** `true`: verlegt und geladen; `false`: nicht, gemeldet ist es schon. Wirft bei einem Fehler der Platte. */
+  changeIndexDir(newDir: string): Promise<boolean>;
   listBackups(): Promise<{ name: string; count: number }[]>;
   restoreBackup(name: string): Promise<void>;
   indexHealthReadout(embedded: number, total: number, healthy: boolean, emptyCount?: number, stampGap?: StampGapView): string;
@@ -687,8 +688,10 @@ export class VaultRagSettingTab extends PluginSettingTab {
         if (isDotPath(norm)) new Notice(t("settings.indexFolder.dotWarning"));
         b.setButtonText(t("settings.indexFolder.moving")); b.setDisabled(true);
         try {
-          await this.plugin.changeIndexDir(norm);
-          new Notice(t("settings.indexFolder.moved", norm));
+          if (await this.plugin.changeIndexDir(norm)) new Notice(t("settings.indexFolder.moved", norm));
+        } catch (e) {
+          console.warn("vault-retrieval: Index-Ordner nicht verlegt", e);
+          new Notice(t("settings.indexFolder.failed", norm, errorMessage(e), this.plugin.settings.indexDir), 10000);
         } finally { b.setButtonText(t("settings.button.apply")); b.setDisabled(false); }
         this.refreshUi();
       }));

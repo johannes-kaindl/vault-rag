@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.168.0"
+      "ref": "0.170.0"
     },
     "code-kit": {
-      "ref": "0.145.0"
+      "ref": "0.146.0"
     }
   },
   "targets": [
@@ -177,7 +177,10 @@
         "template-annotate",
         "template-derive",
         "visible-path",
-        "mermaid-verdict"
+        "mermaid-verdict",
+        "retry-later",
+        "round-model",
+        "strict-text"
       ],
       "rewrite": [
         [
@@ -291,7 +294,11 @@
         "ask-mermaid",
         "chat-archive-adapter",
         "mermaid-check",
-        "trash-path"
+        "trash-path",
+        "note-settled",
+        "short-name",
+        "transport-error-texts",
+        "workspace-documents"
       ],
       "rewrite": [
         [

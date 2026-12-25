@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -159,7 +159,7 @@ export interface ChatWindowOptions {
    *  hin, was der Kopf angelegt hat und `empty()` nicht abräumt. Die Modellzeile steht seit 0.73.0 nicht mehr hier, sondern im `composer`. */
   header?: (el: HTMLElement) => void | (() => void);
   /** Bereich über dem Textfeld (Modellzeile seit 0.73.0, Kontext-Panel, Chips). Wie `header` mit Abmelde-Rückgabe (die Modellzeile: `return () => { bar.destroy(); }`); neu zeichnen: `refresh()` oder `refreshComposer()`. Seit 0.74.0 hebt das Fenster ein direktes Kind mit der Klasse `okit-model-bar` aus dem Einschub in den Composer (Layout, siehe `CHAT_WINDOW_CSS`).
-   *  Im Leerzustand (`empty.when()`) ist der ganze `composer` samt Einschub ausgeblendet. */
+   *  Im Leerzustand ohne Gespräch (`empty.when()`) ist der ganze `composer` samt Einschub ausgeblendet. */
   composer?: (el: HTMLElement) => void | (() => void);
   /** Bereich unter jeder Antwort (Quellen, Profil-Blöcke); wird nach dem Ende der Antwort und nach jedem `setMeta` neu gezeichnet. */
   afterAnswer?: (el: HTMLElement, entry: ChatAnswerEntry) => void;
@@ -167,7 +167,8 @@ export interface ChatWindowOptions {
   answerTransform?: (markdown: string) => string;
   /** `false` hält das Senden an (Befehl im Plugin erledigt); der Entwurf bleibt stehen. */
   beforeSubmit?: (text: string) => boolean | Promise<boolean>;
-  /** Solange `when()` wahr ist, zeigt das Fenster statt Verlauf und Eingabe eine Aufforderung mit genau einem Knopf. */
+  /** Solange `when()` wahr ist, zeigt das Fenster eine Aufforderung mit genau einem Knopf: ohne Gespräch statt Verlauf und Eingabe, mit Gespräch (Welle 50) als Hinweis darüber (`text` und Knopf). Dann bleiben Verlauf,
+   *  Eingabe und Einschub stehen, damit man nachlesen und in der Modellzeile ein anderes Modell wählen kann; nur das Senden ist gesperrt. Der Wirt baut die Modellzeile deshalb auch ohne nutzbaren Endpunkt. */
   empty?: { when: () => boolean; title: string; text: string; cta: { label: string; onClick: () => void } };
   extensions?: ChatExtension[];
   /** Ein vorhandener Verlauf (aus dem Speicher des Plugins). Eine Antwort, die laufen sollte, gilt als abgebrochen. */
@@ -414,11 +415,15 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   };
   const syncNewButton = (): void => { newBtn.disabled = newBlocked(); syncArchiveButton(); };
 
+  /** Der Wirt kann gerade nicht antworten (kein nutzbarer Endpunkt): von Hand geht nichts hinaus. */
+  const blocked = (): boolean => opts.empty?.when() === true;
+
   const syncSendButton = (): void => {
     const label = running() ? strings.stop : strings.send;
     sendBtn.setText(label);
     sendBtn.setAttribute("aria-label", label);
     sendBtn.toggleClass("mod-warning", running());
+    sendBtn.disabled = !running() && blocked();
     syncNewButton();
   };
 
@@ -481,7 +486,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     const lastEntries = rounds.length > 0 ? (rounds[rounds.length - 1]?.entries ?? []) : [];
     let lastAnswerId = -1;
     for (const e of lastEntries) if (e.kind === "assistant") lastAnswerId = e.id;
-    const wanted = canRetry(history) && lastAnswerId === view.id && !running();
+    const wanted = canRetry(history) && lastAnswerId === view.id && !running() && !blocked();
     if (!wanted) {
       view.retryBtn?.remove();
       view.retryBtn = null;
@@ -624,18 +629,21 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
 
   // ── Leerzustand, Einschübe ──────────────────────────────────────────────────────────────────────
   const syncEmpty = (): void => {
-    const emptyNow = opts.empty?.when() === true;
+    const off = blocked();
+    const emptyNow = off && history.entries.length === 0;
     emptyEl.empty();
-    if (opts.empty !== undefined && emptyNow) {
-      emptyEl.createDiv({ cls: "okit-chat-empty-title", text: opts.empty.title });
+    if (opts.empty !== undefined && off) {
+      if (emptyNow) emptyEl.createDiv({ cls: "okit-chat-empty-title", text: opts.empty.title });
       emptyEl.createEl("p", { cls: "okit-chat-empty-text", text: opts.empty.text });
       const cta = emptyEl.createEl("button", { cls: "mod-cta", attr: { type: "button" }, text: opts.empty.cta.label });
       cta.addEventListener("click", () => { guarded(() => { opts.empty?.cta.onClick(); }); });
     }
-    emptyEl.toggleClass("okit-chat-hidden", !emptyNow);
+    emptyEl.toggleClass("okit-chat-hidden", !off);
+    emptyEl.toggleClass("is-note", off && !emptyNow);
     logEl.toggleClass("okit-chat-hidden", emptyNow);
     composerEl.toggleClass("okit-chat-hidden", emptyNow);
     statusbarEl.toggleClass("okit-chat-hidden", emptyNow);
+    syncSendButton();
   };
 
   // Die Abmeldung, die der Einschub bei der letzten Zeichnung zurückgegeben hat; je Zeichnung genau einmal gerufen (vor der nächsten und bei `destroy()`).
@@ -1112,6 +1120,9 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     syncArchiveButton();
   };
 
+  /** Senden von Hand. `submit()` selbst bleibt für Wirte unbedingt: es endet dann in der Fehlerzeile des Wirts. */
+  const sendTyped = (): void => { if (!blocked()) void submit(); };
+
   // ── Tasten und Knöpfe ───────────────────────────────────────────────────────────────────────────
   inputEl.addEventListener("input", growInput);
   inputEl.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -1122,11 +1133,11 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
       return;
     }
     if (e.key !== "Enter") return;
-    if (e.metaKey || e.ctrlKey) { e.preventDefault(); void submit(); return; }
+    if (e.metaKey || e.ctrlKey) { e.preventDefault(); sendTyped(); return; }
     if (e.altKey) return;
-    if (enterSends() ? !e.shiftKey : e.shiftKey) { e.preventDefault(); void submit(); }
+    if (enterSends() ? !e.shiftKey : e.shiftKey) { e.preventDefault(); sendTyped(); }
   });
-  sendBtn.addEventListener("click", () => { if (running()) abort(); else void submit(); });
+  sendBtn.addEventListener("click", () => { if (running()) abort(); else sendTyped(); });
   // Ein gesperrter Knopf nimmt im echten Renderer keinen Klick an; die Prüfung hier hält dasselbe für ein Ereignis ohne Renderer fest. `clear()` selbst bleibt für Wirte unbedingt.
   newBtn.addEventListener("click", () => { if (!newBlocked()) startNew(); });
   archiveBtn?.addEventListener("click", () => { openArchive(); });
@@ -1208,6 +1219,8 @@ export const CHAT_WINDOW_CSS = `
 }
 .okit-chat-status:empty, .okit-chat-timer:empty { display: none; }
 .okit-chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-4); }
+.okit-chat-empty.is-note { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: var(--size-4-2) var(--size-4-3); border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.okit-chat-empty.is-note .okit-chat-empty-text { flex: 1 1 12em; min-width: 0; }
 .okit-chat-empty-title { font-weight: var(--font-semibold); }
 .okit-chat-empty-text { margin: 0; color: var(--text-muted); }
 .okit-chat-hint { font-size: var(--font-ui-small); }

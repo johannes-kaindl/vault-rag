@@ -1,8 +1,8 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/function-models-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/function-models-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Die zugeklappte Gruppe „Modell je Funktion“. Das Kit zeichnet nur Rahmen und Zeilen; die Modellwahl jeder Zeile (Liste,
  * Rückfall „wie Plugin“) zeichnet der Aufrufer in `render`, die Wahl selbst liegt in `LlmSettings.functions`
  * (`pure/llm-settings`). Ein Plugin mit nur einer Funktion bekommt nichts: dort ist die Wahl des Plugins schon die je Funktion. */
-import { Notice, Setting } from "obsidian";
+import { Notice, Setting, type SettingDefinitionRender } from "obsidian";
 import { resolveModelChoice, type ModelChoice } from "../kit/model-choice";
 import type { ModelListResult } from "../kit/model-list-cache";
 import { collapsibleSection, type CollapsibleStorage } from "./collapsible";
@@ -151,4 +151,12 @@ export function renderFunctionModelPicker(setting: Setting, opts: FunctionModelP
   const waiting = current(drawnKey, false);
   show({ mode: "locked", options: [{ value: waiting, label: waiting }], value: waiting, hintKey: "" }, drawnKey);
   void load(false);
+}
+
+/** Die Zeile einer einzelnen Funktion als deklarative Definition (Render-Hatch), etwa unter dem Verbindungs-Abschnitt; Name und Beschreibung stehen auch an
+ *  der Definition (Suche). `llm` wird erst beim Zeichnen gefragt. */
+export function functionModelSettingDefinition(
+  opts: Omit<FunctionModelPickerOptions, "llm"> & { llm: () => FunctionModelPickerOptions["llm"] },
+): SettingDefinitionRender {
+  return { name: opts.name, desc: opts.desc ?? "", render: (setting) => { renderFunctionModelPicker(setting, { ...opts, llm: opts.llm() }); } };
 }

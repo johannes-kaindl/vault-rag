@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/replaceable-spans.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.146.0, src/ts/pure/replaceable-spans.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: lifted from vault-rag `src/protect_markup.ts` (vault-rag@09d73bc, "Wikilinks, Einbettungen und Code beim Umformulieren schützen", Welle 14; that file took its
 // wikilink/embed expressions from wikijs-maintainer `src/core/links.ts`), Welle 36, kp2d, order 7 of the pseudonymizer design (spec sections 7.2 and 8.4).
 //
@@ -24,8 +24,8 @@
 //  - `inline-code`.
 //  - `math`: `$$ … $$` (over lines) and `$…$` in one line (Obsidian's rule: the opening `$` is not followed by a blank, the closing one is not preceded by a blank nor followed by a digit).
 //  - `embed`: the whole `![[…]]`. `wikilink`: the whole `[[…]]`, or with `wikilinkAlias: "free"` only `[[target|` and `]]`, so the alias (the display text) stays replaceable.
-//  - `link-target`: the `](target "title")` of a Markdown link or image (the text in front of it, or the alt text, stays replaceable), the `][ref]` of a reference use and the
-//    `[ref]: url` of a definition. `mailto-target`: the same for a target that starts with `mailto:` — its own kind so the pseudonymizer can allow it (spec 8.4: an e-mail address is replaced in a `mailto:` target).
+//  - `link-target`: the `](target "title")` of a Markdown link or image (the text in front of it, or the alt text, stays replaceable), the `][ref]` of a reference use, the
+//    url of a definition (`[ref]: url`, with nothing but a title behind it), and its `ref` when a `][ref]` in the text names it. `mailto-target`: the same for a target that starts with `mailto:` — its own kind so the pseudonymizer can allow it (spec 8.4: an e-mail address is replaced in a `mailto:` target).
 //  - `url`: a bare `http://…`, `https://…`, `ftp://…`, `file://…`, `obsidian://…` or `www.…` up to a blank, `<`, `>` or a quote; trailing `.,;:!?` and an unbalanced `)` stay outside.
 //  - `tag`: `#tag` (with at least one non-digit, as Obsidian has it; `# Heading` and `#2024` are none).
 // An e-mail address in `<max@example.org>` (an autolink) is not protected at all: it is replaceable, as the spec says.
@@ -233,7 +233,14 @@ function targetEnd(s: string, open: number): number {
 }
 
 const REF_USE_RE = /\]\[([^[\]\n]*)\]/g;
-const REF_DEF_RE = /^ {0,3}\[[^[\]\n]+\]:[ \t]*(\S+)/gm;
+const REF_DEF_RE = /^( {0,3}\[)([^[\]\n]+)\]:[ \t]*(<[^<>\n]*>|\S+)/gm;
+/** What may stand behind the target of a definition: nothing, or a title (its closing quote may be on a later line). Anything else makes the line text: `[Interviewer]: Schmidt sagte …`.
+ *  Blanks at the end are read only behind a closing quote: an open title holds them itself, and reading them there too costs quadratic time on `[x]: y "     " z`. */
+const REF_DEF_END_RE = /^(?:[ \t\r]*|[ \t]+(?:"(?:[^"\\]|\\.)*(?:"[ \t\r]*)?|'(?:[^'\\]|\\.)*(?:'[ \t\r]*)?|\((?:[^()\\]|\\.)*(?:\)[ \t\r]*)?))$/;
+/** `[^1]: text` is a footnote: its first word is a target only when it starts as an address or a DOI, not when it is a link with a text (`[^1]: [Schmidt](https://…)`). */
+const FOOTNOTE_TARGET_RE = /^[(<"'\u201e\u201c*_]{0,4}(?:[a-z][a-z0-9+.-]{0,31}:\/\/|(?:doi:)?10\.\d{4,9}\/)/i;
+/** Two spellings of a label are one label, folded as commonmark.js does it. */
+const labelKey = (label: string): string => label.replace(/\s+/g, " ").trim().toLowerCase().toUpperCase();
 
 function linkTargetSpans(work: string): ProtectedSpan[] {
   const out: ProtectedSpan[] = [];
@@ -244,9 +251,20 @@ function linkTargetSpans(work: string): ProtectedSpan[] {
     const target = work.slice(i + 2, end - 1).trimStart();
     out.push({ start: i + 1, end, kind: /^<?mailto:/i.test(target) ? "mailto-target" : "link-target" });
   }
-  for (const m of allMatches(REF_USE_RE, work)) out.push({ start: m.index + 1, end: m.index + m[0].length, kind: "link-target" });
+  const used = new Set<string>();
+  for (const m of allMatches(REF_USE_RE, work)) {
+    out.push({ start: m.index + 1, end: m.index + m[0].length, kind: "link-target" });
+    used.add(labelKey(m[1] ?? ""));
+  }
   for (const m of allMatches(REF_DEF_RE, work)) {
-    const url = m[1] ?? "";
+    const label = m[2] ?? "";
+    const behind = m.index + m[0].length;
+    const lineEnd = work.indexOf("\n", behind);
+    if (!(label.startsWith("^") ? FOOTNOTE_TARGET_RE.test(m[3] ?? "") : REF_DEF_END_RE.test(work.slice(behind, lineEnd < 0 ? work.length : lineEnd)))) continue;
+    const at = m.index + (m[1] ?? "").length;
+    // the label stays when a use in this text names it: the use is protected, and the two have to match. `[text][]` and `[text]` are replaced on both sides.
+    if (used.has(labelKey(label))) out.push({ start: at, end: at + label.length, kind: "link-target" });
+    const url = m[3] ?? "";
     const start = m.index + m[0].length - url.length;
     out.push({ start, end: start + url.length, kind: /^<?mailto:/i.test(url) ? "mailto-target" : "link-target" });
   }
@@ -260,6 +278,7 @@ function urlSpans(work: string): ProtectedSpan[] {
   for (const m of allMatches(URL_RE, work)) {
     const start = m.index + (m[1] ?? "").length;
     let hit = m[2] ?? "";
+    if (m[1] === "@" && /^www\./i.test(hit)) continue; // `max@www.example.org` is an e-mail address
     // trailing punctuation belongs to the sentence; a `)` only when the URL has no `(` for it
     for (;;) {
       const last = hit.charAt(hit.length - 1);
@@ -278,7 +297,13 @@ function countChar(s: string, ch: string): number {
   return n;
 }
 
-const TAG_RE = /(^|[^A-Za-z0-9_#&/\\À-ÖØ-öø-ÿĀ-ſ])(#[A-Za-z0-9_/\-À-ÖØ-öø-ÿĀ-ſ]+)/g;
+// A tag holds the letters, digits and combining marks of every script (`#Büro/Zoë` decomposed, `#Проект/Иван`). In front only the combining accents count as
+// part of a word: `\p{M}` would hold the variation selector of an emoji, and a tag may stand behind one. The first character is no mark: the keycap `#️⃣` is one emoji.
+const TAG_RE = /(^|[^\p{L}\p{N}\u0300-\u036f_#&/\\])(#[\p{L}\p{N}_/-][\p{L}\p{M}\p{N}_/-]*)/gu;
+
+/** What stands behind a tag when its last part begins an e-mail address (`#erika.m\u00fcller@example.org`, `#team/erika@example.org`). That part is no tag: protected, it would keep the whole
+ *  address from being replaced. A letter may be written `\u00df`. */
+const ADDRESS_REST_RE = /^(?:[\p{L}\p{M}\p{N}._%+-]|\\{1,8}u[0-9a-fA-F]{4}){0,64}@[\p{L}\p{M}\p{N}.-]{1,253}\.\p{L}{2}/u;
 
 function tagSpans(work: string): ProtectedSpan[] {
   const out: ProtectedSpan[] = [];
@@ -286,7 +311,9 @@ function tagSpans(work: string): ProtectedSpan[] {
     const tag = m[2] ?? "";
     if (!/[^0-9]/.test(tag.slice(1))) continue; // `#2024` is no tag
     const start = m.index + (m[1] ?? "").length;
-    out.push({ start, end: start + tag.length, kind: "tag" });
+    const end = start + tag.length;
+    const held = ADDRESS_REST_RE.test(work.slice(end, end + 321)) ? tag.slice(0, tag.lastIndexOf("/") + 1) : tag;
+    if (held !== "") out.push({ start, end: start + held.length, kind: "tag" });
   }
   return out;
 }

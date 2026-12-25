@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: vault-rag `src/note_edit.ts` (Welle 34, Minion rag2; Wunsch ans Kit über das Bibliothek-Gate), aufgenommen in Welle 35. Gegenüber der Vorlage geändert, jeweils mit Grund:
 // (1) Ergebnis mit `changed`, `via`, `persisted` und dem gefangenen Fehler (Z5), (2) ein Wurf von `decide` lehnt das Promise ab, auf beiden Wegen (Z6; die Vorlage meldete ihn auf dem
 // Vault-Weg als `not-found`), (3) Optionen statt einer Zahl, mit einsetzbarem Zeitgeber, (4) `swapNote` vergleicht ohne BOM und mit `\r\n` als `\n` und schreibt in den Zeilenenden der Notiz
@@ -19,7 +19,7 @@
 //   Callback wiederholen: es zählt der letzte Aufruf, `decide` muss rein sein.
 // - **Editorweg (Z4).** Ersetzt wird nur die Spanne, in der sich alter und neuer Text unterscheiden, mit einem `replaceRange` (ein Undo-Schritt; Schreibmarke und Auswahl außerhalb bleiben).
 //   Die Spanne reißt kein Surrogatpaar auseinander.
-// - **Ergebnis (Z5).** `{ kind: "done", outcome, changed, via, persisted }` oder `{ kind: "error", reason: "not-found" | "write-failed", error }`. `not-found`: `process` warf, bevor `decide` lief.
+// - **Ergebnis (Z5).** `{ kind: "done", outcome, changed, via, persisted }` oder `{ kind: "error", reason: "not-found" | "busy" | "write-failed", error }`. `not-found`: `process` warf, bevor `decide` lief.
 //   `write-failed`: `decide` lief, das Schreiben warf.
 // - **Wurf in `decide` (Z6)** ist ein Programmierfehler: Das Promise wird abgelehnt, nichts geschrieben, auf beiden Wegen gleich. **Sonst wirft `editAtomic` nie (Z8).**
 // - **Warten auf die Platte (Z7).** Nach einem Schreiben über den Editor wartet `editAtomic` bis zu `persistWaitMs` (Standard 3000), dass `ports.vault.read(path)` `next` liefert; Obsidian speichert den
@@ -28,6 +28,14 @@
 //   (`persisted` falsch). Verglichen wird ohne BOM und mit `\r\n` als `\n`. Auf dem Vault-Weg und wenn nichts zu schreiben war, ist `persisted` wahr; bei einem Editor mit ungespeichertem Text und
 //   `decide` ohne Schreiben also auch dann, wenn die Platte den Editortext (noch) nicht trägt.
 //   Die Frist zählt die Wartezeit in Schritten zu 50 ms (die Lesezeit kommt dazu); der Zeitgeber ist über `opts.sleep` einsetzbar, damit kein Test echte Zeit braucht.
+//
+// - **Warten auf die Ansicht (Z9, 0.170.0).** Beim Notizwechsel sichert Obsidian erst die alte Notiz und leert dann den Editor; `view.file` nennt sie so lange noch. Wer dann in den Editor oder mit
+//   `vault.process` schreibt, verliert die Änderung ohne Meldung, und mit einem zweiten Bereich kann die nächste Notiz geleert werden. Deshalb fragt `editAtomic` vor dem Schreiben `ports.settled(path)`:
+//   `null` heißt ruhig, dann bleibt der Aufruf ein Zug wie bisher; sonst wartet er und fragt danach noch einmal. Kommt die Ansicht nicht zur Ruhe (höchstens 10 s je Warten), wird nichts geschrieben:
+//   `{ kind: "error", reason: "busy", error: NoteBusyError }`, dessen Text die Notiz nennt, in der Sprache des Plugins. `readNoteText` wartet ebenso und wirft dann `NoteBusyError`.
+// - **Sofort sichern (Z10, 0.170.0).** Nach dem Schreiben über den Editor sichert `ports.save` die Ansicht gleich, statt 2 s zu warten: So lädt ein zweiter Bereich den neuen Stand, bevor dort getippt
+//   wird. `persisted` ist damit meist nach wenigen Millisekunden wahr. Bei `persistWaitMs: 0` läuft das Sichern, ohne dass der Aufruf darauf wartet.
+//   **Wer Erfolg meldet, während etwas auf der Platte verschwunden sein soll (Klartext, eine Datei im Papierkorb), prüft `persisted`.**
 //
 // `swapNote(ports, path, expected, next, opts?)`: Vergleichen und Tauschen. `next` wird nur geschrieben, wenn die Notiz im Zug des Schreibens noch `expected` trägt.
 // - **Gleicher Stand (S1)** heißt: gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. Adapter, Vault und Editor führen BOM und Zeilenenden verschieden; ein Editor liefert LF, die Platte
@@ -78,13 +86,24 @@ export interface EditOptions {
 
 export type EditResult<T> =
   | { kind: "done"; outcome: T; changed: boolean; via: "editor" | "vault"; persisted: boolean }
-  | { kind: "error"; reason: "not-found" | "write-failed"; error: unknown };
+  | { kind: "error"; reason: EditFailure; error: unknown };
+
+/** `busy`: die Ansicht der Notiz kam nicht zur Ruhe, nichts geschrieben (`error` ist ein `NoteBusyError`). */
+export type EditFailure = "not-found" | "busy" | "write-failed";
+
+/** Obsidian lädt oder sichert die Notiz noch; es wurde nichts gelesen oder geschrieben. */
+export class NoteBusyError extends Error {
+  constructor(readonly path: string, message = `${path} is still being loaded or saved; nothing was written. Try again in a moment.`) {
+    super(message);
+    this.name = "NoteBusyError";
+  }
+}
 
 export type SwapResult =
   | { kind: "swapped"; via: "editor" | "vault"; persisted: boolean }
   | { kind: "same" }
   | { kind: "stale" }
-  | { kind: "error"; reason: "not-found" | "write-failed"; error: unknown };
+  | { kind: "error"; reason: EditFailure; error: unknown };
 
 /** Position `offset` im Text als Zeile/Zeichen (UTF-16, wie CodeMirror/Obsidian). */
 function posAt(text: string, offset: number): { line: number; ch: number } {
@@ -149,7 +168,8 @@ export function swappedText(current: string, next: string): string {
 /** Derselbe Stand im Sinn von `swapNote` (S1): gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. */
 export function sameNoteText(a: string, b: string): boolean { return plainNoteText(a) === plainNoteText(b); }
 
-const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => { window.setTimeout(resolve, ms); });
+/** Vorgabe für `opts.sleep`. */
+export const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => { window.setTimeout(resolve, ms); });
 
 /** Wartet, bis die Datei auf der Platte `next` trägt, höchstens `maxMs`. `true` = sie trägt es. */
 async function waitPersisted(ports: WritePorts, path: string, next: string, maxMs: number, sleep: (ms: number) => Promise<void>): Promise<boolean> {
@@ -177,8 +197,24 @@ function sourceEditor(ports: WritePorts, path: string): { editor: EditorHandle; 
   }
 }
 
+/** So oft wird höchstens gewartet: Nach „ruhig“ kann der nächste Wechsel schon begonnen haben, deshalb fragt der Schreiber danach noch einmal. */
+const SETTLE_ROUNDS = 5;
+
+/** Das Warten auf eine beschäftigte Ansicht; `null` im Normalfall, dann bleibt der Aufruf bis zum Schreiben ein Zug. */
+function settling(ports: WritePorts, path: string): Promise<boolean> | null {
+  try { return ports.settled?.(path)?.catch(() => false) ?? null; } catch { return null; }
+}
+
+/** Sichert, was eben in den Editor geschrieben wurde. Ein Fehler zählt hier nicht: Ob der Text auf der Platte steht, sagt `persisted`. */
+async function saving(ports: WritePorts, path: string, editor: EditorHandle): Promise<void> {
+  try { await ports.save?.(path, editor); } catch { /* Obsidian meldet den Fehler selbst */ }
+}
+
+const busyError = (ports: WritePorts, path: string): NoteBusyError => new NoteBusyError(path, ports.busyText?.(path));
+
 /** Notiztext aus derselben Quelle, über die `editAtomic` schreiben würde: offener Quell-Editor (ungespeicherter Stand, LF), sonst die Platte. */
 export async function readNoteText(ports: WritePorts, path: string): Promise<string> {
+  for (let i = 0, busy = settling(ports, path); busy !== null; i++, busy = settling(ports, path)) if (i === SETTLE_ROUNDS || !(await busy)) throw busyError(ports, path);
   return sourceEditor(ports, path)?.text ?? (await ports.vault.read(path));
 }
 
@@ -189,13 +225,19 @@ export async function editAtomic<T>(
   decide: (text: string) => EditDecision<T>,
   opts: EditOptions = {},
 ): Promise<EditResult<T>> {
+  for (let i = 0, busy = settling(ports, path); busy !== null; i++, busy = settling(ports, path)) {
+    if (i === SETTLE_ROUNDS || !(await busy)) return { kind: "error", reason: "busy", error: busyError(ports, path) };
+  }
   const source = sourceEditor(ports, path);
   if (source) {
     // Ab hier bis `replaceRange` kein `await`: getValue (oben), decide und der Schreibzug sind ein Zug.
     const d = decide(source.text);
     if (d.next === null || d.next === source.text) return { kind: "done", outcome: d.outcome, changed: false, via: "editor", persisted: true };
     try { replaceDiff(source.editor, source.text, d.next); } catch (error) { return { kind: "error", reason: "write-failed", error }; }
-    const persisted = await waitPersisted(ports, path, d.next, opts.persistWaitMs ?? DEFAULT_PERSIST_WAIT_MS, opts.sleep ?? defaultSleep);
+    const wait = opts.persistWaitMs ?? DEFAULT_PERSIST_WAIT_MS;
+    const saved = saving(ports, path, source.editor);
+    if (wait > 0) await saved;
+    const persisted = await waitPersisted(ports, path, d.next, wait, opts.sleep ?? defaultSleep);
     return { kind: "done", outcome: d.outcome, changed: true, via: "editor", persisted };
   }
   // `vault.process` darf den Callback wiederholen: jeder Aufruf beginnt von vorn, es zählt der letzte.

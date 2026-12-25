@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { readTextOrPrev, replaceTextSafely, type ReplaceFileAdapter } from "../../../kit-obsidian/replace-file-safely";
 
 export class PendingQueue {
@@ -43,10 +43,13 @@ export class PendingQueue {
   /** Alles Vorgemerkte samt dem, was ein laufender Drain gerade hält (Wechsel des Index-Ordners). */
   all(): string[] { return [...new Set([...this.inflight, ...this.pending])]; }
 
-  drain(): string[] {
-    const paths = [...this.pending];
-    for (const p of paths) this.inflight.add(p);
-    this.pending.clear();
+  /** Wartet etwas, das jetzt dran ist? Ohne das, was ein laufender Drain hält. */
+  anyDue(due: (path: string) => boolean): boolean { return [...this.pending].some(due); }
+
+  /** Gibt heraus, was jetzt dran ist; der Rest wartet weiter. */
+  drain(due: (path: string) => boolean = () => true): string[] {
+    const paths = [...this.pending].filter(due);
+    for (const p of paths) { this.inflight.add(p); this.pending.delete(p); }
     return paths;
   }
 

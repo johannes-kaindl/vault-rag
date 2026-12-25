@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Lets the user pick a file in Obsidian's own fuzzy dialog (`FuzzySuggestModal`, the quick switcher's control: no own frontend, UI-STANDARD
  *  §1) behind a promise: the picked file, or `null` when the user closes the dialog (Escape, click outside). Sister of `promptText`.
  *
@@ -85,10 +85,12 @@ interface PickCore<T> {
   search?: (query: string) => readonly T[];
   itemText: (item: T) => string;
   detail?: (item: T) => string | undefined;
+  renderItem?: (item: T, el: HTMLElement) => void;
   placeholder: string;
   emptyText?: string;
   query?: string;
   instructions?: { command: string; purpose: string }[];
+  signal?: AbortSignal;
 }
 
 /** The two-line row of the quick switcher (`mod-complex`): no CSS of our own. */
@@ -135,6 +137,7 @@ class PickModal<T> extends FuzzySuggestModal<T> {
   getItems(): T[] { return (this.items ??= this.core.items()); }
   getItemText(item: T): string { return this.core.itemText(item); }
   renderSuggestion(match: FuzzyMatch<T>, el: HTMLElement): void {
+    if (this.core.renderItem) { this.core.renderItem(match.item, el); return; }
     const detail = this.core.detail?.(match.item);
     if (detail === undefined) { super.renderSuggestion(match, el); return; }
     renderRow(el, (title) => { renderResults(title, this.core.itemText(match.item), match.match); }, detail);
@@ -159,6 +162,7 @@ class SearchModal<T> extends SuggestModal<T> {
   }
   getSuggestions(query: string): T[] { return [...(this.core.search?.(query) ?? [])]; }
   renderSuggestion(item: T, el: HTMLElement): void {
+    if (this.core.renderItem) { this.core.renderItem(item, el); return; }
     const detail = this.core.detail?.(item);
     if (detail === undefined) { el.setText(this.core.itemText(item)); return; }
     renderRow(el, (title) => { title.setText(this.core.itemText(item)); }, detail);
@@ -171,8 +175,13 @@ class SearchModal<T> extends SuggestModal<T> {
 }
 
 function openPick<T>(app: App, core: PickCore<T>): Promise<T | null> {
+  const { signal } = core;
+  if (signal?.aborted === true) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const modal = core.search ? new SearchModal(app, core, resolve) : new PickModal(app, core, resolve);
+    const abort = (): void => { modal.close(); };
+    const done = (item: T | null): void => { signal?.removeEventListener("abort", abort); resolve(item); };
+    const modal = core.search ? new SearchModal(app, core, done) : new PickModal(app, core, done);
+    signal?.addEventListener("abort", abort);
     modal.open();
   });
 }
@@ -184,6 +193,9 @@ export interface PickItemOptions<T> {
   itemText: (item: T) => string;
   /** A second line under the text, in Obsidian's own two-line suggestion layout; `undefined` leaves the row single-line. */
   detail?: (item: T) => string | undefined;
+  /** Draws the row instead of `itemText` and `detail`, without highlighting the match; the search still reads `itemText`. For a text that must
+   *  not stand in the light DOM (`obsidian/snapshot-private`). */
+  renderItem?: (item: T, el: HTMLElement) => void;
   /** Required: what is being picked differs from caller to caller. */
   placeholder: string;
   /** The line when nothing matches (Obsidian's default otherwise; a capped list says so here). */
@@ -191,6 +203,8 @@ export interface PickItemOptions<T> {
   /** Seeds the search field. */
   query?: string;
   instructions?: { command: string; purpose: string }[];
+  /** Aborting closes the open dialog and counts as `null` (as in `confirmAction` and `askChoice`): a plugin passes the signal it aborts in `onunload`. */
+  signal?: AbortSignal;
 }
 
 /** Lets the user pick one of any list behind a promise: the item, or `null` when the dialog is closed (Escape, click outside). The sibling
@@ -205,10 +219,10 @@ export interface PickItemOptions<T> {
  *  - **Cancel after a tick, a microtask or at once:** one behaviour (`setTimeout 0`); "at once" was the bug. */
 export function pickItem<T>(app: App, options: PickItemOptions<T>): Promise<T | null> {
   const { items } = options;
-  const { itemText, detail, placeholder, emptyText, query, instructions } = options;
+  const { itemText, detail, renderItem, placeholder, emptyText, query, instructions, signal } = options;
   const core: PickCore<T> = typeof items === "function"
-    ? { items: () => [], search: items, itemText, detail, placeholder, emptyText, query, instructions }
-    : { items: () => [...items], itemText, detail, placeholder, emptyText, query, instructions };
+    ? { items: () => [], search: items, itemText, detail, renderItem, placeholder, emptyText, query, instructions, signal }
+    : { items: () => [...items], itemText, detail, renderItem, placeholder, emptyText, query, instructions, signal };
   return openPick(app, core);
 }
 

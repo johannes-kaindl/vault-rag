@@ -1,4 +1,4 @@
-/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.168.0, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
+/* Vault Retrieval — styles. Kopie der Kit-Konstante VAULT_RETRIEVAL_CSS (obsidian-kit 0.170.0, src/apps/vault-retrieval/css.ts); nicht hier ändern, sondern im Kit, dann `npm run styles`. */
 .setting-item .dropdown.is-measuring {
   left: -10000px;
   top: 0;
@@ -642,6 +642,8 @@ button.okit-hub-more.is-hidden { display: none; }
 }
 .okit-chat-status:empty, .okit-chat-timer:empty { display: none; }
 .okit-chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-4); }
+.okit-chat-empty.is-note { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: var(--size-4-2) var(--size-4-3); border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.okit-chat-empty.is-note .okit-chat-empty-text { flex: 1 1 12em; min-width: 0; }
 .okit-chat-empty-title { font-weight: var(--font-semibold); }
 .okit-chat-empty-text { margin: 0; color: var(--text-muted); }
 .okit-chat-hint { font-size: var(--font-ui-small); }

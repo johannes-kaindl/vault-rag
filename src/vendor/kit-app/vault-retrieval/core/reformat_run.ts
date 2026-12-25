@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/core/reformat_run.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/core/reformat_run.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { askForMermaid, type AskForMermaidOptions } from "../../../kit-obsidian/ask-mermaid";
 import type { TextMessage } from "../../../kit/answer-retry";
 import { t } from "../../../kit/i18n";

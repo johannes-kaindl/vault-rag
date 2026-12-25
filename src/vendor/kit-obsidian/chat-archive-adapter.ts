@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/chat-archive-adapter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/chat-archive-adapter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Der Adapter für `createChatArchive`: der des Vaults, nur dass Gelöschtes in den Papierkorb geht (`trashPath`). Die frühere Festlegung „Löschen bleibt endgültig“ (Welle 28, F-G4) begründete sich mit der
  *  Rückfrage im Dialog. Die Aufbewahrung löscht aber ohne Rückfrage, sobald die eingestellte Zahl überschritten ist; dort gab es keinen Weg zurück. */
 import type { App } from "obsidian";

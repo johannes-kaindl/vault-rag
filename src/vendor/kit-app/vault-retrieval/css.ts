@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DROPDOWN_MEASURE_CSS } from "../../kit-obsidian/dropdown-measure";
 import { ACTION_NOTICE_CSS } from "../../kit-obsidian/action-notice";
 import { HUB_CSS } from "../../kit-obsidian/hub";
@@ -559,6 +559,8 @@ export const VAULT_RETRIEVAL_CSS = DROPDOWN_MEASURE_CSS + KODA_HANDOFF_CSS + HUB
 }
 .okit-chat-status:empty, .okit-chat-timer:empty { display: none; }
 .okit-chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-4); }
+.okit-chat-empty.is-note { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: var(--size-4-2) var(--size-4-3); border: var(--border-width) solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.okit-chat-empty.is-note .okit-chat-empty-text { flex: 1 1 12em; min-width: 0; }
 .okit-chat-empty-title { font-weight: var(--font-semibold); }
 .okit-chat-empty-text { margin: 0; color: var(--text-muted); }
 .okit-chat-hint { font-size: var(--font-ui-small); }

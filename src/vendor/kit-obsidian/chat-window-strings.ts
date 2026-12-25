@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/chat-window-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/chat-window-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `buildChatWindow` — nach dem Muster von `llm-connection-strings.ts`. Ohne sie formulierte jedes Plugin rund
  *  zwanzig Texte selbst, obwohl „Senden“ oder „Zugriff verweigert (HTTP 401)“ je Plugin nichts anderes heißen soll.
  *
@@ -12,6 +12,7 @@
  *  `LLM_CONNECTION_STRINGS_*` (`noEndpointText`); das Fenster holt ihn von dort, damit es eine Wahrheit bleibt.
  *
  *  Überschreiben: `strings: { lang: "de", placeholder: "Frag deinen Vault…" }` — Teil-Merge über dem Default der Sprache. */
+import { transportErrorSentence } from "./transport-error-texts";
 
 export interface ChatWindowStrings {
   send: string;
@@ -174,7 +175,7 @@ export const CHAT_WINDOW_STRINGS_DE: ChatWindowStrings = {
     return `Anfrage abgelehnt (HTTP ${status}).`;
   },
   errServer: (text, reason) => `${text} — Server: ${reason}`,
-  errNetworkDetail: (text, detail) => `${text} (${detail})`,
+  errNetworkDetail: (text, detail) => transportErrorSentence(detail, "de") ?? `${text} (${detail})`,
   errOverflow: "Das Gespräch ist zu lang für das Modell.",
   errTruncated: "Die Antwort wurde vor dem ersten Wort abgeschnitten — das Denken hat das Token-Limit verbraucht.",
   errGeneric: "Die Anfrage ist fehlgeschlagen.",

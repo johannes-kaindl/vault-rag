@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/koda-handoff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.170.0, src/obsidian/koda-handoff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Der Knopf „In Koda weiterreden“ (Vertrag `pure/koda-handoff-source`). Er erscheint nur, wenn Koda geladen ist und es etwas zu übergeben gibt. */
 import { Notice } from "obsidian";
 import { readPluginApi } from "./plugin-api";

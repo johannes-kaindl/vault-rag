@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.61.0] — 2026-12-25
+
 ### Added
 
 - The prompts behind “→ List / bullets”, “→ Prose”, “→ Table” and “→ Mermaid diagram”, and the “Base instruction”, can be replaced in the settings (**Reformat** → **Prompts of the built-in functions**).

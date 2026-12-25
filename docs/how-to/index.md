@@ -45,13 +45,15 @@ With *Keep past chats* at `0`, **New** asks before it clears a conversation, bec
 
 ## Reformat a selection
 
-Select a block of text, then run `Abschnitt umformatieren` from the command palette or the editor's right-click menu. Alternatively use the reformat tab in the sidebar, which shows what is currently selected.
+Select a block of text, then run `Reformat section` from the command palette or the editor's right-click menu. Alternatively use the reformat tab in the sidebar, which shows what is currently selected.
 
 Two kinds of transform:
 
 - **Mechanical** (transpose a table, table → list, wrap in a callout) — computed locally, applied instantly, no LLM involved. Undo with Cmd/Ctrl+Z.
-- **LLM-backed** (→ list, → prose, → table, → Mermaid, or a free-text instruction) — streamed into a preview window. Nothing is replaced until you click apply; you can regenerate first.
+- **LLM-backed** (→ list, → prose, → table, → Mermaid, or a free-text instruction) — streamed into a preview window. Nothing is replaced until you click **Apply**; you can regenerate first. The finished preview shows exactly the text that will be written, and **Copy** takes the same text to the clipboard.
 - **Your own functions** — under **Settings → Vault Retrieval → Reformat** add a title and an instruction; the function appears next to the built-in LLM ones and works the same way.
+
+Text from the model stays text in your note. Tables, callouts, diagrams and ordinary code blocks are written as the model gave them. In some places there is an invisible character (U+2060) in the note and in the copied text.
 
 Reformatting requires editing mode. In reading mode Obsidian exposes no editor state, so the buttons stay disabled and tell you why. If you edit the note while a preview is open, the replacement is refused rather than applied at a position that has moved.
 
@@ -66,7 +68,9 @@ Smart Apply is off by default. Enable it under **Settings → Vault Retrieval �
 
 The body is rebuilt from **your** bytes — the model decides where blocks go, not what they say. Templates can describe themselves to the model through `%%` comments, which are stripped from the result.
 
-The properties of the note stay, also nested and multi-line ones, lists of objects and comments. If a property could not stay as it is, Smart Apply writes nothing, names it and says what to change in the note.
+The properties of the note stay, also nested and multi-line ones, lists of objects and comments. The list of fields shows what will be written: a field counts as unchanged only if its lines stay the same. If a property could not stay as it is, Smart Apply writes nothing, names it and says what to change in the note; see [Troubleshooting](../troubleshooting.md#smart-apply-is-missing-or-fails).
+
+In the mode *Additive*, every value and every addition the model suggests has its confidence and a checkbox next to it. Clear the checkbox to leave that one out.
 
 ### Tell the model what a template means
 

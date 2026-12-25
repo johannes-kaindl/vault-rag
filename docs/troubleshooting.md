@@ -90,11 +90,11 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## Smart Apply is missing or fails
 
-> Smart Apply is disabled No template in {folder} — create one The note changed in the meantime (e.g. by a linter) — regenerate?
+> Smart Apply is disabled No template in {folder} — create one The note changed in the meantime (e.g. by a linter) — regenerate? this part of the properties cannot be kept as it is: {0} — nothing is written; put it into the form `name: value` in the note and try again
 
-**Cause:** Smart Apply is off by default; without a template file in the template folder there is nothing to apply; a note that changed since the proposal was made is not overwritten.
+**Cause:** Smart Apply is off by default; without a template file in the template folder there is nothing to apply; a note that changed since the proposal was made is not overwritten; and nothing is written if a property of the note could not stay as it is.
 
-**Fix:** enable **Enable Smart Apply** in the settings (it applies the next time the plugin reloads), put a template into the **Template folder**, or press **Regenerate & apply**.
+**Fix:** enable **Enable Smart Apply** in the settings (it applies the next time the plugin reloads), put a template into the **Template folder**, or press **Regenerate & apply**. If a property is named, write it in the note as `name: value` and generate the proposal again.
 
 ## The MCP server does not start
 

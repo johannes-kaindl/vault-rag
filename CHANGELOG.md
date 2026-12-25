@@ -15,7 +15,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Smart Apply does not change a note that is not stored as UTF-8 text, for example in Latin-1, and says why. Until now it replaced umlauts and other special characters for good.
 - While the LLM Endpoint Manager is turned on but cannot read its settings, nothing is sent to an older address stored in this plugin.
 - If a settings change cannot be saved, for example on a full disk, a notice says so. Until now it was lost without a message when Obsidian closed.
-- Command line: a control character in an answer can no longer clear the terminal or cover earlier lines.
 
 ## [0.61.1] — 2026-12-25
 

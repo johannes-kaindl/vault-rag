@@ -18,21 +18,23 @@ Die Bilanz zählt in vier Zuständen (grün · rot · übersprungen · nichts ge
 
 ## Stub-Lage und `--only` (seit Welle 20)
 
-Der volle Lauf schickt keine Anfrage an die Fixture-Endpunkte (Ollama `:11434`, LM Studio `:1234`): Die jeweils erste Zeile beider Listen zeigt auf den zentralen LLM-Stub (`tools/obsidian-cdp/llm-stub.ts`, Anfrage-Vektor ist der gespeicherte Vektor einer indexierten Notiz, die Chat-Zeile 1 trägt einen Schlüssel für das Icon), die zweite Zeile bleibt der tote Fixture-Port. Die Fixture-Listen schreibt das `finally` ganz zuletzt zurück, sonst überschreiben die mitten im Lauf gesicherten Listen (Heal, Reihenfolge) sie mit Stub-Adressen. „Nichts gemessen“ bleiben nur `search()` und die Selbstfindung (Rang 0 braucht das echte Embedding-Modell). Der Index im Staging-Vault entsteht weiterhin nur mit echtem Embedding-Endpunkt (`shots --prepare`).
+Kein Lauf schickt eine Anfrage an die Fixture-Endpunkte (Ollama `:11434`, LM Studio `:1234`). Im vollen Lauf und bei `--only vorlagen` oder `eigenschaften` gilt: Die jeweils erste Zeile beider Listen zeigt auf den zentralen LLM-Stub (`tools/obsidian-cdp/llm-stub.ts`, Anfrage-Vektor ist der gespeicherte Vektor einer indexierten Notiz, die Chat-Zeile 1 trägt einen Schlüssel für das Icon), die zweite Zeile bleibt der tote Fixture-Port. Die Fixture-Listen schreibt das `finally` ganz zuletzt zurück, sonst überschreiben die mitten im Lauf gesicherten Listen (Heal, Reihenfolge) sie mit Stub-Adressen. „Nichts gemessen“ bleiben nur `search()` und die Selbstfindung (Rang 0 braucht das echte Embedding-Modell). Der Index im Staging-Vault entsteht weiterhin nur mit echtem Embedding-Endpunkt (`shots --prepare`).
 
 `--only w15,w16` fährt allein die Schlüsselbund-Sektionen (eigene Stub-Instanzen, Soll = ihre elf Punkte, Exit 0 bei grün). Die Stream-Punkte (Folge-Regel, Kontrolle mit token- und absatzgroßen Stücken, Denkblock live) stehen in Sektion 7j; gültig sind sie nur bei Überlauf ≥ 80 px und laufendem Strom, sonst „nichts gemessen“.
 
-## Der Smoke braucht einen erreichbaren Embedding-Endpunkt
+## Der Smoke braucht kein Modell, und er darf keins ansprechen
 
-⚠️ **Läuft der lokale Ollama nicht, sieht der Lauf aus wie ein kaputter Index** (gemessen 2026-10-11, Welle 17): `shots --prepare` baut keinen Index, `status()` meldet `indexed=false`, und ein Dutzend Prüfpunkte (Kontext, Integrator, `related()`, `search()`) werden rot mit „no-index“ oder „Index NICHT geladen“ — kein Befund am Plugin. Vor dem Lauf: `curl -s localhost:11434/v1/embeddings -H 'content-type: application/json' -d '{"model":"qwen3-embedding:8b","input":["x"]}'` muss einen Vektor liefern. Auf dem M5 liegen die Modelle unter `~/Models/ollama`, nicht im Standardpfad: ein Start ohne `OLLAMA_MODELS=$HOME/Models/ollama ollama serve` meldet leere Modelle. Den Dienst, den man selbst gestartet hat, beendet man nach dem Lauf wieder.
+Bis der Treiber die Listen auf seinen Stub umschaltet, gelten die Adressen aus der `data.json`. Bis 2026-12-25 standen dort Ollama und LM Studio aus dem Fixture, und `--only eigenschaften` schaltete die Einbettung gar nicht um: Im Protokoll von Ollama kamen 325 Einbettungen aus solchen Teilläufen an, rund 20 je Lauf. Ohne geladenes Modell hätte der Lauf es geladen. Zwei Dinge verhindern das jetzt: Die Stub-Lage gilt auch für `vorlagen` und `eigenschaften`, und `fresh-vault` schreibt die Einstellungen mit einer toten Zeile 1 in beiden Listen (`scripts/staging-endpunkte.ts`), der Index kommt aus dem Schnappschuss. Der erste Prüfpunkt jedes Laufs, auch mit `--only`, wird rot, wenn beim Start eine echte oder antwortende Adresse eingestellt war.
+
+Ein echtes Modell brauchen nur die README-Bilder (`shots -- --setup`, dann `--prepare`), der Schnappschuss und die Modell-Runde (`fresh-vault -- --echte-endpunkte`). ⚠️ Läuft Ollama dabei nicht, sieht das aus wie ein kaputter Index (gemessen 2026-10-11, Welle 17): `shots --prepare` baut keinen, und `status()` meldet `indexed=false`. Auf dem M5 liegen die Modelle unter `~/Models/ollama`, nicht im Standardpfad: Ein Start ohne `OLLAMA_MODELS=$HOME/Models/ollama ollama serve` meldet leere Modelle. Den Dienst, den man selbst gestartet hat, beendet man danach wieder.
 
 ## Staging-Vault frisch aus dem Fixture, mit dem Index-Schnappschuss (seit Welle 22)
 
-`npm run fresh-vault -- --port 9420` baut den Vault aus dem Fixture (wie `shots -- --setup`) und setzt den Index aus einem **Schnappschuss** wieder ein, statt ihn neu zu embedden (`buildVault` löscht `_vaultrag/index.bin`, und ein neuer Index braucht das echte Modell). Der Aufbau bricht ab, wenn auf dem Port noch eine Instanz lauscht (sie hält den Vault offen).
+`npm run fresh-vault -- --port 9420` baut den Vault aus dem Fixture (wie `shots -- --setup`, aber mit toter Zeile 1 in beiden Endpunkt-Listen) und setzt den Index aus einem **Schnappschuss** wieder ein, statt ihn neu zu embedden (`buildVault` löscht `_vaultrag/index.bin`, und ein neuer Index braucht das echte Modell). Der Aufbau bricht ab, wenn auf dem Port noch eine Instanz lauscht (sie hält den Vault offen).
 
 - **Ort:** `$STAGING_VAULTS_DIR/_snapshots/vault-rag/` (`index.bin`, `meta.json`), außerhalb des Repos, nicht getrackt.
 - **Gültig,** solange Fixture-Fingerprint (Pfade + Inhalt von `docs/images/fixture/notes`) und Modell zum Fixture passen. Ändert sich eine Notiz, meldet `--status` „ungültig“ und der Aufbau läuft ohne Index (die Index-Punkte sind dann „nichts gemessen“, nie falsch grün).
-- **Erneuert** wird er von Hand nach einem guten Lauf mit dem echten Modell: `npm run shots -- --prepare`, dann `npm run fresh-vault -- --snapshot` (prüft Container-CRC, dass jeder Pfad eine Fixture-Notiz ist und das Modell stimmt).
+- **Erneuert** wird er von Hand nach einem guten Lauf mit dem echten Modell: `npm run shots -- --setup`, Instanz starten, `npm run shots -- --prepare`, dann `npm run fresh-vault -- --snapshot` (prüft Container-CRC, dass jeder Pfad eine Fixture-Notiz ist und das Modell stimmt).
 - ⚠️ **Jeder Smoke mit Stub-Lage schreibt Stub-Vektoren in den Index des Vaults** (der Drain nach einer Notiz-Änderung): gemessen in der Modell-Runde 2026-10-14, ein aus einem solchen Vault gezogener Schnappschuss ließ drei Notizen mit dem identischen Score 0,73 antworten. Darum zieht `--snapshot` nur mit `--echtes-modell`, und nur nach einem Voll-Reindex gegen das echte Modell (`npm run modell-runde -- --port <p> --chat-model <id> --embedding-model <id> --neu-indizieren`, Modell-IDs ausdrücklich, kein JIT-Laden). Der Schnappschuss vom 2026-10-14 20:35 stammt aus einem solchen Lauf (Selbstfindung 6/6 auf Rang 0, drei Suchanfragen mit sinnvollen Treffern). Und: ein Vault nach einem Stub-Lauf ist für den nächsten Lauf kein Ausgangspunkt, sondern wird mit `fresh-vault` neu gebaut.
 - **Belegt 2026-10-14:** `--status` ohne Schnappschuss „ungültig“, nach `--snapshot` „gültig“, mit einer um ein Leerzeichen geänderten Fixture-Notiz wieder „ungültig“ (zurückgeschrieben); frisch gebauter Vault + Schnappschuss-Index: Smoke 99 grün · 0 rot · 1 übersprungen · 2 nichts gemessen (von 102), identisch zum Lauf davor.
 
@@ -44,12 +46,11 @@ Weil ein zweiter Lauf in derselben Obsidian-Sitzung nicht sauber ist (Target-Lei
 
 ```bash
 python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label vault-rag --intent "GUI-Smoke :9399" --exclusive focus --port 9399 --ttl 900
-npm run build && npm run shots -- --setup            # Vault aus dem Fixture — der Index ist danach weg
+npm run build && npm run fresh-vault -- --port 9399  # Vault aus dem Fixture, Index aus dem Schnappschuss, Zeile 1 tot
 UD=/tmp/obs-test-vault-rag; mkdir -p "$UD"
 cp ~/Library/Application\ Support/obsidian/obsidian-<version>.asar "$UD"/   # genau eine .asar, sonst ist unbestimmt, welche läuft
 node -e 'const p=process.env.STAGING_VAULTS_DIR+"/vault-rag";require("fs").writeFileSync(process.argv[1]+"/obsidian.json",JSON.stringify({vaults:{v:{path:p,ts:Date.now(),open:true}},language:"en"}))' "$UD"
 /Applications/Obsidian.app/Contents/MacOS/Obsidian --user-data-dir="$UD" --remote-debugging-port=9399 &
-npm run shots -- --port 9399 --prepare               # Index bauen (18 Notizen, Sekunden)
 npm run smoke:gui -- --port 9399
 python3 ~/.claude/hooks/obsidian-cdp-lock.py release
 ```

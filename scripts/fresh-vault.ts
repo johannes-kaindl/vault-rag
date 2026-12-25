@@ -6,6 +6,7 @@
  *
  *   npm run build && npm run fresh-vault -- --port 9420        # Vault aus dem Fixture, Schnappschuss-Index zurück
  *   npm run fresh-vault -- --snapshot --echtes-modell          # Schnappschuss aus dem AKTUELLEN Vault ziehen (nur nach Voll-Reindex mit echtem Modell)
+ *   npm run fresh-vault -- --port 9420 --echte-endpunkte       # nur für die Modell-Runde: Ollama und LM Studio aus dem Fixture eingestellt
  *   npm run fresh-vault -- --status                            # Schnappschuss und Fixture vergleichen, nichts ändern
  *
  * ## Wo, und wann erneuert
@@ -15,7 +16,7 @@
  * - **Gültig,** solange der Fingerprint des Fixtures (`docs/images/fixture/notes`: Pfade + Inhalt) und das Embedding-Modell im
  *   Schnappschuss mit dem Fixture übereinstimmen. Ändert sich eine Fixture-Notiz, ist er ungültig: der Aufbau meldet das und baut
  *   den Vault OHNE Index (dann sind die Index-Punkte „nichts gemessen“, nie falsch grün).
- * - **Erneuert** wird er von Hand, nach einem guten Lauf mit dem echten Embedding-Modell (`npm run shots -- --prepare`, dann
+ * - **Erneuert** wird er von Hand, nach einem guten Lauf mit dem echten Embedding-Modell (`npm run shots -- --setup`, `--prepare`, dann
  *   `--snapshot --echtes-modell`) — in der Modell-Runde, nie im Stub-Lauf. ⚠ Jeder Smoke mit Stub-Lage SCHREIBT Stub-Vektoren in den Index des Vaults
  *   (Drain nach einer Notiz-Änderung): ein Index aus einem solchen Vault ist kein Schnappschuss-Kandidat. `--snapshot` prüft vorher: Container lesbar (CRC), jeder Pfad im
  *   Index ist eine Fixture-Notiz, Modell = das der Fixture-Einstellungen.
@@ -32,6 +33,7 @@ import { join, relative } from "node:path";
 import { argv, cwd, exit } from "node:process";
 import { buildVault, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
 import { decodeContainer } from "../src/vendor/kit/index-container.js";
+import { TOTE_ADRESSE, ohneEchteEndpunkte, type StagingSettings } from "./staging-endpunkte";
 
 const REPO_NAME = "vault-rag";
 const PLUGIN_ID = "vault-retrieval";
@@ -128,11 +130,19 @@ function main(): void {
   if (laeuscht(port)) { console.error(`Auf Port ${port} lauscht noch eine Instanz. Erst beenden — sie hält den Vault offen und der Aufbau schriebe unter ihr weg.`); exit(2); }
 
   for (const zeile of buildVault({ repoRoot, vaultDir, fixtureDir, pluginId: PLUGIN_ID })) console.log(`   ${zeile}`);
-  // Wie `shots --setup`: Plugin-Einstellungen aus dem Fixture NACH buildVault (das data.json bewusst entfernt).
+  // Plugin-Einstellungen aus dem Fixture NACH buildVault (das data.json bewusst entfernt). Anders als bei `shots --setup` mit toter
+  // Zeile 1: bis der Smoke auf seinen Stub umschaltet, darf keine Anfrage ein echtes Modell erreichen (`staging-endpunkte.ts`).
   const pluginOrdner = join(vaultDir, ".obsidian", "plugins", PLUGIN_ID);
   mkdirSync(pluginOrdner, { recursive: true });
-  copyFileSync(join(fixtureDir, "plugin/settings.json"), join(pluginOrdner, "data.json"));
-  console.log("   Plugin-Einstellungen aus docs/images/fixture/plugin/settings.json (je zwei Endpunkt-Zeilen)");
+  const fixtureSettings = join(fixtureDir, "plugin/settings.json");
+  if (argv.includes("--echte-endpunkte")) {
+    copyFileSync(fixtureSettings, join(pluginOrdner, "data.json"));
+    console.log("   Plugin-Einstellungen aus docs/images/fixture/plugin/settings.json, mit ECHTEN Endpunkten: das Plugin spricht Ollama und LM Studio an");
+  } else {
+    const s = JSON.parse(readFileSync(fixtureSettings, "utf8")) as StagingSettings;
+    writeFileSync(join(pluginOrdner, "data.json"), JSON.stringify(ohneEchteEndpunkte(s), null, 2) + "\n");
+    console.log(`   Plugin-Einstellungen aus docs/images/fixture/plugin/settings.json, Zeile 1 beider Listen tot (${TOTE_ADRESSE.embeddingEndpoints}, ${TOTE_ADRESSE.chatEndpoints})`);
+  }
 
   const snap = pruefeSchnappschuss(snapDir, notesDir, fixtureDir);
   if (snap.ok) {
@@ -140,7 +150,7 @@ function main(): void {
     cpSync(join(snapDir, "index.bin"), join(vaultDir, "_vaultrag", "index.bin"));
     console.log(`   Index aus dem Schnappschuss (${snap.meta.notes} Notizen, Modell ${snap.meta.embeddingModel}, gezogen ${snap.meta.createdAt})`);
   } else {
-    console.log(`   KEIN Index: ${snap.grund}. Die Index-Punkte des Smokes sind dann „nichts gemessen“; erneuern: npm run shots -- --prepare (echtes Modell), danach npm run fresh-vault -- --snapshot.`);
+    console.log(`   KEIN Index: ${snap.grund}. Die Index-Punkte des Smokes sind dann „nichts gemessen“; erneuern: npm run shots -- --setup, Instanz starten, npm run shots -- --prepare (echtes Modell), danach npm run fresh-vault -- --snapshot.`);
   }
   console.log(`\nVault steht: ${vaultDir}\nJetzt die Zweitinstanz mit eigenem Profil starten (docs/SMOKE.md) und den Smoke fahren.`);
 }

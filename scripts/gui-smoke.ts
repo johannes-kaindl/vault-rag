@@ -42,10 +42,11 @@
  * ```
  *
  * Der Treiber startet keine Instanz und kennt kein `--launch`; `tools/obsidian-cdp/messlauf.sh` startet sie. Zwischen Start und Smoke baut `shots --prepare` den Index:
- * `VORHER='npm run shots -- --port $PORT --prepare'` (Zwischenschritt des Skripts, Welle 35; gemessen an vault-rag in Welle 36: messlauf mit VORHER, 146 grün / 0 rot / 1 / 3); wer `--launch` uebergibt, bekommt diesen Hinweis.
+ * `VORHER='npm run shots -- --port $PORT --prepare'` (Zwischenschritt des Skripts, Welle 35). Für den Smoke ist das nicht der Weg: `--prepare` braucht das echte Modell und
+ * echte Adressen, der Punkt `START_PUNKT` wird dann rot. Der Smoke fährt auf einem Vault aus `fresh-vault` (Index aus dem Schnappschuss, Zeile 1 tot); wer `--launch` uebergibt, bekommt diesen Hinweis.
  *
- * **Stub-Lage (seit Welle 20):** Der volle Lauf schickt keine Anfrage an die Fixture-Endpunkte (Ollama `:11434`, LM Studio
- * `:1234`). Die jeweils erste Zeile beider Listen zeigt auf den zentralen LLM-Stub (`tools/obsidian-cdp/llm-stub.ts`), die
+ * **Stub-Lage (seit Welle 20):** Kein Lauf schickt eine Anfrage an die Fixture-Endpunkte (Ollama `:11434`, LM Studio
+ * `:1234`). Bis zum Umschalten sorgt dafür die tote Zeile 1 aus `fresh-vault` (`staging-endpunkte.ts`, geprüft von `START_PUNKT`), danach: Die jeweils erste Zeile beider Listen zeigt auf den zentralen LLM-Stub (`tools/obsidian-cdp/llm-stub.ts`), die
  * zweite bleibt der tote Fixture-Port; im `finally` stehen die Fixture-Listen wieder da (zuletzt, sonst schreibt eine
  * mitten im Lauf gesicherte Liste die Stub-Adressen zurück). Zeilenzustände, Schlüssel, Modell-Weg und gesendete Bodys
  * sind damit messbar. Nicht messbar bleiben, was das ECHTE Embedding-Modell braucht: `search()` und die
@@ -54,7 +55,8 @@
  *
  * `--only w15,w16` fährt nur die Schlüsselbund-Sektionen (Welle 15/16): beide laufen gegen eigene Stub-Instanzen
  * und schicken nichts an :1234/:11434. Die Soll-Liste ist dann ihre Teilmenge (Exit 0 bei grün); alle
- * anderen Sektionen laufen nicht und stehen nicht im Nenner. Die Stub-Lage gilt nur im vollen Lauf.
+ * anderen Sektionen laufen nicht und stehen nicht im Nenner. `vorlagen` und `eigenschaften` bringen nur einen Chat-Stub mit,
+ * das Plugin bettet daneben Notizen und Vorlagen ein: Für sie gilt die Stub-Lage auch im Teillauf.
  * `--only meldung` fährt nur Ausfallmeldung und Markieren (eigene Stubs); `vorlagen` wählt die Vorlagen-Befehle.
  *
  * `--vault` ist optional (Default `vault-rag`, der Staging-Vault) und matcht exakt gegen `app.vault.getName()`.
@@ -103,6 +105,7 @@ import { VAULT_RETRIEVAL_STRINGS_EN as EN, VAULT_RETRIEVAL_STRINGS_DE as DE } fr
 import { LLM_CONNECTION_STRINGS_EN, LLM_CONNECTION_STRINGS_DE } from "../src/vendor/kit-obsidian/llm-connection-strings";
 import { CHAT_WINDOW_STRINGS_EN, CHAT_WINDOW_STRINGS_DE } from "../src/vendor/kit-obsidian/chat-window-strings";
 import { errorMessage } from "../src/vendor/kit/error-message";
+import { echteAdressen, type StagingSettings } from "./staging-endpunkte";
 
 /** Neu im Chat-Fenster (Kit 0.73.0/0.74.0), als Funktionsausdruck für `evaluate`: Neu ist bei leerem Gespräch und im Lauf gesperrt (ein blinder Klick liefe ins Leere), und
  *  bei Aufbewahrung 0 — die Vorgabe dieses Plugins — fragt es zurück. Darum: läuft eine Antwort (Senden-Knopf trägt `mod-warning`), erst anhalten; dann Neu klicken, wenn es
@@ -168,6 +171,8 @@ const LAB_PRUEFPUNKTE = [
   "Ohne Lab läuft der Chat vollständig durch und meldet nichts",
 ];
 
+/** Gilt für jeden Lauf, auch für `--only`: ein Fehler hier fällt sonst nur im Protokoll von Ollama auf. */
+const START_PUNKT = "Start: solange der Treiber noch nicht auf den Stub umgeschaltet hat, zeigt keine Endpunkt-Zeile auf eine echte oder antwortende Adresse";
 /** Namen der Punkte, die im Ablauf an mehreren Stellen vorkommen — auf Modulebene, damit `PUNKTE` sie enthält. */
 /** 1, sobald das Integrator-Panel keine Aktion mehr ausführt. Ein Annehmen wartet bis zu 3 s darauf, dass Obsidian den Editor speichert; solange sind die Knöpfe gesperrt. */
 const PANEL_FREI = `return app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].integratorPanel?.pending ? null : 1;`;
@@ -396,6 +401,7 @@ const EIGENSCHAFTEN_PUNKTE = [
 const UNTERSEITE_PUNKT = "Einstellungs-Übersicht: die Unterseite „Verbindung“ öffnet sich über die Oberfläche und zeigt ihre Zeilen, zurück führt zur Übersicht";
 
 const PUNKTE = [
+  START_PUNKT,
   "Plugin-API hängt am Plugin-Objekt und nennt ihre Version",
   "Fläche trägt mindestens status/search/related/proposeLinks/applyLink und tools/executeTool, keine Interna",
   "tools() liefert search und related als Definitionen, executeTool() antwortet als Wert",
@@ -490,7 +496,9 @@ interface HubProbe {
 /** `let`, weil `--only` die Soll-Liste auf die gewählte Teilmenge verkleinert (README § Bilanz, Welle-19-Lehre 2). */
 let bilanz: Bilanz = createBilanz({ punkte: PUNKTE });
 
-/** Sektionen, die `--only` einzeln wählbar macht: beide laufen gegen eigene Fake-Server auf der Node-Seite und
+/** Teilläufe, für die zusätzlich die Stub-Lage des vollen Laufs gilt (ihr eigener Stub antwortet nur dem Chat). */
+const MIT_STUB_LAGE = ["vorlagen", "eigenschaften"] as const;
+/** Sektionen, die `--only` einzeln wählbar macht: sie laufen gegen eigene Fake-Server auf der Node-Seite und
  *  schicken nichts an die Fixture-Endpunkte (:1234/:11434). Alles andere ist der Rest (ohne `--only`). */
 const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, eigenschaften: EIGENSCHAFTEN_PUNKTE, meldung: MELDUNG_PUNKTE } as const;
 type NurSektion = keyof typeof NUR_SEKTIONEN;
@@ -1212,7 +1220,7 @@ async function main(): Promise<void> {
   const nur = parseNur(args.value("only"));
   const laeuft = (s: NurSektion): boolean => nur === null || nur.has(s);
   if (nur) {
-    bilanz = createBilanz({ punkte: [...nur].flatMap((s) => [...NUR_SEKTIONEN[s]]) });
+    bilanz = createBilanz({ punkte: [START_PUNKT, ...[...nur].flatMap((s) => [...NUR_SEKTIONEN[s]])] });
     console.log(`Teillauf --only ${[...nur].join(",")}: Soll = nur deren Prüfpunkte; alle anderen Sektionen werden nicht gefahren.\n`);
   }
 
@@ -1443,11 +1451,24 @@ async function main(): Promise<void> {
     const isChecking = (state: string | null): boolean => state === L.checking || state === LK.checking;
     console.log(`  (Oberflächensprache: ${uiLang} — Embedding „${L.active}" / „${L.unreachable}", Chat (Kit) „${LK.active}" / „${LK.unreachable}")\n`);
 
-    // Stub-Lage (Welle 20, B1): Der volle Lauf schickt NIE eine Anfrage an die Fixture-Endpunkte (:1234/:11434, LM-Regel).
+    // Bis hierher galten die Adressen aus der data.json, und ohne das Umschalten darunter gälten sie bis zum Ende des Laufs.
+    if (vault !== STAGING_VAULT) {
+      unmeasured(START_PUNKT, `gilt nur im Staging-Vault „${STAGING_VAULT}“, dieser Lauf misst „${vault}“`);
+    } else {
+      const start = await main.evaluate<{ urls: string[]; versuche: number }>(`
+        const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+        return { urls: [...p.settings.embeddingEndpoints, ...p.settings.chatEndpoints].map((e) => e.url), versuche: p.embedCounter.snapshot().reduce((n, x) => n + x.requests, 0) };
+      `);
+      const fixture = JSON.parse(readFileSync(join(cwd(), "docs/images/fixture/plugin/settings.json"), "utf8")) as StagingSettings;
+      const echt = await echteAdressen(start.urls, fixture);
+      record(START_PUNKT, start.urls.length > 0 && echt.length === 0, `echt oder antwortend: ${echt.length > 0 ? `${echt.join(", ")} (Vault mit \`npm run fresh-vault\` neu bauen)` : "keine"}; ${start.urls.length} Zeilen, bis hierher ${start.versuche} Einbettungen versucht`);
+    }
+
+    // Stub-Lage (Welle 20, B1): Ab hier geht keine Anfrage an die Fixture-Endpunkte (:1234/:11434, LM-Regel).
     // Die jeweils erste Zeile beider Listen zeigt auf den zentralen LLM-Stub, die zweite bleibt der tote Port der Fixture
     // (:11435/:1235). Dadurch sind Zeilenzustaende, Schluessel, Modell-Weg und Anfrage-Koerper messbar; was das ECHTE
     // Modell braucht (Anfrage-Vektoren des Index), bleibt "nichts gemessen" mit diesem Grund.
-    if (!nur) {
+    if (!nur || MIT_STUB_LAGE.some((s) => nur.has(s))) {
       const modelle = await main.evaluate<{ emb: string; chat: string }>(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
         return { emb: p.settings.embeddingEndpoints[0]?.model || "", chat: p.settings.chatEndpoints[0]?.model || "" };

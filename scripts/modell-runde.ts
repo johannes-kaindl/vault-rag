@@ -1,7 +1,7 @@
 /**
  * Messpunkte der Modell-Runde (Welle 22, 2026-10-14): Pause gegen ein ECHTES Ollama, Vanilla-Chat gegen ein echtes Chat-Modell,
- * search()/Selbstfindung ohne Stub. Fährt gegen eine Zweitinstanz mit dem frisch gebauten Staging-Vault (`npm run fresh-vault`,
- * Index aus dem Schnappschuss). KEIN Smoke: kein Stub, keine Bilanz, nur Messwerte.
+ * search()/Selbstfindung ohne Stub. Fährt gegen eine Zweitinstanz mit dem frisch gebauten Staging-Vault
+ * (`npm run fresh-vault -- --echte-endpunkte`, sonst zeigt Zeile 1 auf einen toten Port; Index aus dem Schnappschuss). KEIN Smoke: kein Stub, keine Bilanz, nur Messwerte.
  *
  * Regeln der Runde: jede Anfrage geht an genau `--chat-model` (Chat) bzw. `--embedding-model` (Embedding); das Skript bricht ab, wenn
  * die Chat-Zeile des Vaults ein anderes Modell trägt (eine andere ID lädt in LM Studio ein weiteres Modell).

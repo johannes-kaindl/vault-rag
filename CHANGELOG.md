@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The prompts behind “→ List / bullets”, “→ Prose”, “→ Table” and “→ Mermaid diagram”, and the “Base instruction”, can be replaced in the settings (**Reformat** → **Prompts of the built-in functions**).
+- Reformatting as a Mermaid diagram checks whether Obsidian can draw the result and asks the model again up to twice. A diagram that still cannot be drawn is never inserted without the preview.
+- Templates can also use the English values `smartapply_modus: deterministic` and `smartapply_modus: additive`.
 - New commands “Annotate template” (the model adds a `%%` hint per heading and a `# comment` per property; your template text stays unchanged; preview and undo) and “Derive template from notes” (builds a template from the headings and properties of notes with the same type, without a model).
 - MCP tools and tools for other plugins: `note_links`, `orphan_notes` and `central_notes` answer questions about the link graph.
 - Claude endpoints from the LLM Endpoint Manager can be chosen for the chat and for Smart Apply; reformatting uses the endpoint of the chat. “Automatic” never picks one.
@@ -16,6 +19,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Past chats that go beyond **Chats to keep**, or that you delete, now follow Obsidian's setting **Deleted files** (system trash, `.trash` folder or permanent). Before, they were deleted for good.
+- The four built-in formats now ask the model to keep the language of the text.
+- A new installation reaches local servers at `127.0.0.1` instead of `localhost`. Stored addresses stay as they are.
+- The settings page now opens as one page with an “Overview” menu instead of subpages. Under **Appearance** → **Settings layout** you can choose “Jump menu”, “Subpages” or “Single page”.
+- On the desktop, embedding requests now go straight to the server and no longer through the system proxy. An embedding server that is only reachable through a proxy can no longer be used.
 - Obsidian's "Excluded files" are left out of the index, the suggestions and the search results.
 - “→ List / bullets” now asks the model to keep nested levels.
 - The keychain entry for the MCP server token is now separate per vault. Your current token is kept.
@@ -23,10 +31,30 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- The setting **Smart Apply default mode** now applies to every template without a valid `smartapply_modus`, also when the panel opens for the first time. Before, the panel preselected “Deterministic” for such templates.
+- Smart Apply now shows and uses the mode of the template you select, not the mode of the template that was preselected. A mode you pick yourself still wins.
+- A setting in `data.json` that cannot be read no longer stops the plugin from starting; its default applies and a notice names it.
+- If the plugin's `data.json` is damaged or half written when Obsidian starts, the plugin no longer replaces it with default settings on its own.
+- After an interrupted **Reindex vault**, **Index health** shows the correct number of notes without a change mark.
+- Disabling the plugin while Obsidian is still starting, or while the index folder is being moved, no longer leaves the index folder hidden in the file explorer.
+- Smart Apply no longer drops properties whose names contain letters such as ä, é or ß. Before, they were missing from the note after applying.
+- While reformatting, the waiting message follows the interface language. Before, it was always German.
+- Smart Apply now reads the type of a template or note correctly when a comment follows it (`type: meeting # …`). Before, the comment counted as part of the type.
 - Semantic search refuses to query with an embedding model other than the one the index was built with.
 - If a change to the **Smart Apply model** in the settings cannot be saved, a notice now says so.
 - Background indexing skips notes that are already up to date and saves in between, so closing Obsidian no longer loses the whole run.
 - On a fresh install the heading for accepted links follows the interface language.
+
+### Security
+
+- On the desktop, your text and the API key are no longer sent on when a model server redirects to another address. On phones and tablets this applies to requests with an API key; requests without a key can still be redirected. A server entered as `http://` that redirects to `https://` is now refused: enter the `https://` address.
+- On phones and tablets, a server that needs an API key must now allow requests from the app (CORS). Without a key, CORS is still not required.
+- A new endpoint address that contains a user name, password or key is no longer saved, because it would sit unencrypted in the settings; a notice says so. Existing entries stay and show a warning.
+
+### Known limits
+
+- If several devices share the settings file, update the plugin on all of them. A device with 0.60.3 or older can write the file in a way that this device uses an older MCP token after the next start, or creates a new one, without a notice. MCP clients with the current token are then refused: enter the token shown in the settings in them.
+- If a server accepts the connection but then stops answering, the first request to it can hang for up to four minutes on the desktop, and without a time limit on phones and tablets. Earlier versions behave the same; a fixed limit comes with a later version.
 
 ## [0.60.3] — 2026-12-23
 

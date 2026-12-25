@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - If `data.json` is there but cannot be read (damaged or half synced), the plugin does not start. Until now it started with default settings. The file stays as it is. A notice names it and offers “Start over with default settings”, which keeps the damaged file under another name. As soon as a readable version arrives, for example from Obsidian Sync, the plugin starts by itself.
+- Each device keeps its own list of waiting notes, `pending-<device>.json` in the plugin folder. The old `pending.json` next to the index is read once and then left alone. You can delete it when all devices are up to date.
+- The index folder cannot be moved while notes are being embedded.
 
 ### Fixed
 
@@ -16,6 +18,13 @@ All notable changes to this project are documented here. The format follows [Kee
 - Smart Apply does not change a note that is not stored as UTF-8 text, for example in Latin-1, and says why. Until now it replaced umlauts and other special characters for good.
 - While the LLM Endpoint Manager is turned on but cannot read its settings, nothing is sent to an older address stored in this plugin.
 - If a settings change cannot be saved, for example on a full disk, a notice says so. Until now it was lost without a message when Obsidian closed.
+- Several devices can now share one index in a synced folder without losing work. When the index of another device arrives, both are merged note by note, and the newer row stays. Until now one file replaced the other, and every lost note had to be embedded again. Notes you deleted or excluded do not come back.
+- Vault RAG no longer reports a damaged index and stops saving because another device sent a larger one.
+- Notes changed while Obsidian was closed are found at the next start on a desktop. A few are embedded without asking; if there are many, the window “Complete index” asks first. **After this update** it can appear once with a large number, because changes from the past months are found for the first time. If you use several devices, let one of them embed the notes and choose **Later** on the others.
+- “Complete index” saves every 200 notes, also embeds changed notes, and continues with failed ones when the server is back. Until now the index was written only at the very end.
+- Undoing Smart Apply or a completed template no longer leaves the note unchanged when only its properties got shorter.
+- If Smart Apply changes an open note in several places, the cursor stays where you are typing, also in a table cell. Until now what you typed next could end up in the wrong place or get lost.
+- What Smart Apply puts into a code block of a note stays plain text there, also if you accept only a part of the changes. What you wrote there yourself stays as it is.
 
 ## [0.61.1] — 2026-12-25
 

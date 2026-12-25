@@ -58,11 +58,11 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 ## Notes are missing from the index
 
-> vault-rag: {n} of {total} notes are missing from the index.
+> {n} of {total} notes are missing from the index. {n} of {total} notes have changed since they were embedded.
 
-**Cause:** notes were added while the endpoint was offline, or on a device that could not embed them.
+**Cause:** notes were added or edited while Obsidian was closed, by another app or on another device. The plugin asks because there are many of them; a few are embedded without asking.
 
-**Fix:** run **Complete index (missing notes)** — it embeds only what is missing and leaves the rest untouched. See [Repair an index that lost notes](how-to/index.md#repair-an-index-that-lost-notes).
+**Fix:** confirm the window to embed only these notes. If you chose **Later**, it asks again at the next start, or run **Complete index (missing notes)** — it embeds only the missing and the changed notes and leaves the rest untouched. See [Repair an index that lost notes](how-to/index.md#repair-an-index-that-lost-notes).
 
 ## Notes that cannot be found, or are out of date
 

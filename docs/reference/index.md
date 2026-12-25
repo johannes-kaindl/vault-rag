@@ -198,14 +198,14 @@ One file rather than three, and that is the whole point: file sync services reso
 
 Indexes written before 0.18.0 (`notes.i8` + `paths.json` + `manifest.json`) are migrated into the container on first load, byte for byte — no re-embedding, no quality loss.
 
-`pending.json` stays a separate file: it is the queue of notes awaiting re-embedding, and losing it costs nothing but a re-scan.
+The queue of notes awaiting re-embedding is not part of the index. Each device keeps its own, `pending-<device>.json` in the plugin folder, and losing it costs nothing: the check at the next start finds the same notes. Before 0.61.2 it was one `pending.json` next to the index, shared by all devices. It is read once after the update and then left alone; you can delete it when no device runs an older version any more.
 
 ## Files and locations
 
 | Path | What it is | Synced |
 |---|---|---|
 | `<vault>/_vaultrag/` | The index (configurable location) | yes, if your sync includes non-Markdown files |
-| `<vault>/_vaultrag/pending.json` | Notes queued for re-embedding while offline | yes |
+| `<plugin folder>/pending-<device>.json` | Notes queued for re-embedding, one file per device | no with Obsidian Sync; harmless where the whole plugin folder is synced |
 | `<plugin folder>/index-backups/` | Index snapshots (grandfather-father-son, at most 23) | no — device-local by design |
 | `<plugin folder>/data.json` | Your settings | depends on your sync configuration |
 

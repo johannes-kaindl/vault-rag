@@ -36,7 +36,7 @@ That combination produces failure modes that a naive writer would silently turn 
 - A device that starts while a sync download is still running sees an incomplete index. If it concluded "the index is nearly empty" and wrote that back, a small index would propagate to every device.
 - A truncated download — half the container — would otherwise be read as garbage vectors and produce confidently wrong results.
 
-So the plugin is deliberately reluctant. Writes that would shrink the index are refused rather than performed. Before a live write it re-reads the real state from disk instead of trusting a cached count. Damage found on load switches the plugin to read-only and says so out loud, rather than "fixing" it by overwriting. When a reload delivers a worse index than the one in memory, the good one is kept.
+So the plugin is deliberately reluctant. Writes that would shrink the index are refused rather than performed. Before a live write it re-reads the real state from disk instead of trusting a cached count. Damage found on load switches the plugin to read-only and says so out loud, rather than "fixing" it by overwriting. When a reload delivers a worse index than the one in memory, the good one is kept. When it delivers a different but intact one, from another device, the two are merged row by row, and the row made from the newer version of a note wins.
 
 The guiding rule: **when in doubt, refuse and tell the user.** A plugin that stops working visibly is recoverable. A plugin that quietly writes a smaller index is not.
 

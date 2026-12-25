@@ -80,8 +80,9 @@ capabilities.ts   Reine Vision/Thinking-Erkennung, geschichtet L1 Metadaten (Oll
 embedder.ts       EmbeddingClient → Ollama/MLX HTTP-Endpoint; ping() + Batch-Embed (32/Req) +
                   listModels() + fetchCapabilities().
 http.ts           httpJson() über Obsidians requestUrl — einziger obsidian-Import der Netz-Schicht.
-pending_queue.ts  PendingQueue → Dirty-List in pending.json; drain-on-reconnect.
-index_reload.ts  IndexReloadWatch → wann `maybeReload` neu lädt: nur bei fremder Änderung von index.bin, nie während eines eigenen Laufs; eigene Schreibvorgänge (`runIndexOp`, Voll-Reindex, Heilung) ziehen die mtime nach.
+pending_queue.ts  PendingQueue → Dirty-List je Gerät, `pending-<Kennung>.json` im Plugin-Ordner (Kennung aus dem Gerätespeicher, Kit `device-files`); drain-on-reconnect. Die gemeinsame `pending.json` im Index-Ordner wird einmal übernommen.
+index_merge.ts    mergeIndexRows(fremd, eigen, darfBleiben) → je Notiz die Zeile mit dem jüngeren Stempel; Gleichstand: die fremde.
+index_reload.ts  IndexReloadWatch → wann `maybeReload` neu lädt: nur bei fremder Änderung von index.bin, nie während eines eigenen Laufs; nur ein wirkliches eigenes Schreiben zieht die mtime nach (`trackOwnWrites`), nicht das Ende eines Laufs.
 stamp_gap.ts    StampGap → die Lücke im Stempel-Wächter (Zeilen mit `[0, 0]`): gezählt aus dem geladenen Container (Definition: Kit `countUnstampedRows`), nachgeführt bei Live-Update, Drain, Umbenennen und Löschen; `describeStampGap` wählt „keine Zahl“, „N von M“ oder den Satz für einen Container ohne Stempel; `indexDeltaReadout` hängt den Text an. Der Zähler sitzt im Plugin, nicht am LiveIndexer (dessen `noteStamps` ist privat; ein Zugriff ist ein Kit-Task).
 index_notices.ts Meldungen nach dem Laden: `shouldOfferCompletion` (Fenster „Index vervollständigen“), `formatPathList` (bis fünf Pfade), `RecurringFindings` (derselbe Pfad in drei Reloads).
 live-indexer   LiveIndexer → note-level Vektor-Map; update/remove/rename · buildIndex ·

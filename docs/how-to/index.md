@@ -115,11 +115,13 @@ If the index is missing notes — after a partial sync, an interrupted run, or a
 
 This is a **delta** operation: it compares the vault against the index and embeds only what is absent. It does not touch existing vectors, and it is much faster than a full reindex. Empty notes are skipped rather than counted as failures, and the result message says plainly how many were added, skipped and failed.
 
-The plugin also offers this by itself when it notices a substantial gap on load.
+The plugin also checks by itself, each time Obsidian starts on a desktop, whether notes were added or changed while it was closed. A few are embedded in the background. If there are many (more than 20 and more than 5 % of your notes), it asks first, because embedding them can take a while. **Later** asks again at the next start, and the command **Complete index (missing notes)** embeds the same notes at any time. Finished work is saved every 200 notes.
+
+A note counts as changed when its modification time or size differs from the one recorded in the index. A freshly cloned Git vault therefore shows every note as changed, because Git does not keep modification times.
 
 ## Restore an index backup
 
-Run `Index aus Backup wiederherstellen` and pick a snapshot. The plugin keeps device-local copies (in the plugin folder, so they are **not** synced) and takes one after every successful load and before risky operations. Recent copies are kept densely, older ones thinned out: the six newest of today, the oldest of each of the last seven days, of the last four weeks and of the last six months — at most 23, and the newest copy is never removed.
+Run `Index aus Backup wiederherstellen` and pick a snapshot. The plugin keeps device-local copies (in the plugin folder, so they are **not** synced) and takes one after every successful load, after catching up on more than 20 notes, and before risky operations. Recent copies are kept densely, older ones thinned out: the six newest of today, the oldest of each of the last seven days, of the last four weeks and of the last six months — at most 23, and the newest copy is never removed.
 
 > **Caveat worth knowing:** backups are taken from what is currently on disk. If a problem went unnoticed for a while, the newer snapshots may already contain it. For a bad index the honest fallback is a full reindex or a filesystem-level backup (Time Machine, Borg, …).
 
@@ -148,5 +150,13 @@ Six read-only tools are exposed: `search`, `related`, `read_note`, `note_links`,
 The index is a normal folder in your vault, so any sync mechanism carries it. With **Obsidian Sync**, enable **"Sync all other file types"** — otherwise `_vaultrag/` is skipped and your other devices have no index.
 
 On a device that receives the index by sync, related notes work immediately and offline. Semantic search (and chat) need a reachable endpoint there, because each query is embedded first; so does *updating* the index.
+
+You can keep Obsidian open on several devices. When another device's index arrives, the plugin merges it with its own, note by note: for each note the row made from the newer version stays, and nothing you deleted or excluded on this device comes back. If the other index arrived while Obsidian was closed, a desktop takes missing rows from its own backups at the next start. Phones and tablets keep merged rows in memory and leave writing them to a desktop. Two devices that see the same new note at the same time still both embed it. Indexes made with different embedding models are never mixed.
+
+If the index arrives before the notes it describes, its rows wait up to a day for them. A desktop that does not sync a folder removes that folder's rows after a day; a device that has the notes puts them back, and the first one repeats this only at growing intervals.
+
+Each device keeps its own list of notes waiting to be embedded, in the plugin folder. A note leaves the list as soon as another device has embedded it.
+
+The index folder cannot be moved while notes are being embedded. Wait until the run is finished, or stop it first.
 
 The index is a single container file (`index.bin`), so a sync service cannot deliver a mixed generation. While saving, short-lived `.tmp` and `.prev` files can appear next to it and may be synced as well; they are harmless, because a reader takes `index.bin` first and the next save cleans them up. See [Explanation → Why the index defends itself](../explanation/index.md#why-the-index-defends-itself).

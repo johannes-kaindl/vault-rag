@@ -24,7 +24,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - “Complete index” saves every 200 notes, also embeds changed notes, and continues with failed ones when the server is back. Until now the index was written only at the very end.
 - Undoing Smart Apply or a completed template no longer leaves the note unchanged when only its properties got shorter.
 - If Smart Apply changes an open note in several places, the cursor stays where you are typing, also in a table cell. Until now what you typed next could end up in the wrong place or get lost.
-- What Smart Apply puts into a code block of a note stays plain text there, also if you accept only a part of the changes. What you wrote there yourself stays as it is.
+
+### Known limits
+
+- Smart Apply can empty properties that are nested or run over several lines, and drop comments between them. This affects every mode and all versions so far. The list of fields does not show it: open “Show raw text (original / proposal)” and compare before you apply, or leave such notes out. “Undo” right afterwards brings the old note back. A fix is planned for the next version.
 
 ## [0.61.1] — 2026-12-25
 

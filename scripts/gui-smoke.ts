@@ -74,11 +74,11 @@
  * sichert sie vorher und schreibt sie im `finally` zurück — auch nach einem Abbruch mitten
  * im Lauf. Mit `--keep` bleibt die geänderte Reihenfolge stehen.
  *
- * ⚠️ **Der letzte Prüfpunkt (Auto-Heal-Kaskade) beschädigt `index.bin` absichtlich** und stellt
+ * ⚠️ **Der Abschnitt Auto-Heal-Kaskade beschädigt `index.bin` absichtlich** und stellt
  * die Embedding-Endpunkte kurzzeitig tot — anders ist die Verdrahtung nicht zu messen, und
  * genau dort lag der Bug (nicht in der unit-getesteten Entscheidung `planAutoHeal`). Er läuft
  * nur, wenn ein geräte-lokales Backup existiert, parkt die Original-Bytes im Renderer und
- * schreibt sie im `finally` zurück. Bleibt selbst das aus, holt die Auto-Heal-Kaskade den
+ * schreibt sie vor dem Abschnitt zur Einstellungsdatei zurück, spätestens im `finally`. Bleibt selbst das aus, holt die Auto-Heal-Kaskade den
  * Index beim nächsten Start aus demselben Backup — das ist die zweite Absicherung.
  *
  * Die CDP-Brücke liegt seit 2026-08-16 zentral im Dach (`tools/obsidian-cdp/`) und wird
@@ -1300,9 +1300,33 @@ async function main(): Promise<void> {
   // Stub-Lage des vollen Laufs: der Stub und die gesicherten Fixture-Listen, im finally zurueckgeschrieben.
   let stubLage: Awaited<ReturnType<typeof startLlmStub>> | null = null;
   let stubLageSaved: { emb: unknown; chat: unknown } | null = null;
-  /** Der Vektor, mit dem der Stub der Stub-Lage jede Einbettung beantwortet (für Punkte, die seine Antwort nur verzögern). */
-  let stubLageVektor: number[] = [];
 
+  /** Macht den Heilungs-Abschnitt rückgängig: Index und Endpunkte wie vorher, Plugin neu geladen. Gerufen vor den Punkten zur Einstellungsdatei und im Aufräumen. Nicht früher: Die Punkte zur Warteliste (8c) brauchen den toten Endpunkt, sonst leert der Stub sie.
+   *  Blieb der Index bis zum Schluss beschädigt, zeigte jeder spätere Start des Plugins zwei Warnungen; sie schoben den Knopf im Hinweis zur Einstellungsdatei aus dem Fenster (2026-12-26). */
+  const heilungZurueck = async (): Promise<void> => {
+    if (!healRestore) return;
+    // Reihenfolge zaehlt: erst die Original-Bytes zurueck, dann die Endpunkte, dann EIN
+    // Reload — sonst laeuft die Kaskade auf dem Rueckweg noch einmal an.
+    try {
+      await main.evaluate(`
+        const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+        if (window.__vaultRagSmokeIndex) {
+          await app.vault.adapter.writeBinary(${JSON.stringify(healRestore.indexPath)}, window.__vaultRagSmokeIndex);
+          delete window.__vaultRagSmokeIndex;
+        }
+        const saved = ${JSON.stringify(healRestore.savedEndpoints)};
+        if (saved) { p.settings.embeddingEndpoints = saved; await p.saveSettings(); }
+        await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});
+        await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});
+        for (let i = 0; i < 80 && !app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]?.api?.status().indexed; i++) await new Promise(r => setTimeout(r, 250));
+        document.querySelectorAll(".notice").forEach(n => n.remove());
+      `);
+      healRestore = null;
+      console.log("\n  Index-Datei und Embedding-Endpunkte wiederhergestellt.");
+    } catch {
+      console.log("  ! Index/Endpunkte konnten nicht zurückgeschrieben werden — Auto-Heal-Kaskade oder „Index-Backup wiederherstellen“ holt den Index zurück");
+    }
+  };
 
   // Alles, was dieser Lauf am Wirt verändert, räumt EIN Schritt zurück: der Normalweg im `finally` (`zustand.schliesse()`),
   // Ctrl-C/SIGTERM über das Abbruch-Modul der Brücke (Hauptzweig gesperrt, dieser Schritt darf noch senden, danach Bilanz, Exit 130).
@@ -1314,23 +1338,7 @@ async function main(): Promise<void> {
         delete window.__vaultRagLabBaseline;
       `).catch(() => { console.log("  ! llm-lab-Stub konnte nicht entfernt werden — Obsidian neu laden (Cmd+R)"); });
     }
-    if (healRestore) {
-      // Reihenfolge zaehlt: erst die Original-Bytes zurueck, dann die Endpunkte, dann EIN
-      // Reload — sonst laeuft die Kaskade auf dem Rueckweg noch einmal an.
-      await main.evaluate(`
-        const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
-        if (window.__vaultRagSmokeIndex) {
-          await app.vault.adapter.writeBinary(${JSON.stringify("__PATH__")}, window.__vaultRagSmokeIndex);
-          delete window.__vaultRagSmokeIndex;
-        }
-        const saved = __ENDPOINTS__;
-        if (saved) { p.settings.embeddingEndpoints = saved; await p.saveSettings(); }
-        await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});
-        await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});
-      `.replace("__PATH__", healRestore.indexPath).replace("__ENDPOINTS__", JSON.stringify(healRestore.savedEndpoints)))
-        .catch(() => { console.log("  ! Index/Endpunkte konnten nicht zurückgeschrieben werden — Auto-Heal-Kaskade oder „Index-Backup wiederherstellen“ holt den Index zurück"); });
-      console.log("\n  Index-Datei und Embedding-Endpunkte wiederhergestellt.");
-    }
+    await heilungZurueck();
     if (templateDirRestore !== null) {
       await main.evaluate(`
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
@@ -1508,7 +1516,7 @@ async function main(): Promise<void> {
         const f = p.index ? app.vault.getMarkdownFiles().find((x) => p.index.vectorFor(x.path)) : null;
         return f ? Array.from(p.index.vectorFor(f.path)) : null;
       `);
-      stubLageVektor = stubVektor ?? Array.from({ length: 256 }, () => 0.0625);
+      const stubLageVektor = stubVektor ?? Array.from({ length: 256 }, () => 0.0625);
       stubLage = await startLlmStub({
         models: [modelle.emb, modelle.chat].filter((m) => m !== ""),
         embeddings: { vektor: stubLageVektor },
@@ -4791,12 +4799,12 @@ async function main(): Promise<void> {
           for (const n of [N27.reloadEigen, N27.reloadLauf, N27.reloadFremd, N27.pendingLeer]) unmeasured(n, "die Warteschlange wurde nicht leer (Start-Drain), kein sauberer Ausgangspunkt");
         } else {
           const NOTE = "Notes/Atomic notes.md";
-          // Antwortet der Stub sofort, ist der Drain oft vorbei, bevor `maybeReload` ihn sieht (2 Aufrufe, einmal nur 1: „nichts gemessen“).
-          stubLage?.konfiguriere({ embeddings: { vektor: stubLageVektor, verzoegerungMs: 200 } });
-          const m = await main.evaluate<{ eigen: number; lauf: number; fremd: number; pending: string; ort: string; gemeinsameStill: boolean; sahLauf: boolean; polls: number; kopiert: boolean }>(`
+          const m = await main.evaluate<{ eigen: number; lauf: number; fremd: number; pending: string; ort: string; gemeinsameStill: boolean; sahLauf: boolean; polls: number; dauer: number; kopiert: boolean }>(`
             const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
             const dir = p.settings.indexDir;
             const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+            // Kein setTimeout in der Schleife: Die Notiz ist unverändert, der Drain schreibt nur den Index und ist nach rund 4 ms fertig. Mit 2 ms Pause kam meist nur ein Aufruf hinein.
+            const weiter = () => new Promise((r) => { const k = new MessageChannel(); k.port1.onmessage = () => { k.port1.close(); r(); }; k.port2.postMessage(0); });
             let calls = 0;
             const orig = p.loadIndex;
             p.loadIndex = function (...a) { calls++; return orig.apply(this, a); };
@@ -4816,8 +4824,9 @@ async function main(): Promise<void> {
               await p.pendingQueue.add(${JSON.stringify(NOTE)});
               const lauf = p.drainPending();
               let fertig = false; lauf.then(() => { fertig = true; }, () => { fertig = true; });
-              let sahLauf = false; let polls = 0;
-              while (!fertig && polls < 3000) { if (p.embeddingProgress.isEmbedding || p.indexOpsRunning > 0) sahLauf = true; await p.maybeReload(); polls++; await warte(2); }
+              let sahLauf = false; let polls = 0; const t0 = performance.now();
+              while (!fertig && performance.now() - t0 < 30000) { if (p.embeddingProgress.isEmbedding || p.indexOpsRunning > 0) sahLauf = true; await p.maybeReload(); polls++; await weiter(); }
+              const dauer = Math.round(performance.now() - t0);
               await lauf; await p.maybeReload();
               const laufZaehler = calls - eigen;
               // Gegenprobe: dieselben Bytes von außen neu geschrieben (Sync von einem anderen Gerät) — neue mtime ohne eigenen Lauf
@@ -4826,11 +4835,11 @@ async function main(): Promise<void> {
               await app.vault.adapter.writeBinary(dir + "/index.bin", bytes);
               const vorFremd = calls;
               await p.maybeReload();
-              return { eigen, lauf: laufZaehler, fremd: calls - vorFremd, pending, ort, gemeinsameStill, sahLauf, polls, kopiert: bytes.byteLength > 0 };
-            } finally { p.loadIndex = orig; }`).finally(() => { stubLage?.konfiguriere({ embeddings: { vektor: stubLageVektor } }); });
+              return { eigen, lauf: laufZaehler, fremd: calls - vorFremd, pending, ort, gemeinsameStill, sahLauf, polls, dauer, kopiert: bytes.byteLength > 0 };
+            } finally { p.loadIndex = orig; }`);
           record(N27.reloadEigen, m.eigen === 0, `loadIndex-Aufrufe nach dem Drain-Persist: ${m.eigen} (Soll 0)`);
-          if (!m.sahLauf) unmeasured(N27.reloadLauf, `maybeReload sah den Lauf nie als aktiv (${m.polls} Aufrufe): die Messung fiel nicht in das Fenster`);
-          else record(N27.reloadLauf, m.lauf === 0, `loadIndex-Aufrufe während und nach dem laufenden Drain: ${m.lauf} bei ${m.polls} Aufrufen von maybeReload (Soll 0)`);
+          if (!m.sahLauf) unmeasured(N27.reloadLauf, `maybeReload sah den Lauf nie als aktiv (${m.polls} Aufrufe in ${m.dauer} ms): die Messung fiel nicht in das Fenster`);
+          else record(N27.reloadLauf, m.lauf === 0, `loadIndex-Aufrufe während und nach dem laufenden Drain: ${m.lauf} bei ${m.polls} Aufrufen von maybeReload in ${m.dauer} ms (Soll 0)`);
           record(N27.reloadFremd, m.kopiert && m.fremd === 1, `loadIndex-Aufrufe nach der fremden Änderung: ${m.fremd} (Soll 1)`);
           record(N27.pendingLeer, m.pending.trim() === "[]" && m.gemeinsameStill, `${m.ort} nach dem Drain: ${m.pending.slice(0, 80)} · Index-Ordner unverändert: ${String(m.gemeinsameStill)}`);
         }
@@ -5479,6 +5488,7 @@ async function main(): Promise<void> {
     // Zuletzt, weil das Plugin dabei sechzehnmal neu startet und `data.json` zwischendurch beschädigt oder weg ist.
     if (laeuft("einstellungsdatei")) {
       try {
+        await heilungZurueck();
         await messeEinstellungsdatei(main, args.klickModus());
       } catch (e) {
         for (const n of EINSTELLUNGSDATEI_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);

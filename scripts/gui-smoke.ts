@@ -58,6 +58,8 @@
  * anderen Sektionen laufen nicht und stehen nicht im Nenner. `vorlagen` und `eigenschaften` bringen nur einen Chat-Stub mit,
  * das Plugin bettet daneben Notizen und Vorlagen ein: Für sie gilt die Stub-Lage auch im Teillauf.
  * `--only meldung` fährt nur Ausfallmeldung und Markieren (eigene Stubs); `vorlagen` wählt die Vorlagen-Befehle.
+ * `einstellungsdatei` startet das Plugin sechzehnmal neu, nach einem Neubeginn, ohne Datei und mit `{}` mit seinen Vorgaben,
+ * also mit Ollama und LM Studio auf diesem Rechner; die Einbettung ruht dabei.
  *
  * `--vault` ist optional (Default `vault-rag`, der Staging-Vault) und matcht exakt gegen `app.vault.getName()`.
  *
@@ -92,7 +94,8 @@ import { join } from "node:path";
 import { cwd } from "node:process";
 import { decodeContainer, encodeContainer } from "../src/vendor/kit/index-container";
 
-import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clearNotices, notices, istAbgebrochen, entferneFakeManager, fakeManagerAufrufe, installFakeManager, pollUntil, requireVisible, schliesseEinstellungen, FESTE_BEREICHE, oeffneBereich, oeffnePluginEinstellungen, zurUebersicht } from "../../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clearNotices, notices, istAbgebrochen, entferneFakeManager, fakeManagerAufrufe, installFakeManager, pollUntil, requireVisible, schliesseEinstellungen, FESTE_BEREICHE, oeffneBereich, oeffnePluginEinstellungen, zurUebersicht, klicke, mitAufraeumen } from "../../../tools/obsidian-cdp/cdp.js";
+import { EINSTELLUNGSDATEI_PUNKTE, pruefeEinstellungsdatei } from "../../../tools/obsidian-cdp/einstellungsdatei.js";
 import { startLlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
 import { gegenprobeErreichbarkeit, gegenprobeFokus, messeDenkblockKopierbar, messeErreichbarkeit, messeFokusErhalt, mitHoehe, zeichneDenkblock, zeichnePflicht, type PflichtOptOutBilanz } from "../../../tools/obsidian-cdp/pflichtpunkte.js";
 import { messeFolge, zeichneFolge } from "../../../tools/obsidian-cdp/folge.js";
@@ -101,6 +104,7 @@ import { createBilanz, parseArgs, runDriver, type Bilanz } from "../../../tools/
 import { requireEigenerBuild } from "../../../tools/obsidian-cdp/vault.js";
 import { capture } from "../../../tools/obsidian-cdp/shot.js";
 import { lehneLaunchAb } from "../../../tools/obsidian-cdp/zweitinstanz.js";
+import { EMBEDDING_PAUSE_KEY } from "../src/vendor/kit-app/vault-retrieval/core/embedding_pause";
 import { VAULT_RETRIEVAL_STRINGS_EN as EN, VAULT_RETRIEVAL_STRINGS_DE as DE } from "../src/vendor/kit-app/vault-retrieval/strings";
 import { LLM_CONNECTION_STRINGS_EN, LLM_CONNECTION_STRINGS_DE } from "../src/vendor/kit-obsidian/llm-connection-strings";
 import { CHAT_WINDOW_STRINGS_EN, CHAT_WINDOW_STRINGS_DE } from "../src/vendor/kit-obsidian/chat-window-strings";
@@ -480,6 +484,7 @@ const PUNKTE = [
   ...VORLAGEN_PUNKTE,
   ...MELDUNG_PUNKTE,
   ...EIGENSCHAFTEN_PUNKTE,
+  ...EINSTELLUNGSDATEI_PUNKTE,
 ] as const;
 
 // --- Prüfpunkte -------------------------------------------------------------
@@ -499,8 +504,8 @@ let bilanz: Bilanz = createBilanz({ punkte: PUNKTE });
 /** Teilläufe, für die zusätzlich die Stub-Lage des vollen Laufs gilt (ihr eigener Stub antwortet nur dem Chat). */
 const MIT_STUB_LAGE = ["vorlagen", "eigenschaften"] as const;
 /** Sektionen, die `--only` einzeln wählbar macht: sie laufen gegen eigene Fake-Server auf der Node-Seite und
- *  schicken nichts an die Fixture-Endpunkte (:1234/:11434). Alles andere ist der Rest (ohne `--only`). */
-const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, eigenschaften: EIGENSCHAFTEN_PUNKTE, meldung: MELDUNG_PUNKTE } as const;
+ *  schicken nichts an die Fixture-Endpunkte (:1234/:11434); `einstellungsdatei` fragt dort höchstens die Modell-Liste ab. Alles andere ist der Rest (ohne `--only`). */
+const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, eigenschaften: EIGENSCHAFTEN_PUNKTE, meldung: MELDUNG_PUNKTE, einstellungsdatei: EINSTELLUNGSDATEI_PUNKTE } as const;
 type NurSektion = keyof typeof NUR_SEKTIONEN;
 
 type StubHandle = Awaited<ReturnType<typeof startLlmStub>>;
@@ -1207,6 +1212,22 @@ async function openSettings(main: Cdp): Promise<void> {
     }
     await new Promise(r => setTimeout(r, 1500));
   `);
+}
+
+/** Startschutz der Einstellungsdatei, gemessen mit dem Baustein des Dachs. Nach einem Neubeginn, mit fehlender Datei und mit `{}` gelten die Vorgaben des Plugins, also Ollama und LM Studio auf
+ *  diesem Rechner: Ohne die Pause im Gerätespeicher bettete es dort ein und lüde das Modell. Die Pause steht vor jedem Start, denn der Baustein schaltet das Plugin dafür aus. */
+async function messeEinstellungsdatei(main: Cdp, klickModus: Parameters<typeof klicke>[2]): Promise<void> {
+  const jetzt = await main.evaluate<string>(`return await app.vault.adapter.read(app.vault.configDir + "/plugins/" + ${JSON.stringify(PLUGIN_ID)} + "/data.json");`);
+  await pruefeEinstellungsdatei(main, { klicke: (a) => klicke(main, a, klickModus), mitAufraeumen }, { record: (n, ok, d) => { record(n, ok, d ?? ""); }, unmeasured }, {
+    pluginId: PLUGIN_ID,
+    gut: { ...(JSON.parse(jetzt) as Record<string, unknown>), exclude: ["Templates/", "Archive/", "Probe/"] },
+    nachNeubeginn: { excludeUnconfirmed: true },
+    vorher: `window.localStorage.setItem(${JSON.stringify(EMBEDDING_PAUSE_KEY)}, "1");`,
+    nachher: `window.localStorage.removeItem(${JSON.stringify(EMBEDDING_PAUSE_KEY)});`,
+  });
+  // Der Baustein wartet nicht auf den letzten Start; das Aufräumen des Laufs braucht das Plugin.
+  const da = await pollUntil<boolean>(main, `return app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]?.api ? true : null;`, 20_000, 250);
+  if (!da) console.log("  ! Das Plugin ist nach den Punkten zur Einstellungsdatei nicht wieder da");
 }
 
 async function main(): Promise<void> {
@@ -5451,6 +5472,16 @@ async function main(): Promise<void> {
         await messeEigenschaften(main);
       } catch (e) {
         for (const n of EIGENSCHAFTEN_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
+      }
+    }
+
+    // --- 9. Die Einstellungsdatei: halb geschrieben, leer, fehlend und nur {} (Welle 50, Dach-README § Einstellungsdatei) --------------
+    // Zuletzt, weil das Plugin dabei sechzehnmal neu startet und `data.json` zwischendurch beschädigt oder weg ist.
+    if (laeuft("einstellungsdatei")) {
+      try {
+        await messeEinstellungsdatei(main, args.klickModus());
+      } catch (e) {
+        for (const n of EINSTELLUNGSDATEI_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
       }
     }
 

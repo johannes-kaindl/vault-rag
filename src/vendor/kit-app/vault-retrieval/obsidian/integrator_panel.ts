@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/integrator_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/integrator_panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Sechster Hub-Tab: Review-Inbox des Integrators (Spec §7). Einziger obsidian-Import: setIcon.
 // Bausteine nach UI-STANDARD §8: Info-Karte (Rezept vault-crews renderSummary), Listen-Zeile
 // ueber renderHitList (Kit hit-list), Empty-State mit genau einem CTA, Status-Indikator is-checking.
@@ -11,6 +11,9 @@ import { noteName } from "../../../kit/rel-path";
 
 export type AcceptOutcome =
   | { kind: "written" } | { kind: "unchanged" } | { kind: "stale" } | { kind: "error"; reason: string };
+
+/** Liegt der Grund an der Notiz selbst (beschäftigt, nicht gesichert, nicht UTF-8)? Dann scheitert jeder weitere Link in dieselbe Notiz genauso. */
+export const noteRefuses = (reason: string): boolean => reason === "busy" || reason === "not-saved" || reason === "not-utf8";
 
 export interface IntegratorPanelDeps {
   list(): LinkProposal[];
@@ -105,18 +108,19 @@ export class IntegratorPanel implements HubPanel {
     renderHitList(card, p.links, path => this.deps.openPath(path), (row, hit) => {
       const acts = row.createSpan({ cls: "vault-rag-int-row-actions" });
       const ok = this.button(acts, "mod-cta vault-rag-int-accept", t("panel.integrator.accept"));
-      ok.addEventListener("click", () => void this.run(() => this.acceptOne(p.notePath, hit.path)));
+      ok.addEventListener("click", () => void this.run(async () => { await this.acceptOne(p.notePath, hit.path); }));
       const no = this.button(acts, "vault-rag-int-reject", t("panel.integrator.reject"));
       no.addEventListener("click", () => void this.run(() => this.deps.reject(p.notePath, hit.path)));
     });
     const actions = card.createDiv({ cls: "vault-rag-int-card-actions" });
     const all = this.button(actions, "vault-rag-int-accept-all", t("panel.integrator.acceptAll"));
-    all.addEventListener("click", () => void this.run(async () => { for (const l of p.links) await this.acceptOne(p.notePath, l.path); }));
+    all.addEventListener("click", () => void this.run(async () => { for (const l of p.links) if (!(await this.acceptOne(p.notePath, l.path))) break; }));
     const none = this.button(actions, "vault-rag-int-reject-all", t("panel.integrator.rejectAll"));
     none.addEventListener("click", () => void this.run(async () => { for (const l of p.links) await this.deps.reject(p.notePath, l.path); }));
   }
 
-  private async acceptOne(path: string, target: string): Promise<void> {
+  /** `false`: Der Grund liegt an der Notiz (`noteRefuses`), weitere Links in sie braucht niemand zu versuchen. */
+  private async acceptOne(path: string, target: string): Promise<boolean> {
     const r = await this.deps.accept(path, target);
     if (r.kind === "stale") this.deps.notify(t("integrator.reason.stale"));
     else if (r.kind === "error") {
@@ -125,8 +129,10 @@ export class IntegratorPanel implements HubPanel {
       // Key melden. Vollständigkeit sichert stattdessen der dedizierte Test in
       // integrator_panel.test.ts ("jeder WriteResult-/Accept-Fehlercode hat einen i18n-Key").
       const reasonKey = `integrator.reason.${r.reason}`;
-      this.deps.notify(t(reasonKey, path));
+      this.deps.notify(t(reasonKey, noteName(path)));
+      return !noteRefuses(r.reason);
     }
+    return true;
   }
 
   /** Jede Aktion zeichnet danach neu — der Store ist die Wahrheit, das Panel nur ihre Sicht.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { RequestSettings } from "../../../kit/sampling-profiles";
 import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
@@ -27,11 +27,15 @@ export interface VaultRagSettings {
   indexDir: string;
   hideIndexFolder: boolean;
   exclude: string[];
+  /** `true`, wenn die ausgeschlossenen Pfade verloren sind (mit Standardwerten neu begonnen, oder `exclude` war nicht lesbar). Bis die Person die jetzigen bestätigt, geht keine Notiz an den Endpunkt (`EmbeddingPause`). */
+  excludeUnconfirmed: boolean;
   embeddingEndpoints: EndpointConfig[];
   /** Wahl gegenueber dem LLM Endpoint Manager (Endpunkt-ID + Modell); leer = automatisch.
    *  Gilt nur, solange der Manager installiert ist — die lokale Liste bleibt der Rueckfall. */
   embeddingChoice: EndpointChoice;
   showStatusBar: boolean;
+  /** Meldung, wenn der Endpunkt für die Suche nicht antwortet oder nicht nutzbar ist. */
+  endpointNotices: boolean;
   debounceMs: number;
   /** Pause zwischen den Embedding-Anfragen des Indexers als Vielfaches der Dauer der letzten Anfrage ("0", "0.5", "1", "2"; Vorgabe "1").
    *  Ein geteilter Ollama bedient sein Embedding-Modell mit einem Slot: ohne Pause warten kurze Anfragen anderer Geräte hinter einem Reindex. */
@@ -201,10 +205,12 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   indexDir: "_vaultrag",
   hideIndexFolder: true,
   exclude: ["Templates/", "Archive/"],
+  excludeUnconfirmed: false,
   // `127.0.0.1` aus demselben Grund wie `DEFAULT_LLM_ENDPOINT_URL`. Gespeicherte Adressen schreibt niemand um.
   embeddingEndpoints: [{ url: "http://127.0.0.1:11434", model: "qwen3-embedding:8b" }],
   embeddingChoice: {},
   showStatusBar: true,
+  endpointNotices: true,
   debounceMs: 3000,
   embedThrottle: "1",
   chatEndpoints: [{ url: DEFAULT_LLM_ENDPOINT_URL, model: "qwen3" }],

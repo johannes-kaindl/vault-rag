@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/chat-error-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/chat-error-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Gescheiterte Chat-Anfrage → ein Satz für den Nutzer (W47 E9), eine reine Funktion über `ChatResult`. Kein Import aus `obsidian`; liegt hier, weil die Sätze in
  *  `chat-window-strings` wohnen (`CHAT_WINDOW_STRINGS_EN/DE`, `resolveChatWindowStrings`).
  *
@@ -7,7 +7,7 @@
  *  Angeglichen ohne Grund zur Abweichung: die Frist steht als `timeoutSeconds` im Ergebnis (statt Rückrechnen je App); die Server-Begründung wird wie das Netz-Detail geschwärzt.
  *  `no-endpoint` gehört nicht zu `ChatResult`: den Satz nennt der Aufrufer (`managerErrorText` in `llm-connection-strings`). */
 import { errorMessageFromText } from "../kit/error_body";
-import { redactText, SECRET_REDACT_RULES } from "../kit/redact";
+import { redactText, WIDE_REDACT_RULES } from "../kit/redact";
 import { capText } from "../kit/text-clip";
 import { resolveChatWindowStrings, type ChatWindowStrings } from "./chat-window-strings";
 import type { ChatErrorKind } from "./chat-client";
@@ -25,7 +25,7 @@ const MAX_REASON = 200;
 
 /** Erst schwärzen, dann kürzen: die Grenze schnitte sonst ein Token mittendurch, und den Rest erkennt kein Muster mehr. */
 function clean(text: string): string {
-  return capText(redactText(text, [...SECRET_REDACT_RULES]).text.replace(/\s+/g, " ").trim(), MAX_REASON);
+  return capText(redactText(text, WIDE_REDACT_RULES).text.replace(/\s+/g, " ").trim(), MAX_REASON);
 }
 
 /** Die Begründung des Servers einer HTTP-Antwort: Feld-Kaskade über `body`, sonst `detail`; `""` ohne Verwertbares. */

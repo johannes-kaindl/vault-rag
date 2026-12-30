@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.171.1"
+      "ref": "0.172.0"
     },
     "code-kit": {
-      "ref": "0.148.2"
+      "ref": "0.152.0"
     }
   },
   "targets": [
@@ -122,7 +122,9 @@
         "sha256",
         "answer-retry",
         "read-value",
-        "quiet-text"
+        "quiet-text",
+        "model-profiles",
+        "kept-lines"
       ]
     },
     {
@@ -184,7 +186,11 @@
         "strict-text",
         "editor-write",
         "quiet-code",
-        "quiet-marks"
+        "quiet-marks",
+        "edit-confirmed",
+        "frontmatter-rebuild",
+        "quiet-note",
+        "quiet-places"
       ],
       "rewrite": [
         [
@@ -304,7 +310,15 @@
         "transport-error-texts",
         "workspace-documents",
         "settings-file-notices",
-        "device-files"
+        "device-files",
+        "adopt-profile",
+        "device-secrets",
+        "edit-note",
+        "foreign-note",
+        "key-servers",
+        "mod-enter",
+        "save-checked",
+        "write-in-view"
       ],
       "rewrite": [
         [

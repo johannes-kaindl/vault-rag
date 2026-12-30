@@ -1,12 +1,13 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
 import type { Embedder } from "../../../kit/embeddings-client";
 import { throttleEmbedder } from "../../../kit/throttle-embedder";
-import { Component, MarkdownRenderer, Plugin, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, App, PluginManifest, PluginSettingTab, Command, EventRef, View } from "obsidian";
+import { Component, MarkdownRenderer, Plugin, parseYaml, WorkspaceLeaf, TFile, TAbstractFile, Notice, Platform, normalizePath, App, PluginManifest, PluginSettingTab, Command, EventRef, View } from "obsidian";
 import "../strings";
 import { errorMessage } from "../../../kit/error-message";
+import { noteName } from "../../../kit/rel-path";
 import { getLang, t } from "../../../kit/i18n";
 import { VectorIndex } from "../../../kit/vector-index";
 import { Hit } from "../../../kit/vector-index";
@@ -16,7 +17,7 @@ import { DeadRowGrace } from "../core/dead_rows";
 import { DEFAULT_SETTINGS, VaultRagSettings, VaultRagSettingTab, RestoreBackupModal } from "./settings";
 // Endpunkt-Wahrheit direkt aus dem puren Modul, nicht durch das obsidian-gekoppelte ./settings.
 import { findEndpointManager, onEndpointManagerChanged } from "../../../kit-obsidian/endpoint-source";
-import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
+import { probeModelList, probeSource } from "../../../kit-obsidian/endpoint-probe";
 import { describeModel, endpointKeyOf, sanitizeChoice, type EndpointChoice, type EndpointSourceResult } from "../../../kit/endpoint-source";
 import { createRetryLater } from "../../../kit/retry-later";
 import { functionChoice, functionModelAt, withFunctionChoice } from "../../../kit/llm-settings";
@@ -30,18 +31,21 @@ import { linkDegrees, noteLinks, orphanNotes, rankWithin } from "../../../kit/li
 import type { ResolvedLinks } from "../../../kit/link-sources";
 import { isInFolder } from "../../../kit/folder-scope";
 import { managerErrorText, resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
+import { publicUrl } from "../../../kit/redact";
 import { registerThinkingCommand, type ModelBarConnection } from "../../../kit-obsidian/model-bar";
 import { createStatusBarItem, statusBarEnabled, type StatusBarItemHandle } from "../../../kit-obsidian/status-bar-item";
 import { obsidianWritePorts } from "../../../kit-obsidian/write-ports";
 import { applyLinkAtomic } from "../core/link_apply";
 import type { WriteResult } from "../core/link_apply";
-import { swapNote } from "../../../kit/note-edit";
+import { quietNote } from "../../../kit/quiet-note";
+import { swapConfirmed } from "../../../kit/edit-confirmed";
+import { NoteNotSavedError } from "../../../kit-obsidian/edit-note";
 import type { EmbeddingConnection, EmbeddingResolution } from "../../../kit-obsidian/embedding-connection";
 import { thinkingLevelTexts, thinkingAlwaysGuessHint, thinkingOffTexts, type ThinkingControlOptions } from "../../../kit-obsidian/thinking-control";
 import { createChatArchive, type ChatArchive } from "../../../kit/chat-archive-store";
 import { chatArchiveAdapter } from "../../../kit-obsidian/chat-archive-adapter";
 import { clampChatKeep } from "../../../kit-obsidian/chat-archive-settings";
-import { sanitizeRequestSettings, thinkingFor, onLevelFor, type FamilyId, type ModeId, type RequestSettings } from "../../../kit/sampling-profiles";
+import { sanitizeRequestSettings, thinkingFor, onLevelFor, withThinkingLevel, type FamilyId, type ModeId, type RequestSettings } from "../../../kit/sampling-profiles";
 import { migrateLegacySampling, MODE_CHAT, MODE_SMART_APPLY, MODE_REFORMAT } from "../core/request_profile";
 import { chatConnectionOptions, smartApplyConnectionOptions } from "./connection_options";
 import { requestText } from "../core/request_text";
@@ -55,9 +59,11 @@ import { embedThrottleFactor, normalizeEmbedThrottle, effectiveSystemPrompt, mig
 import { mergeSettings } from "../../../kit/settings";
 import { loadSecretValue, persistSecretValue } from "../../../kit/secret-value";
 import { secretIdFor } from "../../../kit/secrets";
-import { settingsFile } from "../../../kit-obsidian/external-settings";
-import { adoptLinkedSecret, ensureVaultSalt, secretIdWithin, vaultSaltMemory } from "../../../kit-obsidian/secret-link";
+import { settingsFile, startedOver } from "../../../kit-obsidian/external-settings";
+import { secretIdWithin } from "../../../kit-obsidian/secret-link";
+import { createDeviceSecrets, type DeviceSecrets } from "../../../kit-obsidian/device-secrets";
 import { obsidianSecretStore, secretStorageAvailable } from "../../../kit-obsidian/secrets";
+import { saveDataOrThrow, SettingsNotSaved } from "../../../kit-obsidian/save-checked";
 import { requestWithTimeout } from "../../../kit-obsidian/request";
 import { LiveIndexer, type ReindexReport } from "../../../kit/live-indexer";
 import { createRunSlot, type Run } from "../../../kit/run-slot";
@@ -105,12 +111,11 @@ import { annotateActiveTemplate, deriveTemplateFromActive, type TemplateToolDeps
 import { maskProtected } from "../../../kit/protect-markup";
 import { ReformatReadiness, readinessMessage, canRun } from "../core/reformat_selection_state";
 import { captureSelection as captureKitSelection, type CapturedSelection } from "../../../kit-obsidian/capture-selection";
-import { acceptPanel } from "../../../kit-obsidian/panel-accept";
+import { acceptPanel, aroundSelection } from "../../../kit-obsidian/panel-accept";
 import { openNote } from "../../../kit-obsidian/open-note";
 import { ACCEPT_STRINGS_DE, ACCEPT_STRINGS_EN } from "../../../kit-obsidian/panel-accept-strings";
 import { mainMarkdownView } from "../../../kit-obsidian/main-markdown-view";
 import { readNoteText } from "../../../kit/note-edit";
-import { locateSpan } from "../../../kit/editor-span";
 import { ReformatPanel } from "./reformat_panel";
 import { mapStartError, describeStartError, classifySelfCheck, type SelfCheckResult, type StartErrorReason } from "./mcp/mcp_diagnostics";
 import { indexDeltaReadout, healResultMessage } from "../core/index_delta";
@@ -130,7 +135,7 @@ import { proposeLinks, inScope, type ProposeResult } from "../core/integrator";
 import { djb2 } from "../../../kit/djb2";
 import { baseName } from "../../../kit/rel-path";
 import { appendWikilinkToList, appendWikilinkToSection } from "../../../kit/wikilink-append";
-import { IntegratorPanel, type AcceptOutcome } from "./integrator_panel";
+import { IntegratorPanel, noteRefuses, type AcceptOutcome } from "./integrator_panel";
 import { addOpenSidebarCommand } from "../../../kit-obsidian/sidebar-view";
 import { followSnapshotRenames } from "../../../kit-obsidian/file-snapshot";
 
@@ -226,9 +231,13 @@ export class VaultRetrievalApp {
   readonly app: App;
   readonly manifest: PluginManifest;
 
+  /** Welcher Schlüsselbund-Eintrag auf diesem Gerät für das MCP-Token gilt. */
+  private readonly deviceSecrets: DeviceSecrets;
+
   constructor(readonly plugin: Plugin) {
     this.app = plugin.app;
     this.manifest = plugin.manifest;
+    this.deviceSecrets = createDeviceSecrets(plugin.app, plugin.manifest.id, secretStorageAvailable(plugin.app) ? obsidianSecretStore(plugin.app) : null);
     this.deadRows = new DeadRowGrace(window.localStorage, `vault-rag.dead-rows:${plugin.app.vault.getName()}`);
   }
 
@@ -384,7 +393,9 @@ export class VaultRetrievalApp {
   private embedOp = "indexer";
   /** Pause-Schalter für Embeddings: pro Rechner (`window.localStorage`, alle Vaults, nicht gesynct, Spec 2026-09-17 E4) —
    *  bewusst NICHT `App#saveLocalStorage`, das ist je Vault; die knappe Ressource ist die Maschine, nicht der Vault. */
-  readonly pause = new EmbeddingPause(window.localStorage);
+  readonly pause = new EmbeddingPause(window.localStorage, () => this.settings?.excludeUnconfirmed === true);
+  /** Die offene Frage nach den ausgeschlossenen Pfaden: es gibt sie nur einmal. */
+  private exclusionsAsked: Promise<boolean> | null = null;
   /** Gibt die Statusleiste wieder frei, die nur wegen der Pause eingeblendet wurde (Kit `reveal()`); `null`, solange keine Pause sie hält. */
   private releasePauseStatusBar: (() => void) | null = null;
   /** Lebensdauer-Anker für gerendertes Markdown (Chat-Antworten): lebt mit dem Plugin, räumt Listener beim Entladen. */
@@ -507,13 +518,13 @@ export class VaultRetrievalApp {
    *  Vor dem Modellaufruf, damit kein Aufruf für eine Stelle läuft, an die nicht mehr geschrieben werden kann. */
   private async captureStillThere(cap: CapturedSelection): Promise<boolean> {
     if (!this.app.vault.getFileByPath(cap.path)) return false;
-    const text = await readNoteText(obsidianWritePorts(this.app), cap.path);
-    return !("problem" in locateSpan(text, cap.from, cap.to, cap.text, cap.noteLines));
+    return aroundSelection(await readNoteText(obsidianWritePorts(this.app), cap.path), cap) !== undefined;
   }
 
   /** Schreibt das Ergebnis über den Kit-Weg „Markierung ersetzen“ (`acceptPanel`, Ziel `selection`): findet die Markierung wieder,
-   *  lehnt den Lesemodus und eine geänderte Stelle ab und schreibt atomar. Erfolg bleibt still wie bisher, eine Ablehnung steht als Notice. */
-  private async writeSelection(cap: CapturedSelection, text: string): Promise<void> {
+   *  lehnt den Lesemodus und eine geänderte Stelle ab und schreibt atomar. Erfolg bleibt still wie bisher, eine Ablehnung steht als Notice.
+   *  `fromModel`: der Text ist die Antwort eines Modells. Er bleibt Text; was in der Markierung schon genauso stand, bleibt, wie es war. */
+  private async writeSelection(cap: CapturedSelection, text: string, fromModel: boolean): Promise<void> {
     const lang = getLang() === "de" ? "de" : "en";
     const out = await acceptPanel({
       app: this.app,
@@ -521,7 +532,7 @@ export class VaultRetrievalApp {
       lastEditor: () => mainMarkdownView(this.app)?.view ?? null,
       strings: lang === "de" ? ACCEPT_STRINGS_DE : ACCEPT_STRINGS_EN,
       readingMode: "refuse",
-    }, { compute: () => ({ ok: true, text }) }, cap, "refine");
+    }, { compute: (current, around) => ({ ok: true, text: fromModel ? quietNote(text, current ?? "", parseYaml, around) : text }) }, cap, "refine");
     if (!out.ok) new Notice(out.message);
   }
 
@@ -534,20 +545,13 @@ export class VaultRetrievalApp {
   private async readSettings(loaded: StoredSettings, before?: VaultRagSettings): Promise<void> {
     const stored = readStoredFields(loaded);
     this.settings = { ...mergeSettings(DEFAULT_SETTINGS, loaded as Partial<VaultRagSettings> | null), ...stored.fields };
+    if (stored.dropped.includes("exclude")) this.settings.excludeUnconfirmed = true;
     // Nur frisch: vorhandene Notizen tragen den bisherigen Abschnitt, ein neuer Name legte einen zweiten an.
     if (loaded === null && getLang() !== "de") this.settings.linkHeading = "Related notes";
     // Wahl je Funktion, vor dem ersten `await`: sonst folgte Smart Apply so lange dem Chat.
     adoptFunctionChoices(this.settings);
     // Kam die Datei von außen, ist sie das neue Ziel eines Zurücksetzens laufender Wahlen.
     for (const [id, state] of Object.entries(this.choiceWrites ?? {})) state.saved = functionChoice(this.settings.functions, id);
-    // Salz und Token-Kennungen bleiben, wenn die fremde Datei keine trägt; bringt sie ein anderes Salz mit, liegt der Wert dieses Geräts noch unter der bisherigen Kennung.
-    if (before !== undefined && !this.settings.vaultSalt) {
-      this.settings.vaultSalt = before.vaultSalt;
-      this.settings.mcpTokenSecretId ||= before.mcpTokenSecretId;
-      this.settings.mcpTokenPreviousSecretId ||= before.mcpTokenPreviousSecretId;
-    } else if (before !== undefined && before.mcpTokenSecretId !== "" && this.settings.vaultSalt !== before.vaultSalt) {
-      this.settings.mcpTokenPreviousSecretId = before.mcpTokenSecretId;
-    }
     // Statusleiste: ein gespeicherter Boolean gilt (auch `false`), alles andere (Schlüssel fehlt, kein Boolean) fällt auf die Vorgabe „an“ (Kit `statusBarEnabled`).
     this.settings.showStatusBar = statusBarEnabled(this.settings.showStatusBar);
     // Vorlagen-Ordner (E10): ein gespeicherter Wert, der dem Ordner von Obsidian gleicht, war nur die frühere Vorgabe und wird geleert; ein abweichender bleibt als Übersteuerung.
@@ -594,26 +598,26 @@ export class VaultRetrievalApp {
     if (hadLegacyGlobalModels) await this.saveSettings();
     // MCP-Token (einzelner Wert) in den Schlüsselbund; erzeugt wird nur bei `empty` (ensureMcpToken). Das Token
     // bleibt im Speicher (`settings.mcpToken`), `saveSettings` schreibt nur `mcpTokenInFile` in die Datei.
-    // Die Kennung trägt ein Vault-Salz (am Telefon ist der Schlüsselbund für alle Vaults gemeinsam). Der alte Eintrag bleibt; ein neuer Vault beginnt mit der festen Kennung.
-    const salt = ensureVaultSalt(this.settings.vaultSalt, vaultSaltMemory(this.app, this.manifest.id, settingsFile(this.plugin)));
+    // Die Kennung trägt ein Vault-Salz (am Telefon kann der Schlüsselbund für alle Vaults gemeinsam sein, siehe `secret-link`). Der alte Eintrag bleibt; ein neuer Vault beginnt mit der festen Kennung.
+    // Trägt die fremde Datei kein Salz (ältere Fassung auf dem anderen Gerät), bleibt das laufende.
+    const file = settingsFile(this.plugin);
+    // Das Token gilt nur für diesen Vault und hat keinen Server, an dem ein fremder Vault zu erkennen wäre: Ohne data.json ist es ein neuer Anfang.
+    if (file === "missing") this.deviceSecrets.forget();
+    const salt = this.deviceSecrets.vaultSalt(this.settings.vaultSalt, file, before?.vaultSalt);
     this.settings.vaultSalt = salt.salt;
     const fixed = this.mcpSecretId();
-    // Ein Klartext-Altwert in data.json geht gleich unter die feste Kennung.
-    const legacyId = secretIdFor(this.manifest.id, "mcp-token");
-    let legacyValue = "";
-    try { legacyValue = this.mcpSecretStore()?.get(legacyId) ?? ""; } catch { /* nicht lesbar: wie leer */ }
-    // Ein vorhandener alter Eintrag gilt vor dem Klartext, wie vor dem Umzug. Käme das Salz vom Gerät zurück (vorerst aus, `restore` in `vaultSaltMemory`), wäre hier längst umgestellt: der alte Eintrag ist überholt.
-    const linked = this.settings.mcpTokenSecretId || (loaded && !salt.restored && (!this.settings.mcpToken || legacyValue !== "") ? legacyId : fixed);
-    const adopted = adoptLinkedSecret(this.mcpSecretStore(), { linked, fixed, previous: this.settings.mcpTokenPreviousSecretId, restored: salt.restored });
-    const idsChanged = salt.changed || adopted.changed || this.settings.mcpTokenSecretId !== adopted.id;
-    this.settings.mcpTokenSecretId = adopted.id;
-    this.settings.mcpTokenPreviousSecretId = adopted.previous;
-    if (adopted.state === "conflict") new Notice(t("main.mcpTokenConflict"), 10000);
-    const mcpLoaded = loadSecretValue(this.settings.mcpToken, this.mcpSecretStore(), adopted.id);
+    const linked = this.settings.mcpTokenSecretId || (file === "missing" ? fixed : secretIdFor(this.manifest.id, "mcp-token"));
+    const found = this.deviceSecrets.resolve({ account: "mcp-token", target: "mcp-token", fixed, linked, previous: this.settings.mcpTokenPreviousSecretId });
+    this.settings.mcpTokenSecretId = found.id;
+    this.settings.mcpTokenPreviousSecretId = found.previous;
+    if (found.notice === "conflict") new Notice(t("main.mcpTokenConflict"), 10000);
+    // Ein vorhandener Eintrag gilt vor dem Klartext-Altwert in data.json; ohne einen geht der Klartext unter die feste Kennung.
+    const mcpLoaded = loadSecretValue(this.settings.mcpToken, this.mcpSecretStore(), this.hasSecret(found.id) ? found.id : fixed);
+    if (mcpLoaded.state === "migrated") this.settings.mcpTokenSecretId = fixed;
     this.settings.mcpToken = mcpLoaded.value;
     this.mcpTokenInFile = mcpLoaded.persisted;
     if (mcpLoaded.error) console.warn("vault-retrieval: MCP-Token im Schluesselbund:", mcpLoaded.error);
-    if (mcpLoaded.dirty || idsChanged) await this.saveSettings();
+    if (mcpLoaded.dirty || salt.changed || found.changed) await this.saveSettings();
     // Schlüssel in den Schlüsselbund (beide Listen), unabhängig vom Manager: mit installiertem
     // Manager migriert weder der Kit-Resolver noch die Listen-UI (renderLocalList läuft nur ohne
     // Manager). Muss VOR dem ersten Embedder stehen, sonst startet er mit einer Zeile ohne Schlüssel.
@@ -675,6 +679,7 @@ export class VaultRetrievalApp {
   async reloadSettings(data: Record<string, unknown>): Promise<void> {
     const before = this.settings;
     await this.readSettings(data, before);
+    this.pause.refresh();   // bestätigt auf einem anderen Gerät, oder dort neu begonnen
     // Den Index-Ordner hat das andere Gerät schon verschoben: hier nur neu binden und laden, nichts migrieren oder löschen.
     if (before.indexDir !== this.settings.indexDir) await this.rebindIndexDir();
     this.emb.invalidate();
@@ -694,6 +699,9 @@ export class VaultRetrievalApp {
     // Prä-0.19-data.json trägt die Endpunkte als blanke URL-Strings (und noch älter als
     // Einzelfeld) — hier ehrlich getypt, migriert wird gleich darunter.
     await this.readSettings(await this.loadData() as StoredSettings);
+    // Die Vorgabe kennt die ausgeschlossenen Pfade der Person nicht mehr. In data.json, damit es auch auf den anderen Geräten gilt.
+    if (startedOver(this.plugin)) { this.settings.excludeUnconfirmed = true; await this.saveSettings(); }
+    this.pause.refresh();
     // Synchron mit dem ersten Listen-Eintrag starten, damit LiveIndexer und Embedder nie undefined sind;
     // das Auflösen des aktiven Endpoints folgt asynchron am Ende von onload.
     const e0 = this.hydratedEmbeddingEndpoints()[0] ?? { url: "" };
@@ -824,6 +832,7 @@ export class VaultRetrievalApp {
       this.smartApply = new SmartApply(
         {
           read: (p) => this.app.vault.adapter.read(p),
+          parseYaml,
           swap: (p, expected, next) => this.swapNoteText(p, expected, next),
           listTemplates: async () =>
             templateFilesUnder(this.app.vault.getMarkdownFiles().map(f => f.path), await this.templateFolder()),
@@ -1268,8 +1277,14 @@ export class VaultRetrievalApp {
     if (!cfg && findEndpointManager(this.app)) m = indexModel || this.embeddingModelInUse;
     // Fällt der gewählte Endpunkt aus (`strictChoice`), sagt eine Meldung je Grund warum; Suche und Index melden sonst nur „nicht erreichbar“.
     const why = !cfg && r.source.kind === "manager" && r.source.reason !== undefined && r.source.reason !== "no-endpoint" ? r.source.reason : null;
-    if (why !== null && why !== this.shownEmbeddingFailure) new Notice(managerErrorText(resolveLlmConnectionStrings({ lang: getLang() }), why), 8000);
-    this.shownEmbeddingFailure = why;
+    // Antwortet nur der Server eines Endpunkts nicht, nennt die Meldung ihn und nicht den Manager.
+    const down = why === null ? undefined : r.source.downUrl;
+    const failure = why === null ? null : down === undefined ? why : `${why} ${down}`;
+    if (why !== null && failure !== this.shownEmbeddingFailure && this.settings.endpointNotices) {
+      const strings = resolveLlmConnectionStrings({ lang: getLang() });
+      new Notice(down === undefined ? managerErrorText(strings, why) : t("main.endpointDown", publicUrl(down).url), 8000);
+    }
+    this.shownEmbeddingFailure = failure;
     if (!cfg && !findEndpointManager(this.app)) {
       const rows = this.hydratedEmbeddingEndpoints();
       const fits = rows.find((row) => rowModel(row) !== "" && embeddingModelMatchesIndex(rowModel(row), indexModel)) ?? rows[0];
@@ -1365,7 +1380,7 @@ export class VaultRetrievalApp {
     // Lokal heißt aufgelöst erreichbar (die Verbindung pingt jede Zeile). Der Manager nennt auch einen
     // nicht erreichbaren Endpunkt: der zählt erst nach der Probe als aktiv.
     const active = cfg !== null
-      && (r.kind === "local" || (await probeModelList(cfg)).status.reachable);
+      && (r.kind === "local" || (await probeSource(r))?.status.reachable === true);
     if (gen !== this.chatReconnectGen) return;
     this.activeChatEndpoint = active && cfg ? normalizeEndpoint(cfg.url) : null;
     this.chatResolvedHook?.();
@@ -1393,16 +1408,13 @@ export class VaultRetrievalApp {
     return {
       family: () => this.familyFor(modelOf(), llmOf()),
       backend: () => llmOf().source().backend,
-      current: () => thinkingFor(this.settings.request, mode),
+      current: () => thinkingFor(this.settings.request, mode, llmOf().thinkingContext(modelOf())),
       onLevel: () => onLevelFor(this.settings.request, mode),
       setLevel: async (level) => {
-        const next = structuredClone(this.settings.request);
-        next.thinking[mode] = level;
-        if (level !== "off") next.lastOnLevel[mode] = level;
-        await this.saveRequestSettings(next);
+        await this.saveRequestSettings(withThinkingLevel(structuredClone(this.settings.request), mode, level, llmOf().thinkingContext(modelOf())));
       },
       // „denkt vermutlich immer“ (Namens-Heuristik aus code-kit, Text aus dem Kit).
-      hint: () => (thinkToggleState(modelOf(), thinkingFor(this.settings.request, mode) === "off", this.familyFor(modelOf(), llmOf())).hint === "alwaysGuess"
+      hint: () => (thinkToggleState(modelOf(), thinkingFor(this.settings.request, mode, llmOf().thinkingContext(modelOf())) === "off", this.familyFor(modelOf(), llmOf())).hint === "alwaysGuess"
         ? thinkingAlwaysGuessHint(getLang()) : undefined),
       // Wirkungslos in der Modellzeile (Kit 0.73.0: sie zeigt die Stufen immer als Dropdown); der gespeicherte Schlüssel `request.levelPickerInChat` bleibt in den Daten.
       levelPicker: () => false,
@@ -1570,6 +1582,13 @@ export class VaultRetrievalApp {
     return this.smartApplyModelChoice() || (route.own ? route.llm.modelInUse() : this.chatModelInUse);
   }
 
+  /** Die Namen des Modells, mit dem Smart Apply arbeitet (für das Modellprofil): erst der gewählte, dann der gesendete. */
+  smartApplyModelNames(): string[] {
+    const llm = this.smartApplyRoute().llm;
+    const sent = llm.thinkingContext(this.smartApplyModelInUse).model ?? "";
+    return sent === "" ? [] : [this.smartApplyModelInUse || llm.source().model, sent];
+  }
+
   /** Embedding-Modell des geladenen Index — für den Modell-Guard der Einstellungs-UI.
    *  Getter statt öffentlichem `index`: die UI braucht genau diesen String, nicht den Index
    *  (VaultRagPluginHost soll eine schmale Vertragsfläche bleiben). */
@@ -1593,11 +1612,16 @@ export class VaultRetrievalApp {
 
   /** Embedder-Reachability mit EINEM Re-Resolve-Retry: aktiven pingen; schlägt fehl,
    *  einmal die Fallback-Liste neu auflösen und erneut pingen. Kein Loop.
-   *  Public, weil der Settings-Tab denselben Check nutzt (keine Logik-Dopplung). */
-  async embedderReady(): Promise<boolean> {
+   *  Public, weil der Settings-Tab denselben Check nutzt (keine Logik-Dopplung). Ob gerade eingebettet werden darf, sagt {@link embedderReady}. */
+  async embedderAnswers(): Promise<boolean> {
     if (await this.embedderPing()) return true;
     await this.emb.resolve({ force: true });   // nicht `resolveAndReconnectEmbedder()`: jede Suche bei stummem Server höbe sonst den wachsenden Abstand des Drains auf
     return this.embedderPing();
+  }
+
+  /** Darf ein Lauf jetzt einbetten? Solange die ausgeschlossenen Pfade nicht bestätigt sind, nein, auch wenn der Endpunkt antwortet: kein Lauf soll jetzt seine Pfade sammeln und an der Pause warten, sie sollen erst nach der Bestätigung feststehen. */
+  private async embedderReady(): Promise<boolean> {
+    return this.settings?.excludeUnconfirmed !== true && this.embedderAnswers();
   }
 
   /** Antwortet der aufgelöste Embedding-Endpunkt? Verschärft: 200 allein genügt nicht — `probeEndpoint` verlangt
@@ -1659,7 +1683,21 @@ export class VaultRetrievalApp {
         return false;
       }
       this.settings.indexDir = target;
-      await this.saveSettings();
+      // Der alte Ordner wird gleich gelöscht. Ein verlorenes Schreiben wirft in Obsidian nicht: Ohne Zurücklesen zeigte der nächste Start auf den gelöschten Ordner, und alles müsste neu eingebettet werden.
+      try {
+        await saveDataOrThrow(this.plugin, () => this.stored(), {
+          // Ein Schalter, der während des Schreibens gespeichert wurde, trägt den neuen Ordner schon mit.
+          kept: (found) => (found as { indexDir?: unknown } | null)?.indexDir === target,
+          // Nur den eigenen Wert zurück: gilt inzwischen ein Stand vom anderen Gerät, bleibt er.
+          undo: () => { if (this.settings.indexDir === target) this.settings.indexDir = oldDir; },
+        });
+      } catch (e) {
+        if (!(e instanceof SettingsNotSaved)) throw e;
+        // Zum Löschen der Kopie nur raten, wenn die Datei sie nachweislich nicht nennt.
+        new Notice(t(e.takenBack ? "main.indexMoveNotSaved" : "main.indexMoveUnchecked", this.settings.indexDir, target), 0);
+        return false;
+      }
+      this.afterSave();
       this.liveIndexer = new LiveIndexer(trackOwnWrites(this.app.vault.adapter, (p) => this.adoptOwnIndexWrite(p)), target, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
       await this.loadIndex();
       this.refreshIndexFolderHiding();
@@ -1838,7 +1876,9 @@ export class VaultRetrievalApp {
   async runTransform(def: TransformDef, instruction?: string): Promise<void> {
     const cap = this.lastCapture;
     if (!cap || !canRun(this.lastReadiness)) { new Notice(readinessMessage(this.lastReadiness)); return; }
-    if (!(await this.captureStillThere(cap))) { new Notice(t("main.selectionChangedReselect")); return; }
+    try {
+      if (!(await this.captureStillThere(cap))) { new Notice(t("main.selectionChangedReselect")); return; }
+    } catch (e) { new Notice(errorMessage(e)); return; }   // Obsidian lädt oder sichert die Notiz noch: der Text nennt sie
 
     // Umgebende Leerzeichen nicht in den Transform geben, beim Zurückschreiben wieder anfügen.
     const { lead, core, trail } = splitSelectionAffix(cap.text);
@@ -1846,7 +1886,7 @@ export class VaultRetrievalApp {
     if (def.kind === "mechanical") {
       const result = def.run(core);
       if (result == null) { new Notice(t("main.transformDoesNotFit", transformLabel(def))); return; }
-      await this.writeSelection(cap, lead + result + trail);
+      await this.writeSelection(cap, lead + result + trail, false);
       return;
     }
 
@@ -1868,7 +1908,7 @@ export class VaultRetrievalApp {
       stream: async (onToken, signal, onReset) => {
         const model = this.reformatModelAt(endpointKeyOf(await this.llm.resolve()));   // je Lauf: Bei „Neu generieren“ kann ein anderer Endpunkt antworten
         const turnId = newTurnId();   // eine Rückfrage zum Diagramm gehört zum selben Durchgang
-        return runReformat({
+        const out = await runReformat({
           original: core, restore: prot.restore, messages, signal, onToken,
           check: def.id === "to-mermaid" ? await createMermaidCheck() : null,
           onContentReset: () => { onReset?.(t("reformatPreview.mermaidRetry")); },
@@ -1881,10 +1921,15 @@ export class VaultRetrievalApp {
             trace: { feature: `reformat:${def.id}`, app: this.app, contextPaths: [cap.path], promptTemplate, turnId },
           }),
         });
+        // Die Vorschau zeigt, was `writeSelection` schreibt: derselbe Schutz an derselben Stelle, ein zweiter Durchgang ändert nichts mehr.
+        // Ist die Notiz inzwischen weg oder die Stelle geändert, bleibt die Antwort zum Kopieren da; schreiben lässt sie sich dann nicht.
+        const note = await readNoteText(obsidianWritePorts(this.app), cap.path).catch(() => "");
+        const { before, after } = aroundSelection(note, cap) ?? { before: "", after: "" };
+        return { ...out, text: quietNote(out.text, core, parseYaml, { before: before + lead, after: trail + after }) };
       },
       onApply: (result) => {
         // acceptPanel prüft erneut: zwischen Öffnen des Modals und „Anwenden" kann editiert worden sein.
-        void this.writeSelection(cap, lead + result + trail);
+        void this.writeSelection(cap, lead + result + trail, true);
       },
     }).open();
   }
@@ -2139,6 +2184,7 @@ export class VaultRetrievalApp {
   /** Ein anderes Gerät kann die Datei ersetzt haben, während Obsidian hier zu war. Was dadurch fehlt oder veraltet ist, steht oft noch in einer Sicherung dieses Geräts und kommt von dort
    *  ohne neue Einbettung zurück. Gibt die Zahl der Zeilen zurück. */
   private async recoverRowsFromBackups(): Promise<number> {
+    if (this.pause.isHeld()) return 0;   // eine Sicherung kann Notizen tragen, die inzwischen ausgeschlossen waren
     let recovered = 0;
     const enough = (): boolean => { const o = this.outdatedNotes(); return o.missing.length + o.changed.length <= MERGE_WRITE_BACK; };
     if (enough()) return 0;
@@ -2487,8 +2533,9 @@ export class VaultRetrievalApp {
 
   /** Smart Apply tauscht den Text einer Nutzernotiz atomar (Prüfung im selben Zug wie das Schreiben), nie mit `adapter.read` + `adapter.write`. */
   private async swapNoteText(path: string, expected: string, next: string): Promise<boolean> {
-    const r = await swapNote(obsidianWritePorts(this.app), path, expected, next);
-    if (r.kind === "error") throw r.reason === "busy" ? r.error : new Error(r.reason);
+    const r = await swapConfirmed(obsidianWritePorts(this.app), path, expected, next);
+    if (r.kind === "error") throw r.reason === "not-found" ? new Error(t("integrator.reason.not-found")) : r.error instanceof Error ? r.error : new Error(errorMessage(r.error));
+    if (r.kind !== "stale" && !r.persisted) throw new NoteNotSavedError(path);
     return r.kind !== "stale";
   }
 
@@ -2505,7 +2552,11 @@ export class VaultRetrievalApp {
       this.integratorStore.markStale(path); await this.saveIntegratorStore();
       return { kind: "stale" };
     }
-    if (r.kind === "error") return { kind: "error", reason: r.reason };
+    if (r.kind === "error") {
+      // Der Link steht schon im Editor: Der zweite Klick sichert ihn, statt an der eigenen Änderung „veraltet“ zu melden.
+      if (r.reason === "not-saved" && this.integratorStore.get(path)?.noteHash === expectHash) { this.integratorStore.updateHash(path, djb2(r.content)); await this.saveIntegratorStore(); }
+      return { kind: "error", reason: r.reason };
+    }
     this.integratorStore.resolve(path, target, "accepted");
     // Der Text hat sich durch UNS geaendert: der naechste Klick auf derselben Karte darf nicht
     // als stale gelten. Hash auf den geschriebenen Stand setzen — aber nur am Vorschlag, gegen den geschrieben
@@ -2523,8 +2574,8 @@ export class VaultRetrievalApp {
     const r = await applyLinkAtomic(obsidianWritePorts(this.app), {
       path, expectHash: noteHash ?? null, hash: djb2, compute: (text) => this.writeLinkInto(text, target),
     });
-    // Der Vertrag der Plugin-API kennt „beschäftigt“ nicht; für den Aufrufer ist es dasselbe wie ein gescheitertes Schreiben.
-    if (r.kind === "error") return { ok: false, reason: r.reason === "busy" ? "write-failed" : r.reason };
+    // Der Vertrag der Plugin-API kennt „beschäftigt“, „nicht gesichert“ und „nicht UTF-8“ nicht; für den Aufrufer ist es dasselbe wie ein gescheitertes Schreiben.
+    if (r.kind === "error") return { ok: false, reason: r.reason === "busy" || r.reason === "not-saved" || r.reason === "not-utf8" ? "write-failed" : r.reason };
     if (r.kind === "stale") return { ok: false, reason: "stale" };
     return { ok: true, changed: r.kind === "written" };
   }
@@ -2544,7 +2595,7 @@ export class VaultRetrievalApp {
     } else {
       const r = await this.acceptLink(card.notePath, link.path);
       if (r.kind === "stale") new Notice(t("integrator.reason.stale"));
-      else if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey, card.notePath)); }
+      else if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey, noteName(card.notePath))); }
       else new Notice(t("integrator.next.accepted", names));
     }
     this.integratorPanel?.refresh();
@@ -2558,16 +2609,25 @@ export class VaultRetrievalApp {
     if (!card || card.links.length === 0) { new Notice(t("integrator.next.none")); return; }
     const targets = card.links.map(l => l.path);
     let done = 0;
+    let refused = false;
     for (const target of targets) {
       // Währenddessen in der Ansicht abgelehnt oder angenommen: nicht noch einmal anfassen.
       if (!this.integratorStore.get(card.notePath)?.links.some(l => l.path === target)) continue;
       if (action === "reject") { await this.rejectLink(card.notePath, target); done++; continue; }
       const r = await this.acceptLink(card.notePath, target);
       if (r.kind === "stale") { new Notice(t("integrator.reason.stale")); break; }
-      if (r.kind === "error") { const reasonKey = `integrator.reason.${r.reason}`; new Notice(t(reasonKey, card.notePath)); continue; }
+      if (r.kind === "error") {
+        const reasonKey = `integrator.reason.${r.reason}`;
+        new Notice(t(reasonKey, noteName(card.notePath)));
+        refused = true;
+        // Der Grund liegt an der Notiz, nicht am Link: Jeder weitere wartete ebenso lang und meldete dasselbe.
+        if (noteRefuses(r.reason)) break;
+        continue;
+      }
       done++;
     }
-    new Notice(t(action === "accept" ? "integrator.all.accepted" : "integrator.all.rejected", String(done), card.notePath));
+    // Kein „angenommen: 0“ hinter der Meldung, warum nichts geschrieben wurde.
+    if (done > 0 || !refused) new Notice(t(action === "accept" ? "integrator.all.accepted" : "integrator.all.rejected", String(done), card.notePath));
     this.integratorPanel?.refresh();
   }
 
@@ -2718,7 +2778,7 @@ export class VaultRetrievalApp {
    *  schreibt nicht: der Index-Ordner ist gesynct, sein Stand dort kann hinter dem des Desktops liegen, und ein Schreibvorgang von dort ginge als Rückschritt an alle Geräte
    *  (`.claude/rules/index-heilung.md`, `wait-for-sync`). Die Zeile bleibt dann stehen, bis der Desktop sie abräumt. */
   private async mayWriteIndexWithoutEmbedder(): Promise<boolean> {
-    return !Platform.isMobile || (await this.embedderReady());
+    return !Platform.isMobile || (await this.embedderAnswers());
   }
 
   private async handleDelete(path: string): Promise<void> {
@@ -3119,6 +3179,7 @@ export class VaultRetrievalApp {
 
   /** Der Voll-Reindex für Befehl und Knopf: meldet eine Abweisung und kehrt erst am Ende des Laufs zurück. `true`: ein Lauf wurde gestartet. */
   async reindexVault(): Promise<boolean> {
+    if (this.settings?.excludeUnconfirmed === true && !(await this.confirmExclusions())) return false;
     if (this.pause.isPaused()) new Notice(t("main.embedderPaused"));   // der Lauf wartet an der Gruppengrenze, bis es weitergeht
     const start = await this.startReindex(true);
     if (!start.started) {
@@ -3433,6 +3494,7 @@ export class VaultRetrievalApp {
   /** Delta-Reindex: nur im Vault vorhandene, aber nicht indizierte Notizen nachziehen. */
   /** Zieht die fehlenden Notizen nach. Während eines Voll-Reindex oder eines anderen Nachzugs meldet er das und tut nichts. */
   async healVault(): Promise<void> {
+    if (this.settings?.excludeUnconfirmed === true && !(await this.confirmExclusions())) return;
     if (this.reindexSlot.running()) { new Notice(t("main.healBlockedByReindex")); return; }
     const run = this.healSlot.begin();
     if (!run) { new Notice(t("main.healAlreadyRunning")); return; }
@@ -3597,8 +3659,39 @@ export class VaultRetrievalApp {
 
   /** Pause setzen oder beenden. Ein gesperrter Speicher meldet sich als Notice (Folge wäre nur Last, kein Datenverlust). */
   setEmbeddingPaused(paused: boolean): void {
+    if (!paused && this.pause.isHeld()) {
+      void this.confirmExclusions().then((ok) => { if (ok && this.pause.isPaused()) this.setEmbeddingPaused(false); this.settingTab?.update(); });
+      return;
+    }
     try { this.pause.setPaused(paused); }
     catch (e) { if (e instanceof EmbeddingPauseStorageError) new Notice(t("pause.storageUnavailable")); else throw e; }
+  }
+
+  /** Die ausgeschlossenen Pfade sind verloren (`excludeUnconfirmed`): zeigt die jetzt ausgeschlossenen Pfade und lässt sie bestätigen. Erst ein Ja gibt das Einbetten frei. Sofort `true`, wenn nichts offen ist. */
+  private async confirmExclusions(): Promise<boolean> {
+    if (!this.pause.isHeld()) return true;
+    this.exclusionsAsked ??= this.askExclusions().finally(() => { this.exclusionsAsked = null; });
+    if (!(await this.exclusionsAsked) || this.unloaded) return false;
+    this.settings.excludeUnconfirmed = false;
+    await this.saveSettings();
+    this.pause.refresh();
+    return true;
+  }
+
+  /** Fragt, bis das Ja zu den Pfaden gehört, die dann gelten: Kommen während der Frage Einstellungen von einem anderen Gerät an, zeigt ein neues Fenster deren Pfade. */
+  private async askExclusions(): Promise<boolean> {
+    const list = (): string => this.settings.exclude.filter((p) => p.trim() !== "").join(", ");
+    for (;;) {
+      const shown = list();
+      const yes = await confirmAction(this.app, {
+        title: t("confirm.exclusions.title"),
+        message: [shown !== "" ? t("confirm.exclusions.list", shown) : t("confirm.exclusions.none"), t("confirm.exclusions.why")],
+        confirmLabel: t("confirm.exclusions.confirm"),
+        cancelLabel: t("confirm.exclusions.cancel"),
+        warning: false,
+      });
+      if (!yes || this.unloaded || !this.pause.isHeld() || list() === shown) return yes;
+    }
   }
 
   /** Die Pause hat sich geändert (hier oder in einem anderen Vault-Fenster): Statusleiste, Panels, Nachziehen beim Fortsetzen. */
@@ -3717,7 +3810,7 @@ export class VaultRetrievalApp {
   private hasSecret(id: string): boolean {
     try { return id !== "" && (this.mcpSecretStore()?.get(id) ?? "") !== ""; } catch { return true; }
   }
-  private mcpSecretStore() { return secretStorageAvailable(this.app) ? obsidianSecretStore(this.app) : null; }
+  private mcpSecretStore() { return secretStorageAvailable(this.app) ? this.deviceSecrets.store : null; }
   /** Legt ein Token in den Schlüsselbund und merkt, was die Datei tragen darf (nie das Token, solange er es hält). */
   private storeMcpToken(token: string): void {
     // Ein neues Token gehört der festen Kennung, die alte wird nicht mehr zurückgeholt.
@@ -3829,7 +3922,18 @@ export class VaultRetrievalApp {
 
   async saveSettings() {
     const functions = this.settings.functions;
-    await this.saveData({ ...this.settings, functions: functions ?? {}, ...smartApplyMirror(functions), mcpToken: this.mcpTokenInFile });
+    await this.saveData(this.stored());
+    this.afterSave(functions);
+  }
+
+  /** Was in `data.json` steht. */
+  private stored(): Record<string, unknown> {
+    const functions = this.settings.functions;
+    return { ...this.settings, functions: functions ?? {}, ...smartApplyMirror(functions), mcpToken: this.mcpTokenInFile };
+  }
+
+  /** `functions`: der Stand, der eben gespeichert wurde. */
+  private afterSave(functions = this.settings.functions): void {
     // Was jetzt auf der Platte steht, ist das Ziel eines Zurücksetzens (auch während eine frühere Wahl noch auflöst).
     for (const [id, state] of Object.entries(this.choiceWrites ?? {})) state.saved = functionChoice(functions, id);
     // Modell, Denkstufe und Endpunkt stehen in den Einstellungen: die Modellzeilen der offenen Hubs folgen jeder Änderung.

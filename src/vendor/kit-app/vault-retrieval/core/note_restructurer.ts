@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/core/note_restructurer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/core/note_restructurer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmAssignedValue, Confidence } from "./frontmatter";
 import type { ChatMessage } from "../obsidian/chat_client";
 import type { TemplateSpec } from "./template_matcher";
 import { t } from "../../../kit/i18n";
+import { listAllFences } from "../../../kit/fences";
 import { extractJsonCandidates } from "../../../kit/llm-json";
 
 export type { Confidence } from "./frontmatter";
@@ -36,15 +37,18 @@ export interface Assignment {
  *  Ergebnis waere zwangslaeufig leer — und saehe wie ein Modell-Versagen aus. */
 // `reasoning-consumed-budget` ist wie `output-truncated` ein Begleit-Befund und geht NICHT in
 // die hardOk-Formel ein (s. smart_apply.ts Step 18) — abgeschnitten ist nicht automatisch kaputt.
-export type CheckId = "assignment-parse" | "permutation" | "fm-roundtrip" | "fm-source" | "assemble" | "additions-target" | "output-truncated" | "reasoning-consumed-budget" | "template-no-sections";
+export type CheckId = "assignment-parse" | "permutation" | "fm-roundtrip" | "fm-source" | "assemble" | "additions-target" | "output-truncated" | "reasoning-consumed-budget" | "template-no-sections" | "fm-kept";
 export interface CheckResult { id: CheckId; ok: boolean; detail?: string }
 
 // ── splitBlocks ──────────────────────────────────────────────────────────────
 
 const HEADING_LINE_RE = /^#{1,6}\s+\S/;
 
+/** Die Absätze und Überschriften des Textes, jeder Zeichen für Zeichen. Ein Codeblock wird nie geteilt: Seine Leerzeilen und Kommentarzeilen (`# …`) trennen nichts. */
 export function splitBlocks(body: string): SourceBlock[] {
   const lines = body.split("\n");
+  const code = new Set<number>();
+  for (const f of listAllFences(body)) for (let i = f.openLine; i <= f.closeLine; i++) code.add(i);
   const raw: string[] = [];
   let buf: string[] = [];
   const flush = (): void => {
@@ -56,8 +60,10 @@ export function splitBlocks(body: string): SourceBlock[] {
       buf = [];
     }
   };
-  for (const line of lines) {
-    if (HEADING_LINE_RE.test(line)) {
+  for (const [i, line] of lines.entries()) {
+    if (code.has(i)) {
+      buf.push(line);
+    } else if (HEADING_LINE_RE.test(line)) {
       flush();
       raw.push(line);          // preserve verbatim — no .trim()
     } else if (line.trim() === "") {
@@ -118,13 +124,24 @@ export function reconcileAdditions(tpl: TemplateSpec, additions: Addition[]): { 
   return { kept, dropped };
 }
 
-export function assembleBody(
+/** Ein Stück des neuen Textes: ein Absatz der Notiz (`block`), eine Überschrift der Vorlage (`heading`, ihre Nummer) oder keins von beiden, dann eine Ergänzung oder ein fester Text. */
+export interface BodyPiece { text: string; block?: string; heading?: number }
+
+const PIECE_GAP = "\n\n";
+/** Der neue Text aus seinen Stücken. */
+export const joinPieces = (pieces: readonly BodyPiece[]): string => pieces.map((p) => p.text).join(PIECE_GAP) + "\n";
+
+export function assembleBody(tpl: TemplateSpec, a: Assignment, blocks: SourceBlock[], additions: Addition[] = [], auditTrail = false): string {
+  return joinPieces(assemblePieces(tpl, a, blocks, additions, auditTrail));
+}
+
+export function assemblePieces(
   tpl: TemplateSpec,
   a: Assignment,
   blocks: SourceBlock[],
   additions: Addition[] = [],
   auditTrail = false,
-): string {
+): BodyPiece[] {
   const byId = new Map(blocks.map(b => [b.id, b.text]));
   const assignedFor = new Map(a.sections.map(s => [s.heading, s.blocks]));
   const additionsFor = new Map<string, Addition[]>();
@@ -133,33 +150,57 @@ export function assembleBody(
     list.push(add);
     additionsFor.set(add.targetHeading, list);
   }
-  const parts: string[] = [];
-  for (const sec of tpl.sections) {
-    const hashes = "#".repeat(sec.level);
-    parts.push(`${hashes} ${sec.heading}`);
+  const pieces: BodyPiece[] = [];
+  for (const [heading, sec] of tpl.sections.entries()) {
+    pieces.push({ text: headingLine(sec), heading });
     const ids = assignedFor.get(sec.heading) ?? [];
-    const texts = ids.map(id => byId.get(id)).filter((t): t is string => typeof t === "string");
-    if (texts.length !== ids.length) {
+    const own = ids.flatMap((id): BodyPiece[] => { const text = byId.get(id); return text === undefined ? [] : [{ text, block: id }]; });
+    if (own.length !== ids.length) {
       const unknownIds = ids.filter(id => !byId.has(id));
       throw new Error(t("noteRestructurer.assemble.unknownBlockIds", unknownIds.join(", ")));
     }
-    const additionTexts = (additionsFor.get(sec.heading) ?? []).map(add =>
-      auditTrail ? `${add.text} %%erschlossen: ${add.confidence}%%` : add.text,
+    const added = (additionsFor.get(sec.heading) ?? []).map((add): BodyPiece =>
+      ({ text: auditTrail ? `${add.text} %%erschlossen: ${add.confidence}%%` : add.text }),   // i18n-exempt: fester Name in der Notiz, in jeder Sprache gleich
     );
-    const allTexts = [...texts, ...additionTexts];
-    parts.push(allTexts.length > 0 ? allTexts.join("\n\n") : EMPTY_SECTION_SENTINEL);
+    const all = [...own, ...added];
+    pieces.push(...(all.length > 0 ? all : [{ text: EMPTY_SECTION_SENTINEL }]));
   }
   if (a.unassigned.length > 0) {
-    parts.push(UEBRIG_HEADING);
-    const uebrigTexts: string[] = [];
+    pieces.push({ text: UEBRIG_HEADING });
     for (const id of a.unassigned) {
       const text = byId.get(id);
       if (text === undefined) throw new Error(t("noteRestructurer.assemble.unknownUnassignedId", id));
-      uebrigTexts.push(text);
+      pieces.push({ text, block: id });
     }
-    parts.push(uebrigTexts.join("\n\n"));
   }
-  return parts.join("\n\n") + "\n";
+  return pieces;
+}
+
+const headingLine = (sec: TemplateSpec["sections"][number]): string => `${"#".repeat(sec.level)} ${sec.heading}`;
+
+/** Woher der Text aus `pieces` kommt: `source` ist die Vorlage mit ihren Überschriften und darunter der Text der Notiz, `origin` nennt zu einem Abschnitt des neuen Textes die Stelle darin, `null` für alles, was nicht am Stück von dort
+ *  kommt (`quietPlaced`). `blocks` sind alle Absätze der Notiz in ihrer Reihenfolge. */
+export function pieceOrigin(pieces: readonly BodyPiece[], tpl: TemplateSpec, blocks: readonly SourceBlock[], body: string): { source: string; origin: (from: number, to: number) => number | null } {
+  let source = "";
+  const headings = tpl.sections.map((sec) => { source += PIECE_GAP; const at = source.length; source += headingLine(sec); return at; });
+  source += PIECE_GAP;
+  const byId = new Map<string, number>();
+  let next = source.length;
+  source += body;
+  // Zwischen zwei Absätzen stehen nur Leerzeilen, die erste Fundstelle ist deshalb die richtige.
+  for (const b of blocks) { const at = source.indexOf(b.text, next); if (at < 0) break; byId.set(b.id, at); next = at + b.text.length; }
+  source = `${source.slice(0, next)}\n`;   // endet wie der neue Text, damit ein Codeblock ohne Schluss am Ende der Notiz derselbe bleibt
+  // Der Zeilenumbruch davor gehört dazu: Er steht vor jedem Stück, hier wie dort.
+  let at = 0;
+  const places = pieces.map((p, i) => { const from = at - 1, to = at + p.text.length; at = to + PIECE_GAP.length; return { from, to: i === pieces.length - 1 ? to + 1 : to, was: p.block !== undefined ? byId.get(p.block) : p.heading !== undefined ? headings[p.heading] : undefined }; });
+  return {
+    source,
+    origin: (from, to) => {
+      let p: (typeof places)[number] | undefined;
+      for (const x of places) { if (x.from > from) break; p = x; }
+      return p?.was === undefined || to > p.to ? null : p.was - 1 + from - p.from;
+    },
+  };
 }
 
 // ── parseAssignment ──────────────────────────────────────────────────────────

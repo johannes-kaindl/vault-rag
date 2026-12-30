@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/cli_actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Aktionen des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, angemeldet über obsidian-kit `registerCliActions`).
  *
  *  Die Handler übersetzen nur: Parameter hinein, `CliOutcome` heraus. Gelesen wird über die Plugin-API v1 (`related`, `search`, `status`),
@@ -21,7 +21,7 @@ const LIMIT_MAX = 100;
 /** Was die Aktionen vom laufenden Plugin brauchen. Alles als Getter oder Aufruf: Index, Warteschlange und Modell wechseln zur Laufzeit. */
 export interface CliHost {
   api: Pick<VaultRetrievalApi, "status" | "search" | "related">;
-  pause: Pick<EmbeddingPause, "plan" | "setPaused">;
+  pause: Pick<EmbeddingPause, "plan" | "setPaused" | "isHeld">;
   /** Pfad der aktiven Notiz (nur Markdown), sonst null. */
   activeNotePath(): string | null;
   /** Die eingestellte Mindestähnlichkeit: gilt, wenn der Aufruf keine nennt. */
@@ -152,6 +152,10 @@ function pauseSwitch(host: CliHost, paused: boolean): CliAction {
       data: { paused, was_paused: changes ? !paused : paused, ...(queued === null ? {} : { queued_notes: queued }) },
     };
   };
+  /** Welche Pfade ausgeschlossen bleiben, bestätigt nur die Person, in der App. */
+  const checkConfirmed = (): void => {
+    if (!paused && host.pause.isHeld()) throw new CliActionError("refused", "the excluded paths were lost, and nobody has confirmed the current ones yet", "Check the excluded paths in the settings of the plugin, then resume embedding in Obsidian.");
+  };
   return {
     name: paused ? "pause" : "resume",
     description: paused
@@ -162,8 +166,9 @@ function pauseSwitch(host: CliHost, paused: boolean): CliAction {
     stateOnly: true,
     // Das Fortsetzen schreibt im Aufruf nur die Marke, gibt aber Arbeit frei, die im Index-Ordner schreibt: die Kit-Hilfe nennt den Ort in der Antwort.
     ...(paused ? {} : { writesTo: { description: "The index folder of the plugin settings: queued notes are embedded and a full reindex that was waiting goes on.", state: "index_folder" } }),
-    preview: () => answer(host.pause.plan(paused).changes, true),
+    preview: () => { checkConfirmed(); return answer(host.pause.plan(paused).changes, true); },
     run: () => {
+      checkConfirmed();
       const plan = host.pause.plan(paused);
       // Vor dem Schalten gebaut: das Fortsetzen leert die Warteschlange sofort.
       const done = answer(plan.changes, false);

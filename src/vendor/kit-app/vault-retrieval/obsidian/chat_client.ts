@@ -1,10 +1,10 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { fetchCapabilities, type Capabilities } from "../../../kit/capabilities";
 import { requestUrlCapabilityFetch } from "../../../kit-obsidian/backend-probe";
 import { parseLmStudioDetails, type LmStudioDetails } from "../../../kit/model-context";
 import type { ModeId } from "../../../kit/sampling-profiles";
-import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
+import { probeSource } from "../../../kit-obsidian/endpoint-probe";
 import { requestJson } from "../../../kit-obsidian/request";
 import { createSafeRedirectRequest } from "../../../kit-obsidian/safe-redirect-request";
 import { authHeaders, type EndpointConfig } from "../core/endpoint_config";
@@ -49,9 +49,8 @@ export class ChatClient {
 
   /** Erreichbarkeit + Klartext-Diagnose des aktiven Endpunkts. */
   async probe(): Promise<EndpointStatus> {
-    const cfg = await this.active();
-    if (!cfg) return { reachable: false, kind: "unknown", klartext: "" };
-    return (await probeModelList(cfg)).status;
+    // Über die Quelle: die Verbindungsart wählt die Kopfzeilen (ein Claude-Endpunkt nimmt `x-api-key`, keinen Bearer).
+    return (await probeSource(await this.llm.resolve()))?.status ?? { reachable: false, kind: "unknown", klartext: "" };
   }
 
   /** Boolean-Kurzform für Aufrufer, die nur Erreichbarkeit brauchen.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/core/stored_settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/core/stored_settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isRecord } from "../../../kit/is-record";
 import { parseNumeric } from "../../../kit/num";
 import { boolOr, isString, stringOr } from "../../../kit/read-value";
@@ -54,7 +54,7 @@ const presets: Reader<ReformatPreset[]> = (raw, partial) => {
 const READERS: { readonly [K in CheckedKey]: Reader<VaultRagSettings[K]> } = {
   k: number, minSim: number, debounceMs: number, chatK: number, contextCharBudget: number, smartApplyMaxTokens: number, linkK: number, linkMinSim: number, mcpPort: number,
   indexDir: text, chatSystemPrompt: text, templateDir: text, linkHeading: text, linkField: text,
-  hideIndexFolder: flag, enterSends: flag, allowObsidianLinks: flag, allowLocalImages: flag, smartApplyEnabled: flag, reformatPreview: flag, integratorEnabled: flag, mcpEnabled: flag,
+  hideIndexFolder: flag, enterSends: flag, allowObsidianLinks: flag, allowLocalImages: flag, smartApplyEnabled: flag, reformatPreview: flag, endpointNotices: flag, integratorEnabled: flag, mcpEnabled: flag, excludeUnconfirmed: flag,
   exclude: paths, integratorFolders: paths,
   reformatPresets: presets,
   chatInputPosition: among(["bottom", "top"]),

@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.171.1, src/pure/template-annotate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/template-annotate.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vorlagen-Annotator: je Überschrift eine `%%`-Anleitung, je Frontmatter-Schlüssel ein `# Kommentar` (der Vertrag, den Smart Apply aus einer Vorlage liest).
  *  Es wird nur eingefügt, nie ersetzt: {@link removeInsertions} ergibt byte-genau das Original (CRLF, BOM, Datei ohne Zeilenende). Vorhandene Anleitungen und Kommentare bleiben, dort kommt nichts hinzu.
  *  Die Kommentare sieht `parseFrontmatter` nur mit `{ comments: true }` getrennt vom Wert (so liest Smart Apply eine Vorlage). */
 import { firstJsonObject } from "./llm-json";
 import { listFences } from "./fences";
 import { locateFrontmatter, parseFrontmatter } from "./frontmatter";
+import { quietMarkdown } from "./quiet-code";
 
 export interface HeadingSlot { id: string; level: number; text: string; line: number }
 export interface KeySlot { name: string; line: number }
@@ -27,9 +28,9 @@ export function cleanSentence(raw: string): string {
     .replace(/\p{Surrogate}/gu, "") // ein halbes Zeichenpaar käme von der Platte als U+FFFD zurück
     .replace(/[\s\p{Cc}]+/gu, " ") // Leerraum und Steuerzeichen
     .replace(/%{2,}/g, "%")
-    .replace(/<%/g, "< %").replace(/%>/g, "% >") // Templater führte den Satz sonst als Code aus
+    .replace(/<%/g, "< %").replace(/%>/g, "% >") // die Zeichen `<%` und `%>` bleiben nicht zusammen stehen
     .trim();
-  return Array.from(flat).slice(0, MAX_SENTENCE).join("").trim();
+  return quietMarkdown(Array.from(flat).slice(0, MAX_SENTENCE).join("").trim());
 }
 
 /** Zeilen ohne `\n`; ein `\r` davor bleibt an der Zeile. `start` ist die Stelle im Text. */

@@ -1,11 +1,12 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/smart_apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // smart_apply.ts — Orchestrator for the Smart Apply feature. Pure-core, no obsidian import.
 import {
   parseFrontmatter,
-  serializeFrontmatter,
   mergeFrontmatter,
   diffFrontmatter,
+  rowsAsWritten,
   assertParseable,
+  valueEquals,
   FmRow,
   ParsedFrontmatter,
   FmAssignedValue,
@@ -26,6 +27,9 @@ import {
   reconcileAdditions,
   permutationCheck,
   assembleBody,
+  assemblePieces,
+  joinPieces,
+  pieceOrigin,
   CheckResult,
   SourceBlock,
   Addition,
@@ -38,6 +42,9 @@ import { t } from "../../../kit/i18n";
 import { isTruncated } from "../../../kit/sampling-profiles";
 import { newTurnId } from "./lab_client";
 import { errorMessage } from "../../../kit/error-message";
+import { FrontmatterRebuildError, rebuildFrontmatter } from "../../../kit/frontmatter-rebuild";
+import { quietPlaced } from "../../../kit/quiet-places";
+import type { ParseYaml } from "../../../kit/quiet-marks";
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -62,6 +69,8 @@ export interface SmartApplyDeps {
   /** `app`-Referenz nur für das llm-lab-Tracing (`readLabApi`) — obsidian-frei gehalten,
    *  deshalb `unknown` statt eines `App`-Imports (siehe `lab_client.ts`). */
   app: () => unknown;
+  /** Obsidians `parseYaml`: der Leser, der die geschriebene Notiz später liest. */
+  parseYaml: ParseYaml;
 }
 
 export interface SectionDiff {
@@ -110,6 +119,9 @@ export interface AssemblyContext {
   assignment: Assignment;
   blocks: SourceBlock[];
   additions: Addition[];
+  /** Die Notiz, wie sie vor dem Anwenden dasteht: ihre unveränderten Felder und ihre eigenen Abfragen bleiben, wie sie sind. */
+  note: string;
+  parseYaml: ParseYaml;
 }
 
 /**
@@ -132,22 +144,27 @@ export function defaultSelection(ctx: AssemblyContext): ApplySelection {
 
 /**
  * Pure re-assembler: rebuilds the proposed note text from a granular selection, without
- * another LLM call. Composes mergeFrontmatter → serializeFrontmatter + assembleBody.
+ * another LLM call. Composes mergeFrontmatter → rebuildFrontmatter + assemblePieces.
+ *
+ * Was das Modell liefert, bleibt Text: Feldwerte gehen durch `rebuildFrontmatter`, der Text darunter durch `quietPlaced`. Eigenes ist, was aus der Notiz oder aus der Vorlage kommt, auch an einem neuen Platz.
  */
 export function assembleProposedText(ctx: AssemblyContext, sel: ApplySelection, auditTrail: boolean): string {
   const merged = mergeFrontmatter(ctx.tpl.keys, ctx.tpl.fmDefaults, ctx.original, ctx.assignment.frontmatter, {
     acceptInferred: sel.inferredKeys,
     auditTrail,
   });
-  const fmText = serializeFrontmatter(merged.data, merged.order);
-  const body = assembleBody(
+  const isNew = (key: string): boolean => ![ctx.original.data[key], ctx.tpl.fmDefaults[key]].some((own) => own !== undefined && valueEquals(own, merged.data[key]));
+  const foreign = merged.order.filter((key) => ctx.assignment.frontmatter[key]?.value === merged.data[key] && isNew(key));
+  const fmText = rebuildFrontmatter(ctx.note, merged, foreign, ctx.parseYaml);
+  const pieces = assemblePieces(
     ctx.tpl,
     ctx.assignment,
     ctx.blocks,
     ctx.additions.filter((a) => sel.additionIds.has(a.id)),
     auditTrail,
   );
-  return fmText + body;
+  const { source, origin } = pieceOrigin(pieces, ctx.tpl, ctx.blocks, ctx.original.body);
+  return fmText + quietPlaced(joinPieces(pieces), source, origin, { keep: "", around: { before: fmText, after: "" } });
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
@@ -228,7 +245,7 @@ export class SmartApply {
     // war von einem Modell-Versagen nicht zu unterscheiden und wurde als solches fehlgedeutet.
     if (tpl.sections.length === 0) {
       const emptyAssignment: Assignment = { version: 1, sections: [], unassigned: [], frontmatter: {} };
-      const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: emptyAssignment, blocks, additions: [] };
+      const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: emptyAssignment, blocks, additions: [], note: originalText, parseYaml: this.deps.parseYaml };
       return {
         notePath,
         templatePath,
@@ -303,7 +320,7 @@ export class SmartApply {
         ...truncationCheck(),
       ];
       const emptyAssignment: Assignment = { version: 1, sections: [], unassigned: [], frontmatter: {} };
-      const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: emptyAssignment, blocks, additions: [] };
+      const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: emptyAssignment, blocks, additions: [], note: originalText, parseYaml: this.deps.parseYaml };
       return {
         notePath,
         templatePath,
@@ -410,7 +427,7 @@ export class SmartApply {
       };
       const checks: CheckResult[] = [parseCheck, permCheck, fmRoundtripCheck, fmSourceCheck, ...truncationCheck()];
       if (additionsTargetCheck !== null) checks.push(additionsTargetCheck);
-      const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: cleanedAssignment, blocks, additions };
+      const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: cleanedAssignment, blocks, additions, note: originalText, parseYaml: this.deps.parseYaml };
       return {
         notePath,
         templatePath,
@@ -431,18 +448,13 @@ export class SmartApply {
       };
     }
 
-    // Step 13: assemble body
-    let newBody: string;
+    // Step 13: does the body assemble? The text itself is built in step 19.
     let assembleError: string | null = null;
     try {
-      newBody = assembleBody(tpl, cleanedAssignment, blocks);
+      assembleBody(tpl, cleanedAssignment, blocks);
     } catch (err) {
       assembleError = errorMessage(err);
-      newBody = originalParsed.body;
     }
-
-    // Step 14: build proposed text
-    const proposedText = serializeFrontmatter(mergedFm.data, mergedFm.order) + newBody;
 
     // Step 15: diff frontmatter
     const fmRows = diffFrontmatter(originalParsed, mergedFm);
@@ -495,18 +507,24 @@ export class SmartApply {
     // Step 19: build the AssemblyContext (Task 7 seam) + its default granular selection,
     // and re-derive proposedText from it — this is now the SOLE source of truth for the
     // preview text (mode-aware: additions/inferred FM only ever reach it when kept above).
-    // Only attempted when hardOk, matching the previous "else originalText" fallback;
-    // guarded further with try/catch as defense-in-depth (kept additions/valid ids are
-    // already guaranteed above, so this should not throw in practice).
-    const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: cleanedAssignment, blocks, additions };
+    // Only attempted when hardOk; otherwise, and when a property of the note could not be kept, the text stays the original one.
+    const assembly: AssemblyContext = { tpl, original: originalParsed, assignment: cleanedAssignment, blocks, additions, note: originalText, parseYaml: this.deps.parseYaml };
     const selection = defaultSelection(assembly);
     let finalProposedText = originalText;
+    let rows = fmRows;
+    let writable = hardOk;
     if (hardOk) {
       try {
         finalProposedText = assembleProposedText(assembly, selection, false);
-      } catch {
-        // Defensive fallback to the legacy (additions-less) computation — should not trigger.
-        finalProposedText = proposedText;
+        // Verglichen wird mit allen Vorschlägen: ein nicht angekreuzter ist keine Änderung, muss sich aber ankreuzen lassen.
+        rows = rowsAsWritten(fmRows, originalText, assembleProposedText(assembly, { ...selection, inferredKeys: new Set(Object.keys(cleanedAssignment.frontmatter)) }, false));
+      } catch (err) {
+        // Nichts schreiben: Ein Feld der Notiz stünde danach anders da, ohne dass es jemand wollte. Die Prüfung nennt es.
+        writable = false;
+        finalProposedText = originalText;
+        checks.push(err instanceof FrontmatterRebuildError
+          ? { id: "fm-kept", ok: false, detail: t("smartApply.check.fieldsWouldChange", err.fields.join(", ")) }
+          : { id: "assemble", ok: false, detail: t("smartApply.check.assembleFailed", errorMessage(err)) });
       }
     }
 
@@ -516,12 +534,12 @@ export class SmartApply {
       type: tpl.type,
       originalText,
       proposedText: finalProposedText,
-      fmRows,
+      fmRows: rows,
       sectionDiff,
       unassigned,
       detection: { source: detection.source, confidence: detection.confidence },
       checks,
-      hardOk,
+      hardOk: writable,
       reasoning,
       mode,
       additions,

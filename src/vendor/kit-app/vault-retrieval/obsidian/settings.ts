@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
+import { adoptProfileSettingName, applyAdoptProfileSetting, canAdoptProfile, type AdoptProfileOptions } from "../../../kit-obsidian/adopt-profile";
 import { errorMessage } from "../../../kit/error-message";
 import type { LmStudioDetails } from "../../../kit/model-context";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
@@ -69,6 +70,8 @@ export interface VaultRagPluginHost {
   /** Verbindung, Client und „eigener Endpunkt?“ für Smart Apply (die Modell-Auswahl im Tab lädt die Liste dieses Endpunkts). */
   smartApplyModelChoice(): string;
   setSmartApplyModel(model: string): Promise<void>;
+  /** Der gesendete Name des Smart-Apply-Modells (für „Ins Modellprofil übernehmen“); leer, solange keines feststeht. */
+  smartApplyModelNames(): string[];
   followChatForSmartApply(): Promise<void>;
   smartApplyUnavailable(reason: string): string;
   smartApplyRoute(): { llm: LlmConnection; client: ChatClient; own: boolean };
@@ -94,7 +97,7 @@ export interface VaultRagPluginHost {
   refreshReformatTransforms(): void;
   resolveAndReconnectEmbedder(): Promise<void>;
   resolveAndReconnectChat(): Promise<void>;
-  embedderReady(): Promise<boolean>;
+  embedderAnswers(): Promise<boolean>;
   setStatusBarVisible(visible: boolean): void;
   embeddingPaused(): boolean;
   setEmbeddingPaused(paused: boolean): void;
@@ -285,6 +288,16 @@ export class VaultRagSettingTab extends PluginSettingTab {
     refreshSettingsTab(this);
   }
 
+  /** „Ins Modellprofil übernehmen“: die Antwortlänge von Smart Apply, sobald sie von der Vorgabe abweicht. */
+  private adoptOptions(): AdoptProfileOptions {
+    return {
+      app: this.app,
+      lang: getLang(),
+      models: () => this.plugin.smartApplyModelNames(),
+      values: () => (this.plugin.settings.smartApplyMaxTokens === DEFAULT_SETTINGS.smartApplyMaxTokens ? {} : { maxTokens: this.plugin.settings.smartApplyMaxTokens }),
+    };
+  }
+
   getSettingDefinitions(): SettingDefinitionItem[] {
     return settingsOverviewDefinitions({
       help: { repo: "vault-rag", lang: getLang() }, areas: this.areas(), lang: getLang(),
@@ -415,7 +428,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
     ];
   }
 
-  /** Darstellung: die Statusleiste über den Kit-Eintrag (D3), der Schalter ruft `setStatusBarVisible`. */
+  /** Darstellung: die Statusleiste über den Kit-Eintrag (D3), der Schalter ruft `setStatusBarVisible`; dazu die Meldung bei Ausfall des Endpunkts. */
   private appearanceItems(): SettingDefinitionItem[] {
     return [
       statusBarSettingDefinition({
@@ -423,6 +436,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
         onChange: async (on) => { this.plugin.settings.showStatusBar = on; await this.plugin.saveSettings(); this.plugin.setStatusBarVisible(on); },
         strings: { lang: getLang() },
       }),
+      { name: t("settings.endpointNotices.name"), desc: t("settings.endpointNotices.desc"), control: { type: "toggle", key: "endpointNotices" } },
     ];
   }
 
@@ -586,6 +600,9 @@ export class VaultRagSettingTab extends PluginSettingTab {
       { name: t("settings.smartApply.maxTokens.name"),
         desc: t("settings.smartApply.maxTokens.desc"),
         control: { type: "number", key: "smartApplyMaxTokens", min: 512, max: 16384, step: 512, defaultValue: DEFAULT_SETTINGS.smartApplyMaxTokens } },
+      { name: adoptProfileSettingName(getLang()),
+        visible: () => canAdoptProfile(this.adoptOptions()),
+        render: (setting: Setting) => { applyAdoptProfileSetting(setting, this.adoptOptions()); } },
       { name: t("settings.smartApply.defaultMode.name"),
         desc: t("settings.smartApply.defaultMode.desc"),
         control: { type: "dropdown", key: "smartApplyDefaultMode",
@@ -664,7 +681,7 @@ export class VaultRagSettingTab extends PluginSettingTab {
     };
     render();
     // Status-Poll stützt sich auf dieselbe Reachability-Logik wie main.ts (ping → Re-Resolve → ping).
-    void this.plugin.embedderReady().then((ok: boolean) => { connected = ok; render(); });
+    void this.plugin.embedderAnswers().then((ok: boolean) => { connected = ok; render(); });
     const interval = window.setInterval(render, 2000);
     this.pollIntervals.push(interval);
     return () => { window.clearInterval(interval); };
@@ -959,6 +976,11 @@ export class VaultRagSettingTab extends PluginSettingTab {
       secretChange: kit.secretChange,
       secretClear: kit.secretClear,
       secretUnavailable: kit.secretUnavailable,
+      secretHeld: kit.secretHeld,
+      secretHeldDesc: kit.secretHeldDesc,
+      secretAllowHere: kit.secretAllowHere,
+      secretMissing: kit.secretMissing,
+      secretMissingDesc: kit.secretMissingDesc,
       // Freigabe „unverschlüsselt im Heimnetz“: Wortlaut des Kits.
       insecureHttp: kit.insecureHttp,
       insecureHttpDesc: kit.insecureHttpDesc,

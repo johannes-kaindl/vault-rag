@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ItemView, WorkspaceLeaf, type ViewStateResult } from "obsidian";
+import { letModEnterThrough } from "../../../kit-obsidian/mod-enter";
 import type { HubPanel, TabId } from "../core/hub_panel";
 import { buildHubInto, type HubController } from "../../../kit-obsidian/hub";
 import type { ModelBar } from "../../../kit-obsidian/model-bar";
@@ -26,6 +27,7 @@ export class VaultRetrievalView extends ItemView {
   getIcon(): string { return "layers"; }
 
   async onOpen(): Promise<void> {
+    letModEnterThrough(this);
     this.ctrl = buildHubInto(this.contentEl, this.panels, this.navState, { overflow: "menu", iconOnlyBelow: 400, lang: getLang() });
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.emitFileOpen()));
     this.registerEvent(this.app.workspace.on("file-open", () => this.emitFileOpen()));

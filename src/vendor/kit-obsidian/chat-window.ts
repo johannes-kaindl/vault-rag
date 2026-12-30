@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -151,7 +151,7 @@ export interface ChatWindowOptions {
   strings?: ChatWindowStringsOverride;
   /** Zusätzliche Klasse an der Wurzel — der Design-Scope des Consumers. */
   cls?: string;
-  /** Enter sendet (Default `true`); `false` kehrt um: Umschalt+Enter sendet, Enter macht eine neue Zeile. Cmd/Strg+Enter sendet immer. */
+  /** Enter sendet (Default `true`); `false` kehrt um: Umschalt+Enter sendet, Enter macht eine neue Zeile. Cmd/Strg+Enter sendet immer; dafür ruft die Ansicht in `onOpen` `letModEnterThrough` (`mod-enter`), sonst hält Obsidian die Taste an. */
   enterSends?: () => boolean;
   inputPosition?: () => "top" | "bottom";
   /** Kopfzeile des Fensters (Status, Tab-Leiste). Darf eine Abmeldung zurückgeben (seit 0.70.0): das Fenster ruft sie vor der nächsten Zeichnung
@@ -1176,7 +1176,7 @@ export const CHAT_WINDOW_CSS = `
 .okit-chat { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: var(--size-4-2); }
 .okit-chat-header:empty { display: none; }
 .okit-chat-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--size-4-3); }
-.okit-chat-round { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.okit-chat-round { display: flex; flex-direction: column; gap: var(--size-4-2); user-select: text; }
 .okit-chat-turn { display: flex; flex-direction: column; gap: var(--size-4-2); min-width: 0; }
 .okit-chat-turn.is-user {
   flex-direction: row; align-items: flex-start; justify-content: space-between; gap: var(--size-4-2);

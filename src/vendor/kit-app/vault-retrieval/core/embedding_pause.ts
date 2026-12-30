@@ -1,7 +1,9 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/core/embedding_pause.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/core/embedding_pause.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Pause-Schalter für Embeddings (Spec 2026-09-17/18, Entscheidungen E2–E7): gilt pro Rechner (localStorage, alle Vaults),
  *  überlebt Neustarts und hält JEDEN Embedding-Aufruf an. Obsidian-frei; der Speicher wird injiziert, damit der Kern in Node
- *  testbar bleibt. Pause ist eine Entscheidung, kein Fehler: Aufrufer zeigen `paused`, nie `offline`. */
+ *  testbar bleibt. Pause ist eine Entscheidung, kein Fehler: Aufrufer zeigen `paused`, nie `offline`.
+ *
+ *  Ein zweiter Grund (`held`) hält dieselben Stellen an, ohne im Speicher zu stehen: ausgeschlossene Pfade, die noch niemand bestätigt hat. `setPaused(false)` hebt ihn nicht auf. */
 
 import type { Embedder } from "../../../kit/embeddings-client";
 import { createSignal } from "../../../kit/typed-emitter";
@@ -31,17 +33,20 @@ export class EmbeddingPause {
   private readonly changed = createSignal<boolean>({ onListenerError: (e) => { console.error("[vault-rag] embedding pause listener", e); } });
   private last: boolean;
 
-  constructor(private readonly storage: PauseStorage | null) { this.last = this.read(); }
+  constructor(private readonly storage: PauseStorage | null, private readonly held: () => boolean = () => false) { this.last = this.isPaused(); }
 
   private read(): boolean {
     try { return this.storage?.getItem(EMBEDDING_PAUSE_KEY) === "1"; } catch { return false; }
   }
 
-  isPaused(): boolean { return this.read(); }
+  isPaused(): boolean { return this.held() || this.read(); }
+
+  /** Ruht es, bis die Person etwas bestätigt? Dann hebt das Fortsetzen allein die Pause nicht auf. */
+  isHeld(): boolean { return this.held(); }
 
   /** Was `setPaused(value)` ändern würde, ohne zu schreiben. Der Probelauf am CLI gibt den Plan aus, der echte Lauf führt genau ihn aus. */
   plan(value: boolean): PausePlan {
-    return { paused: value, changes: this.read() !== value };
+    return { paused: value, changes: this.isPaused() !== value };
   }
 
   /** Setzt oder löscht die Pause und meldet Änderungen an die Abonnenten. */
@@ -53,9 +58,9 @@ export class EmbeddingPause {
     this.refresh();
   }
 
-  /** Liest den Speicher neu (z. B. nach einem `storage`-Event eines anderen Fensters) und meldet eine Änderung. */
+  /** Fragt Speicher und `held` neu (z. B. nach einem `storage`-Event eines anderen Fensters) und meldet eine Änderung. */
   refresh(): void {
-    const now = this.read();
+    const now = this.isPaused();
     if (now === this.last) return;
     this.last = now;
     this.changed.emit(now);
@@ -67,7 +72,7 @@ export class EmbeddingPause {
 
   /** Löst sich auf, sobald nicht (mehr) pausiert ist — sofort, wenn es nicht pausiert ist. */
   whenResumed(signal?: AbortSignal): Promise<void> {
-    if (!this.read() || signal?.aborted) return Promise.resolve();
+    if (!this.isPaused() || signal?.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
       const done = (): void => { off(); signal?.removeEventListener("abort", done); resolve(); };
       const off = this.subscribe((paused) => { if (!paused) done(); });

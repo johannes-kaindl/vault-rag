@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/pure/retry-later.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/retry-later.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Gescheitertes später wieder versuchen, je Schlüssel mit eigenem, wachsendem Abstand: Was immer scheitert, fragt nicht pausenlos, und alles andere wartet nicht mit.
  *
  *  `state` beschreibt, worauf sich der Fehlschlag bezog (Stempel der Datei, Server, Modell). Passt er nicht mehr, gilt das Warten nicht, und der Abstand beginnt von vorn. */

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
@@ -11,6 +11,7 @@ import { buildModelBar, type ModelBar, type ModelBarConnection } from "../../../
 import type { TabId } from "../core/hub_panel";
 import type { ModelBarPanel } from "./hub_view";
 import type { ApplyMode } from "../core/note_restructurer";
+import { requestText } from "../core/request_text";
 import { buildReasoningBlock, buildStreamArea, type StreamArea } from "../../../kit-obsidian/stream-area";
 import { errorMessage } from "../../../kit/error-message";
 import { debounced } from "../../../kit/debounce";
@@ -60,6 +61,8 @@ const CHANGE_ICON: Record<FmChange, string> = {
 
 // Form (Symbol) trägt die Bedeutung, nicht nur Farbe — lesbar auch bei Farbsehschwäche.
 const CONF_SYMBOL: Record<Confidence, string> = { hoch: "●", mittel: "◐", niedrig: "○" };
+/** Die gespeicherten Namen sind deutsch und bleiben es; angezeigt wird die Sprache der Oberfläche. */
+const CONF_LEVEL: Record<Confidence, string> = { hoch: "high", mittel: "medium", niedrig: "low" };
 
 export const MODE_LABELS: { id: ApplyMode; labelKey: string }[] = [
   { id: "deterministisch", labelKey: "smartApply.modeDeterministic" },
@@ -520,16 +523,7 @@ export class SmartApplyPanel implements ModelBarPanel {
         const addRow = row.createDiv({ cls: "vault-rag-sa-add" });
         addRow.createSpan({ cls: "vault-rag-sa-add-marker", text: t("smartApply.added") });
         addRow.createSpan({ cls: "vault-rag-sa-add-text", text: this.truncate(add.text, 80) });
-        this.renderConfidenceBadge(addRow, add.confidence);
-        const id = add.id;
-        const checkbox = addRow.createEl("input", { cls: "vault-rag-sa-conf-check" });
-        checkbox.setAttribute("type", "checkbox");
-        checkbox.checked = this.selection.additionIds.has(id);
-        checkbox.addEventListener("change", () => {
-          if (checkbox.checked) this.selection.additionIds.add(id);
-          else this.selection.additionIds.delete(id);
-          this.reassemble();
-        });
+        this.renderPick(addRow, add.confidence, this.truncate(add.text, 80), this.selection.additionIds, add.id);
       }
     }
     const left = sec.createDiv({ cls: "vault-rag-sa-leftover" });
@@ -620,15 +614,25 @@ export class SmartApplyPanel implements ModelBarPanel {
     return Array.isArray(v) ? v.length > 0 : String(v).trim() !== "";
   }
 
-  /** Zurückhaltend (ausklappbar): unverändert ODER neu-aber-leer. Alles andere ist „gesetzt". */
+  /** Zurückhaltend (ausklappbar): unverändert ODER neu-aber-leer. Alles andere ist „gesetzt", auch ein Vorschlag des Modells: sein Wert steht nicht in `proposed`, geschrieben wird er trotzdem. */
   private isMutedRow(row: FmRow): boolean {
-    return row.change === "unveraendert" || (row.change === "neu" && !this.hasValue(row.proposed));
+    return row.change === "unveraendert" || (row.change === "neu" && row.source !== "inferred" && !this.hasValue(row.proposed));
   }
 
-  /** Form+Text-Badge (nicht nur Farbe): `● hoch` / `◐ mittel` / `○ niedrig`. */
-  private renderConfidenceBadge(parent: HTMLElement, confidence: Confidence): void {
-    const badge = parent.createSpan({ cls: `vault-rag-sa-conf is-${confidence}` });
-    badge.setText(`${CONF_SYMBOL[confidence]} ${confidence}`);
+  /** Einschätzung und Kästchen eines Vorschlags. Beide in einer Hülle: Allein in der nächsten Zeile sähe das Kästchen aus, als gehöre es zum Vorschlag darunter.
+   *  Die Einschätzung hat Form und Text, nicht nur Farbe (`● high` / `◐ medium` / `○ low`), in der Sprache der Oberfläche. */
+  private renderPick(parent: HTMLElement, confidence: Confidence, name: string, chosen: Set<string>, id: string): void {
+    const pick = parent.createSpan({ cls: "vault-rag-sa-pick" });
+    pick.createSpan({ cls: `vault-rag-sa-conf is-${confidence}`, text: `${CONF_SYMBOL[confidence]} ${requestText("request.level", CONF_LEVEL[confidence])}` });
+    const checkbox = pick.createEl("input", { cls: "vault-rag-sa-conf-check" });
+    checkbox.setAttribute("aria-label", t("smartApply.adopt", name));
+    checkbox.setAttribute("type", "checkbox");
+    checkbox.checked = chosen.has(id);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) chosen.add(id);
+      else chosen.delete(id);
+      this.reassemble();
+    });
   }
 
   private renderFmRow(parent: HTMLElement, row: FmRow, p: ApplyProposal): void {
@@ -648,16 +652,7 @@ export class SmartApplyPanel implements ModelBarPanel {
       // Basis-Merge) — der tatsächliche erschlossene Wert lebt in assembly.assignment.frontmatter.
       const inferredValue = p.assembly.assignment.frontmatter[row.key]?.value;
       r.createSpan({ cls: "vault-rag-sa-fm-prop", text: this.fmCell(inferredValue) });
-      this.renderConfidenceBadge(r, row.confidence);
-      const key = row.key;
-      const checkbox = r.createEl("input", { cls: "vault-rag-sa-conf-check" });
-      checkbox.setAttribute("type", "checkbox");
-      checkbox.checked = this.selection.inferredKeys.has(key);
-      checkbox.addEventListener("change", () => {
-        if (checkbox.checked) this.selection.inferredKeys.add(key);
-        else this.selection.inferredKeys.delete(key);
-        this.reassemble();
-      });
+      this.renderPick(r, row.confidence, row.key, this.selection.inferredKeys, row.key);
     } else {
       r.createSpan({ cls: "vault-rag-sa-fm-prop", text: this.fmCell(row.proposed) });
     }
@@ -790,7 +785,7 @@ export class SmartApplyPanel implements ModelBarPanel {
   /** Baut proposedText aus der aktuellen granularen Auswahl neu zusammen — ohne LLM-Call. */
   private reassemble(): void {
     if (this.proposal) {
-      this.proposal.proposedText = assembleProposedText(this.proposal.assembly, this.selection, this.auditTrail);
+      if (this.proposal.hardOk) this.proposal.proposedText = assembleProposedText(this.proposal.assembly, this.selection, this.auditTrail);
       this.render();
     }
   }
@@ -846,7 +841,7 @@ export class SmartApplyPanel implements ModelBarPanel {
       // I1 (WYSIWYG): propose() hardcodes the preview with auditTrail=false; reconcile it here
       // with the live toggle so a fresh build's preview never disagrees with what persistApply()
       // will actually write (which always uses this.auditTrail). Pure re-assembly, no new stream.
-      proposal.proposedText = assembleProposedText(proposal.assembly, this.selection, this.auditTrail);
+      if (proposal.hardOk) proposal.proposedText = assembleProposedText(proposal.assembly, this.selection, this.auditTrail);
       this.state = "diff";
     } catch (e) {
       const msg = errorMessage(e);

@@ -1,13 +1,15 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/obsidian/template_tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/template_tools.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Befehle rund um Vorlagen: „Vorlage annotieren“ (Modell liefert die Sätze, `template-annotate` setzt sie ein) und „Vorlage aus Notizen ableiten“ (ohne Modell, `template-derive`). Geschrieben wird nur nach der Vorschau.
 import { Notice, parseYaml, type App, type TFile } from "obsidian";
-import { editAtomic, readNoteText, sameNoteText, swappedText } from "../../../kit/note-edit";
+import { editConfirmed } from "../../../kit/edit-confirmed";
+import { readNoteText, sameNoteText, swappedText } from "../../../kit/note-edit";
 import type { WritePorts } from "../../../kit/block-writer";
 import { annotateTemplate, annotationKeepsOriginal, annotationMessages, annotationSlots, parseAnnotationReply } from "../../../kit/template-annotate";
 import { deriveTemplate } from "../../../kit/template-derive";
 import { isFolderNote } from "../../../kit/vault-path";
 import { locateFrontmatter, parseFrontmatter } from "../../../kit/frontmatter";
 import { createNote } from "../../../kit-obsidian/create-note";
+import { NoteNotSavedError } from "../../../kit-obsidian/edit-note";
 import { noteName } from "../../../kit/rel-path";
 import { actionNotice } from "../../../kit-obsidian/action-notice";
 import { t } from "../../../kit/i18n";
@@ -41,18 +43,24 @@ function yamlKeeps(original: string, annotated: string): boolean {
   try { return JSON.stringify(parseYaml(before)) === JSON.stringify(parseYaml(after)); } catch { return false; }
 }
 
-/** Tauscht `expected` gegen `next` in einem Zug; `false`, wenn die Notiz inzwischen anders lautet. Bei unverändertem Stand wird `next` Byte für Byte geschrieben
+/** Tauscht `expected` gegen `next` in einem Zug; `false`, wenn die Notiz inzwischen anders lautet. Wirft, wenn der Text nicht nachweislich gesichert ist. Bei unverändertem Stand wird `next` Byte für Byte geschrieben
  *  (`swapNote` des Kits gliche bei gemischten Zeilenenden auch Zeilen an, an denen nichts eingefügt ist). */
 async function swapExact(deps: TemplateToolDeps, path: string, expected: string, next: string): Promise<boolean> {
-  const r = await editAtomic(deps.ports(), path, (current) => {
+  const r = await editConfirmed(deps.ports(), path, (current) => {
     if (current === expected) return { outcome: true, next };
     return sameNoteText(current, expected) ? { outcome: true, next: swappedText(current, next) } : { outcome: false, next: null };
   });
   if (r.kind === "error") throw new Error(errorMessage(r.error));
+  if (!r.persisted) throw new NoteNotSavedError(path);
   return r.outcome;
 }
 
-async function applyWithUndo(deps: TemplateToolDeps, path: string, original: string, next: string): Promise<void> {
+/** Der Text der Notiz, oder `null` mit einer Meldung, die sie nennt (Obsidian lädt oder sichert sie noch, oder sie ist nicht lesbar). */
+async function readOrTell(deps: TemplateToolDeps, path: string): Promise<string | null> {
+  try { return await readNoteText(deps.ports(), path); } catch (e) { new Notice(errorMessage(e)); return null; }
+}
+
+export async function applyWithUndo(deps: TemplateToolDeps, path: string, original: string, next: string): Promise<void> {
   try {
     if (!(await swapExact(deps, path, original, next))) { new Notice(t("template.changed")); return; }
     actionNotice(t("template.annotated"), [{
@@ -71,7 +79,8 @@ async function applyWithUndo(deps: TemplateToolDeps, path: string, original: str
 export async function annotateActiveTemplate(deps: TemplateToolDeps, file: TFile): Promise<void> {
   const folder = await deps.templateFolder();
   if (templateFilesUnder([file.path], folder).length === 0) { new Notice(t("template.notATemplate", folder)); return; }
-  const original = await readNoteText(deps.ports(), file.path);
+  const original = await readOrTell(deps, file.path);
+  if (original === null) return;
   const slots = annotationSlots(original);
   if (slots.headings.length + slots.keys.length === 0) { new Notice(t("template.nothingToAnnotate")); return; }
   new ReformatPreviewModal(deps.app, {
@@ -114,7 +123,8 @@ async function notesOfType(deps: TemplateToolDeps, type: string): Promise<{ path
 }
 
 export async function deriveTemplateFromActive(deps: TemplateToolDeps, file: TFile): Promise<void> {
-  const own = await readNoteText(deps.ports(), file.path);
+  const own = await readOrTell(deps, file.path);
+  if (own === null) return;
   const type = typeOf(parseFrontmatter(own.replace(/^\uFEFF/, ""), { comments: true }).data["type"]);
   if (type === "") { new Notice(t("template.noType")); return; }
   const notes = await notesOfType(deps, type);
@@ -127,7 +137,7 @@ export async function deriveTemplateFromActive(deps: TemplateToolDeps, file: TFi
     stream: () => Promise.resolve({ text: deriveTemplate(notes.map((n) => n.text), type) }),
     onApply: (content) => void (async () => {
       // `createNote` überschreibt nie: ist der Name belegt, entsteht „Name 2“.
-      const made = await createNote(deps.app, { folder, name: type, content, caller: deps.pluginId });
+      const made = await createNote(deps.app, { folder, name: type, content, caller: deps.pluginId, origin: "own" });
       if (!made.ok) { new Notice(t("template.writeFailed", made.message)); return; }
       new Notice(t("template.created", made.path));
       await deps.app.workspace.getLeaf(true).openFile(made.file);

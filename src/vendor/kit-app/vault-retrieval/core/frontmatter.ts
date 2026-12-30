@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/core/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/core/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — smart-apply-Domäne über dem Kit-Serializer.
 // Parser/Serializer/Selbstcheck liegen im Kit (src/vendor/kit/frontmatter.ts) und werden
 // hier re-exportiert, damit die bestehenden Importstellen unverändert bleiben.
@@ -9,6 +9,7 @@ import {
   assertParseable,
 } from "../../../kit/frontmatter";
 import type { FmValue, ParsedFrontmatter } from "../../../kit/frontmatter";
+import { rawFrontmatterEntries } from "../../../kit/frontmatter-patch";
 
 export { parseFrontmatter, serializeFrontmatter, valueEquals, assertParseable };
 export type { FmValue, ParsedFrontmatter };
@@ -90,4 +91,25 @@ export function diffFrontmatter(
     });
   }
   return rows;
+}
+
+/** Die Zeilen der Vorschau, berichtigt nach dem Kopf, der wirklich entsteht: „unverändert“ steht genau dort, wo die Zeilen eines Felds in der Notiz `note` und im Ergebnis `written` dieselben sind. Ein Feld, das
+ *  `parseFrontmatter` nicht kennt, bekommt eine Zeile, wenn es sich ändert oder fehlt. Wo der gelesene Wert gleich aussieht und nur die Schreibweise anders ist, zeigt die Zeile beide Schreibweisen. */
+export function rowsAsWritten(rows: readonly FmRow[], note: string, written: string): FmRow[] {
+  const was = rawFrontmatterEntries(note), now = rawFrontmatterEntries(written);
+  const out = rows.map((row): FmRow => {
+    const before = was.get(row.key), after = now.get(row.key);
+    // `original` fehlt, obwohl das Feld in der Notiz steht: `parseFrontmatter` kennt den Namen nicht. Dann zeigt die Zeile, was dort steht.
+    if (before === after) return before === undefined ? row : { ...row, change: "unveraendert", original: row.original ?? before, proposed: row.original ?? before };
+    if (before !== undefined && row.original === undefined) return { ...row, change: "geaendert", original: before };
+    if (row.change !== "unveraendert") return row;
+    const change = after === undefined ? "entfernt" : "geaendert";
+    return row.source === "inferred" ? { ...row, change } : { ...row, change, original: before, proposed: after };
+  });
+  const listed = new Set(rows.map((row) => row.key));
+  for (const [key, before] of was) {
+    const after = now.get(key);
+    if (!listed.has(key) && after !== before) out.push({ key, original: before, ...(after === undefined ? {} : { proposed: after }), change: after === undefined ? "entfernt" : "geaendert" });
+  }
+  return out;
 }

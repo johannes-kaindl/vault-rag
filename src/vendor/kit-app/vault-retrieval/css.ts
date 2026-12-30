@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DROPDOWN_MEASURE_CSS } from "../../kit-obsidian/dropdown-measure";
 import { ACTION_NOTICE_CSS } from "../../kit-obsidian/action-notice";
 import { HUB_CSS } from "../../kit-obsidian/hub";
@@ -222,23 +222,26 @@ export const VAULT_RETRIEVAL_CSS = DROPDOWN_MEASURE_CSS + KODA_HANDOFF_CSS + HUB
 .vault-rag-sa-fm-set { display: flex; flex-direction: column; gap: 3px; }
 .vault-rag-sa-fm-head { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); margin-bottom: 1px; }
 .vault-rag-sa-fm-head span { color: var(--text-muted); }
-.vault-rag-sa-fm-row { display: flex; align-items: center; gap: 6px; }
+/* In einer schmalen Seitenleiste rücken Einschätzung und Kästchen (.vault-rag-sa-pick) zusammen in eine zweite Zeile, statt aus dem Bild zu laufen. */
+.vault-rag-sa-fm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; }
 .vault-rag-sa-fm-icon { display: inline-flex; color: var(--text-muted); }
 .vault-rag-sa-fm-row.is-neu .vault-rag-sa-fm-icon { color: var(--text-success); }
 .vault-rag-sa-fm-row.is-entfernt .vault-rag-sa-fm-icon { color: var(--text-error); }
-.vault-rag-sa-fm-key { font-weight: 600; min-width: 96px; }
-.vault-rag-sa-fm-orig { color: var(--text-muted); flex: 1; }
-.vault-rag-sa-fm-prop { color: var(--text-normal); flex: 1; }
+.vault-rag-sa-fm-key { font-weight: 600; min-width: 80px; overflow-wrap: anywhere; }
+.vault-rag-sa-fm-orig { color: var(--text-muted); flex: 1 1 64px; min-width: 0; overflow-wrap: anywhere; }
+.vault-rag-sa-fm-prop { color: var(--text-normal); flex: 1 1 64px; min-width: 0; overflow-wrap: anywhere; }
 .vault-rag-sa-fm-muted { margin-top: 4px; color: var(--text-muted); }
 .vault-rag-sa-fm-muted-sum { cursor: pointer; font-size: var(--font-ui-smaller); }
 .vault-rag-sa-fm-muted .vault-rag-sa-fm-row { opacity: .75; }
 
 /* Konfidenz-Badges (Task 10) — Symbol+Text trägt die Bedeutung, Farbe ist sekundär (WCAG 1.4.1) */
-.vault-rag-sa-conf { font-size: var(--font-ui-smaller); white-space: nowrap; padding: 0 4px; border-radius: 3px; }
+.vault-rag-sa-pick { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-inline-start: auto; }
+.vault-rag-sa-conf { flex: none; font-size: var(--font-ui-smaller); white-space: nowrap; padding: 0 4px; border-radius: 3px; }
 .vault-rag-sa-conf.is-hoch { color: var(--text-success); }
 .vault-rag-sa-conf.is-mittel { color: var(--text-warning); }
 .vault-rag-sa-conf.is-niedrig { color: var(--text-muted); }
-.vault-rag-sa-conf-check { cursor: pointer; }
+/* Rechts bleibt Platz für die Bildlaufleiste (macOS: 16px, sie liegt über dem Inhalt), sonst nimmt sie den Klick. */
+input[type="checkbox"].vault-rag-sa-conf-check { flex: none; margin-inline-end: 16px; cursor: pointer; }
 
 /* Body-Reflow */
 .vault-rag-sa-reflow-row { padding: 4px 0; border-bottom: 1px solid var(--background-modifier-border); }
@@ -254,9 +257,9 @@ export const VAULT_RETRIEVAL_CSS = DROPDOWN_MEASURE_CSS + KODA_HANDOFF_CSS + HUB
 .vault-rag-sa-leftover-item { color: var(--text-warning); font-size: var(--font-ui-smaller); padding-left: 8px; }
 
 /* Ergänzungen (additiv-Modus, Task 10) — eigene Zeile unter ihrer Ziel-Heading */
-.vault-rag-sa-add { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--text-accent); font-size: var(--font-ui-smaller); }
+.vault-rag-sa-add { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--text-accent); font-size: var(--font-ui-smaller); }
 .vault-rag-sa-add-marker { color: var(--text-accent); font-weight: 600; white-space: nowrap; }
-.vault-rag-sa-add-text { flex: 1; min-width: 0; color: var(--text-normal); }
+.vault-rag-sa-add-text { flex: 1 1 96px; min-width: 0; overflow-wrap: anywhere; color: var(--text-normal); }
 
 /* Rohtext on-demand */
 .vault-rag-sa-raw-sum { cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-smaller); }
@@ -294,6 +297,8 @@ export const VAULT_RETRIEVAL_CSS = DROPDOWN_MEASURE_CSS + KODA_HANDOFF_CSS + HUB
 /* Rollt der Wirt selbst, ist der Body KEIN eigener Scroll-Container — sonst entstuende
    ein zweiter Rollbereich im ersten. Wird per Wurzelklasse geschaltet, nicht vom Consumer. */
 .okit-stream--host-scroll .okit-stream-body { flex: 0 0 auto; min-height: auto; overflow-y: visible; }
+/* Obsidian stellt in Seitenleisten das Markieren ab; Antwort und Denktext lassen sich sonst nicht kopieren. */
+.okit-stream-body, .okit-stream-reasoning > pre { user-select: text; }
 .okit-stream-block > :first-child { margin-top: 0; }
 .okit-stream-block > :last-child { margin-bottom: 0; }
 /* Abstand zwischen zwei Absatzblöcken (Aufgabe aus kuro-gamification, Welle 26: ohne ihn klebten die Absätze einer Antwort aneinander, weil jedem Block der erste und letzte Rand genommen wird). */
@@ -516,7 +521,7 @@ export const VAULT_RETRIEVAL_CSS = DROPDOWN_MEASURE_CSS + KODA_HANDOFF_CSS + HUB
 .okit-chat { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: var(--size-4-2); }
 .okit-chat-header:empty { display: none; }
 .okit-chat-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--size-4-3); }
-.okit-chat-round { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.okit-chat-round { display: flex; flex-direction: column; gap: var(--size-4-2); user-select: text; }
 .okit-chat-turn { display: flex; flex-direction: column; gap: var(--size-4-2); min-width: 0; }
 .okit-chat-turn.is-user {
   flex-direction: row; align-items: flex-start; justify-content: space-between; gap: var(--size-4-2);

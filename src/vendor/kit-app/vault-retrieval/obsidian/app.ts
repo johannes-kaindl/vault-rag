@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -119,7 +119,7 @@ import { readNoteText } from "../../../kit/note-edit";
 import { ReformatPanel } from "./reformat_panel";
 import { mapStartError, describeStartError, classifySelfCheck, type SelfCheckResult, type StartErrorReason } from "./mcp/mcp_diagnostics";
 import { indexDeltaReadout, healResultMessage } from "../core/index_delta";
-import { IndexReloadWatch, trackOwnWrites } from "../core/index_reload";
+import { IndexReloadWatch, PathsInWork, UnreadIndexError, persistLive, trackOwnWrites } from "../core/index_reload";
 import { StampGap, type StampGapView } from "../core/stamp_gap";
 import { MAX_PATHS_IN_NOTICE, RecurringFindings, shouldOfferCompletion } from "../core/index_notices";
 import { summarizeList } from "../../../kit/list-summary";
@@ -221,12 +221,6 @@ const drainState = (endpoint: string | null, model: string, stamp: [number, numb
 /** So viele eigene Zeilen dürfen im Index auf der Platte fehlen, ohne dass das Gerät ihn deshalb neu schreibt: Den Rest nimmt das nächste Schreiben mit. */
 const MERGE_WRITE_BACK = 20;
 
-/** Stempel für ein Neusäen aus dem Suchindex: dessen Zeile kann älter sein als der Stempel des Indexers (Schreiben geblockt), also bekommen vorgemerkte Pfade keinen. Ausnahme ist der Stempel, den schon
- *  die geladene Datei trug (`loaded`): Er gehört zur Zeile. Fiele er weg, stünde nach dem nächsten Schreiben `[0, 0]` in der gemeinsamen Datei, und kein Gerät bemerkte spätere Änderungen noch. */
-function withoutQueued(stamps: Map<string, [number, number]>, queue: { has?: (path: string) => boolean }, loaded: ReadonlyMap<string, readonly [number, number]>): Map<string, [number, number]> {
-  return new Map([...stamps].filter(([p, s]) => { const l = loaded?.get(p); return !queue?.has?.(p) || (l !== undefined && l[0] === s[0] && l[1] === s[1]); }));
-}
-
 export class VaultRetrievalApp {
   readonly app: App;
   readonly manifest: PluginManifest;
@@ -266,14 +260,14 @@ export class VaultRetrievalApp {
    *  Siehe `plugin_api.ts` — bewusst schmaler als die Facade (kein Dateizugriff, keine Vektoren). */
   api!: VaultRetrievalApi;
   private guardedRead: (rel: string) => Promise<string> = (p) => this.app.vault.adapter.read(p);
-  /** Wann `maybeReload` den Index neu lädt: nur bei einer FREMDEN Änderung von `index.bin` und nie während eines eigenen Laufs
-   *  (`index_reload.ts`). Die Datei schreibt das Plugin selbst — `trackOwnWrites` zieht die mtime dabei
-   *  nach. */
+  /** Sagt, ob die Datei eines anderen Geräts wartet (`index_reload.ts`). `index.bin` schreibt auch das Plugin selbst — `trackOwnWrites` zieht die mtime dabei nach. */
   private readonly reloadWatch = new IndexReloadWatch({
-    mtime: async () => (await this.app.vault.adapter.stat(`${this.settings.indexDir}/${CONTAINER_FILE}`))?.mtime ?? null,
-    busy: () => this.embeddingProgress.isEmbedding || this.indexOpsRunning > 0,
+    mtime: async () => { try { return (await this.app.vault.adapter.stat(`${this.settings.indexDir}/${CONTAINER_FILE}`))?.mtime ?? null; } catch { return null; } },
+    busy: () => this.reindexRun !== null,
   });
   private indexOpsRunning = 0;
+  /** Wie oft dieses Gerät `index.bin` geschrieben hat, seit das Plugin läuft. */
+  private ownIndexWrites = 0;
   /** Die Lücke im Stempel-Wächter (Zeilen mit `[0, 0]`) für die Index-Zustand-Zeile; wird beim Laden gezählt und bei Live-Änderungen nachgeführt (`stamp_gap.ts`). */
   private readonly stampGap = new StampGap();
   /** Die Meldungen nach dem Laden zählen mit: derselbe Pfad in drei Reloads derselben Sitzung wird einmal als Befund genannt. */
@@ -287,10 +281,11 @@ export class VaultRetrievalApp {
   private completionDue = false;
   /** Der Index, wie ihn `onload` von der Platte las, bis der Vault bekannt ist und `checkIndexAtStart` ihn mit der Warteliste vergleicht. */
   private fileAtStart: StampedIndex | null = null;
-  /** Die Stempel des zuletzt geladenen Stands: Sie gehören sicher zu den Zeilen im Suchindex (`withoutQueued`). */
-  private loadedStamps: ReadonlyMap<string, [number, number]> = new Map();
+  /** Die Zeitstempel zu den Zeilen in `index`; beide werden nur zusammen gesetzt. Ein Neusäen aus `index` nimmt diese. */
+  private rowStamps: ReadonlyMap<string, [number, number]> = new Map();
   /** Alle Notizen, die es in dieser Sitzung hier gab. Fehlt eine davon jetzt, wurde sie gelöscht oder umbenannt; fehlt eine andere, kann der Abgleich sie noch bringen. */
   private readonly seenNotes = new Set<string>();
+  private readonly inWork = new PathsInWork();
   /** Die Embedding-Anbindung (Kit `createLlmConnection({ capability: "embedding" })`, Welle 17): Endpunkt-Quelle,
    *  gemerkte Auflösung mit Index-Passung (`accept`), Zustände je Zeile, der `Embedder` und der Einstellungs-Abschnitt. */
   emb!: EmbeddingConnection;
@@ -463,10 +458,15 @@ export class VaultRetrievalApp {
     try { return await fn(); } finally { this.embedOp = "indexer"; }
   }
 
+  /** Was den Index anfasst, läuft hier nacheinander. Jeder Vorgang führt zuerst zusammen, was ein anderes Gerät geschickt hat: Er rechnet nichts, was schon geliefert ist, und schreibt nicht über eine
+   *  ungelesene Datei. Nicht wiedereintrittsfähig: Wer in `fn` auf einen weiteren Vorgang wartet, wartet für immer. */
   private runIndexOp(fn: () => Promise<void>): Promise<void> {
     const run = async (): Promise<void> => {
       this.indexOpsRunning++;
-      try { await fn(); } finally { this.indexOpsRunning--; }
+      try {
+        if (this.index) await this.mergeForeign();   // ohne geladenen Index (beschädigt, noch keiner da) lädt nur `maybeReload`
+        await fn();
+      } finally { this.indexOpsRunning--; }
     };
     const next = this.indexOpChain.then(run, run);
     this.indexOpChain = next.catch(() => {});
@@ -477,13 +477,14 @@ export class VaultRetrievalApp {
    *  Einstellung schon den neuen nennt, sagt nichts über die Datei dort. */
   private async adoptOwnIndexWrite(path: string): Promise<void> {
     if (path !== `${this.settings.indexDir}/${CONTAINER_FILE}`) return;
+    this.ownIndexWrites++;
     try { await this.reloadWatch.adoptOwnWrite(); } catch { /* kein Container: nichts nachzuziehen */ }
   }
 
-  /** Der Schrumpf-Guard sperrt auch, wenn ein anderes Gerät inzwischen einen größeren Index abgelegt hat. Dann ist nichts beschädigt: `maybeReload` führt beide zusammen, und was hier schon
-   *  gerechnet ist, bleibt im Indexer. */
+  /** Gesperrt ist das Schreiben auch, wenn ein anderes Gerät inzwischen seinen Index abgelegt hat (`persistLive`, bei einem größeren der Schrumpf-Guard). Dann ist nichts beschädigt: `maybeReload`
+   *  führt beide zusammen, und was hier schon gerechnet ist, bleibt im Indexer. */
   private async blockedByOtherDevice(e: unknown): Promise<boolean> {
-    return e instanceof PersistBlockedError && e.kind === "shrink" && await this.reloadWatch.foreignWaiting();
+    return e instanceof UnreadIndexError || (e instanceof PersistBlockedError && e.kind === "shrink" && await this.reloadWatch.foreignWaiting());
   }
 
   /** Serialisiert Start/Stop/Restart des MCP-Servers, damit ein Toggle+Port-Edit-Race
@@ -1308,11 +1309,10 @@ export class VaultRetrievalApp {
       indexModel,
     );
     if (!modellWechsel) return;
-    // Die Stempel des Vorgängers gehen mit: ein `VectorIndex` trägt keine, und ein Indexer ohne sie schriebe nach dem nächsten Update für jede nicht
-    // angefasste Zeile `[0, 0]` (Welle 27, Task „Stempel gehen verloren …“). Der Snapshot ist eine Kopie; nachgestempelt wird nichts.
-    const vorgaenger = this.liveIndexer;
+    // Die Stempel gehen mit: ein `VectorIndex` trägt keine, und ein Indexer ohne sie schriebe nach dem nächsten Update für jede nicht angefasste Zeile `[0, 0]`
+    // (Welle 27, Task „Stempel gehen verloren …“). Nachgestempelt wird nichts.
     this.liveIndexer = new LiveIndexer(trackOwnWrites(this.app.vault.adapter, (p) => this.adoptOwnIndexWrite(p)), this.settings.indexDir, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), m, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
-    if (this.index) this.liveIndexer.init(this.index, vorgaenger && withoutQueued(vorgaenger.stampsSnapshot(), this.pendingQueue, this.loadedStamps));
+    if (this.index) this.liveIndexer.init(this.index, this.rowStamps);
     else if (this.indexHealthy) this.liveIndexer.markFresh();
     // Gefahrenzustand (indexHealthy=false) → bewusst NICHT markFresh: bleibt not-ready (Schreibschutz).
   }
@@ -1972,29 +1972,37 @@ export class VaultRetrievalApp {
     if (seen.report.length === 0 && seen.recurring.length === 0) console.debug(`vault-rag: ${key} (unverändert wiederkehrend, ${all.length} Pfade)`, all);
   }
 
+  /** Der Stand des Indexers als neuer Suchindex, samt seinen Zeitstempeln. Erst nach dem Schreiben rufen, nur der Voll-Reindex ruft davor. */
+  private takeRows(li: LiveIndexer): VectorIndex {
+    this.rowStamps = li.stampsSnapshot();
+    return li.buildIndex();
+  }
+
   /** Die Zeilen, die dieses Gerät gerade hat. Der Indexer kann weiter sein als der Suchindex: Nach einem geblockten Schreiben trägt er die schon gerechneten Vektoren. Rechnet er mit einem
-   *  anderen Modell, gilt der Suchindex, und Vorgemerktes verliert den Stempel (`withoutQueued`). */
+   *  anderen Modell, gilt der Suchindex. */
   private ownRows(): StampedIndex | null {
     if (!this.index) return null;
-    const stamps = this.liveIndexer.stampsSnapshot();
     const live = this.liveIndexer.isReady() ? this.liveIndexer.buildIndex() : null;
-    if (live && live.manifest.embedding_model === this.index.manifest.embedding_model) return { index: live, stamps };
-    return { index: this.index, stamps: withoutQueued(stamps, this.pendingQueue, this.loadedStamps) };
+    if (live && live.manifest.embedding_model === this.index.manifest.embedding_model) return { index: live, stamps: this.liveIndexer.stampsSnapshot() };
+    return { index: this.index, stamps: this.rowStamps };
   }
 
   /** `keepOwn`: ein anderes Gerät hat die Datei ersetzt. Was nur hier steht oder hier jünger ist, bleibt (`mergeIndexRows`), sofern es die Notiz noch gibt und sie in den Index gehört.
-   *  Gibt zurück, wie viele eigene Zeilen dadurch im Speicher stehen, aber nicht auf der Platte. `compare: false`: nur laden, der Vault ist noch nicht bekannt. */
-  async loadIndex({ keepOwn = false, compare = true }: { keepOwn?: boolean; compare?: boolean } = {}): Promise<number> {
+   *  Gibt zurück, wie viele eigene Zeilen dadurch im Speicher stehen, aber nicht auf der Platte; `null`: nichts übernommen. `compare: false`: nur laden, der Vault ist noch nicht bekannt. */
+  async loadIndex({ keepOwn = false, compare = true }: { keepOwn?: boolean; compare?: boolean } = {}): Promise<number | null> {
     let ownCount = 0;
+    const dir = this.settings.indexDir, mtime = await this.reloadWatch.mtime();
     // Container-first (Task 2): loadIndexStore kapselt exists-Konservativität, Legacy-Migration
     // und die Korruptions-Klassifikation an einer Stelle (obsidian-frei, getestet).
-    const result = await loadIndexStore(this.app.vault.adapter, this.settings.indexDir);
+    const result = await loadIndexStore(this.app.vault.adapter, dir);
+    const emptied = keepOwn && result.state === "loaded" ? await this.emptiedRows(result.index) : new Set<string>();
+    // Während des Lesens entladen oder in einen anderen Ordner gewechselt: Dieser Stand gilt nicht mehr, und wer gewechselt hat, lädt selbst.
+    if (this.unloaded || dir !== this.settings.indexDir) return null;
     if (result.state === "loaded") {
       // Gesunder Load beendet die Gefahrenzustand-Episode → Auto-Heal darf wieder greifen.
       this.autoHealAttempted = false;
       if (this.drainBlock?.kind !== "embed") this.drainBlock = null;   // gesperrt war das Schreiben über die alte Datei, nicht über diese
       let { index, stamps } = result;
-      const emptied = keepOwn ? await this.emptiedRows(index) : new Set<string>();
       // Die eigenen Zeilen erst hier nehmen, ohne `await` bis `init`: Was ein Lauf während des Lesens eingebettet hat, ist sonst weg.
       const own = keepOwn ? this.ownRows() : null;
       if (own) {
@@ -2002,18 +2010,18 @@ export class VaultRetrievalApp {
         // Eine Notiz, die es hier in dieser Sitzung noch nie gab, kann der Abgleich noch bringen: Ihre Zeile bleibt, bis die Frist der toten Zeilen um ist. Ohne die Frist reichten zwei Geräte einander
         // die Zeilen wirklich gelöschter Notizen endlos zurück. Am Handy nicht: Dort räumt niemand ab.
         const arriving = (p: string): boolean => !Platform.isMobile && this.mayEmbed(p) && !this.seenNotes.has(p) && !overdue(p);
-        const merged = mergeIndexRows(result, own, (p) => !emptied.has(p) && (inVault.has(p) || arriving(p)));
+        const merged = mergeIndexRows(result, own, (p) => !emptied.has(p) && (inVault.has(p) || arriving(p) || this.inWork.has(p)));
         ({ index, stamps } = merged);
         ownCount = merged.kept.length + merged.newer.length;
         if (ownCount > 0) console.debug(`vault-rag: Index eines anderen Geräts übernommen (${result.index.count} Zeilen), dazu eigene: ${merged.kept.length} dort fehlende, ${merged.newer.length} jüngere`);
       }
       this.index = index;
       this.liveIndexer.init(this.index, stamps);
-      this.loadedStamps = this.liveIndexer.stampsSnapshot();
+      this.rowStamps = this.liveIndexer.stampsSnapshot();
       this.stampGap.load(this.index.paths, stamps);
-      const st = await this.app.vault.adapter.stat(`${this.settings.indexDir}/${CONTAINER_FILE}`);
-      if (st) this.reloadWatch.note(st.mtime);
       this.indexHealthy = true;
+      const read = mtime ?? await this.reloadWatch.mtime();   // `null`: `loadIndexStore` hat die Datei eben erst aus dem alten Format angelegt
+      if (read !== null) this.reloadWatch.note(read);
       this.refresh();
       this.syncProgress();
       // Tote Zeilen: im Index gelistet, aber mit Nullvektor — von diffIndexVsVault/computeIndexDelta
@@ -2049,7 +2057,7 @@ export class VaultRetrievalApp {
       this.syncProgress();
       new Notice(t("main.indexCorruptAutoHealAttempt"), 10000);
       // Fire-and-forget: die Heal-Kaskade darf onload()/loadIndex() nicht auf Netz/Backups blocken.
-      void this.attemptAutoHeal();
+      void this.attemptAutoHeal(mtime);
     }
     return ownCount;
   }
@@ -2064,7 +2072,7 @@ export class VaultRetrievalApp {
   private adoptMerged({ index, stamps }: MergedIndex): void {
     this.index = index;
     this.liveIndexer.init(index, stamps);
-    this.loadedStamps = this.liveIndexer.stampsSnapshot();
+    this.rowStamps = this.liveIndexer.stampsSnapshot();
     this.stampGap.load(index.paths, stamps);
   }
 
@@ -2129,9 +2137,9 @@ export class VaultRetrievalApp {
     this.syncProgress();
   }
 
-  /** `outdatedNotes` ohne das, was schon wartet. */
+  /** `outdatedNotes` ohne das, was schon wartet oder gerade eingebettet wird. */
   private unqueuedNotes(): { missing: string[]; changed: string[] } {
-    const { missing, changed } = this.outdatedNotes(), open = (p: string): boolean => !this.pendingQueue.has(p);
+    const { missing, changed } = this.outdatedNotes(), open = (p: string): boolean => !this.pendingQueue.has(p) && !this.inWork.has(p);
     return { missing: missing.filter(open), changed: changed.filter(open) };
   }
 
@@ -2215,14 +2223,19 @@ export class VaultRetrievalApp {
   /** Schreibt den zusammengeführten Stand zurück und sichert ihn. Ohne das stünde er nur im Speicher: Der nächste Start läse wieder den kleineren, und das andere Gerät erführe nie von den
    *  Zeilen, die ihm fehlen. Zwei Geräte schaukeln sich damit nicht hoch: Wer den vereinten Stand bekommt, hat nichts mehr beizutragen und schreibt nicht. */
   private async writeMergedIndex(): Promise<void> {
+    const before = this.ownIndexWrites;
+    let written = false;
     await this.runIndexOp(async () => {
       const li = this.liveIndexer;
       try {
-        await li.persist("live");
-        this.index = li.buildIndex();
+        if (this.ownIndexWrites === before) {   // sonst hat ein Vorgang dazwischen den vereinten Stand schon geschrieben
+          await persistLive(li, this.reloadWatch);
+          this.index = this.takeRows(li);
+        }
+        written = true;
       } catch (e) { console.warn("vault-rag: zusammengeführter Index nicht geschrieben, das nächste Schreiben holt es nach", e); }
     });
-    await this.snapshotIndex();
+    if (written) await this.snapshotIndex();   // sonst läge der ärmere Stand der Platte in der Sicherung
   }
 
   /** Backup-Kaskade: neuestes CRC-beweisbares Backup übernehmen, Lücke per Delta-Heal schließen,
@@ -2232,13 +2245,17 @@ export class VaultRetrievalApp {
    *  ist das vorübergehend, dort wird übernommen UND geschrieben. Auf einem Gerät, das nie einen
    *  hat (iPhone), wird gar nicht geheilt — die Platte ist gesynct, ein älterer Stand ginge sonst
    *  an alle Geräte zurück. Dort gilt unverändert: das iPhone wartet auf die Desktop-Heilung
-   *  via Sync. */
-  private async attemptAutoHeal(): Promise<void> {
+   *  via Sync.
+   *
+   *  `damaged` ist die Änderungszeit der unlesbaren Datei. War sie nur halb angekommen, liegt bis zum Schreiben womöglich die ganze da. */
+  private async attemptAutoHeal(damaged?: number | null): Promise<void> {
     if (this.autoHealAttempted) return;
     // Synchron beanspruchen (vor dem ersten await): maybeReload läuft auf einem Intervall und
     // kann während des embedderReady-Pings einen zweiten corrupt-Load feuern — sonst liefe die
     // teure Kaskade doppelt (jede fehlende Notiz zweimal embedden, doppelte Notices).
     this.autoHealAttempted = true;
+    // Offen, ob die ausgeschlossenen Pfade stimmen: Dann bettet hier niemand etwas ein, auch wenn der Endpunkt antwortet, und die Lücke einer alten Sicherung bliebe offen, bis die Person sie bestätigt.
+    const held = this.settings?.excludeUnconfirmed === true;
     const ready = await this.embedderReady();
     // Re-Check (1/2): Die Kaskade läuft detacht. Währenddessen kann maybeReload seinen guten
     // prevIndex restauriert haben („Reload lieferte einen schlechteren Index") — dann ist der
@@ -2274,7 +2291,7 @@ export class VaultRetrievalApp {
       // Versuch der Episode nicht verbrauchen — der nächste corrupt-Load probiert es erneut.
       if (!ready) this.autoHealAttempted = false;
       if (!this.indexHealthy) {
-        new Notice(ready ? t("main.autoHealImpossibleNoBackup") : t("main.autoHealImpossibleEndpointUnreachable"), 10000);
+        new Notice(ready || held ? t("main.autoHealImpossibleNoBackup") : t("main.autoHealImpossibleEndpointUnreachable"), 10000);
       }
       return;
     }
@@ -2289,6 +2306,8 @@ export class VaultRetrievalApp {
       return;
     }
     if (!candidate) return; // unerreichbar (plan ∈ {restore-*} ⇒ candidate gesetzt); beruhigt den Compiler
+    // Bestätigt, während hier die Sicherungen gelesen wurden: noch einmal von vorn, jetzt darf eingebettet werden. Der Aufruf aus der Bestätigung kehrte um, weil dieser Lauf den Versuch schon hielt.
+    if (held && this.settings?.excludeUnconfirmed !== true) { this.autoHealAttempted = false; return this.attemptAutoHeal(damaged); }
     // Darf die Wiederherstellung in den GESYNCTEN Ordner schreiben? Entscheidung Johannes 2026-10-15: ein Backup ohne Reindex
     // (`restore-only`) nur, wenn es jünger als 7 Tage ist oder in dieser Sitzung ein Endpunkt geantwortet hat — sonst bliebe die
     // Lücke womöglich für immer offen, und der alte Stand ginge per Sync an alle Geräte. Das Alter trägt der Name (`built_at`
@@ -2296,12 +2315,12 @@ export class VaultRetrievalApp {
     const verdict = decideHealWrite({
       plan: plan.kind,
       backupAgeMs: backupAgeMs(timeFromStampedName(candidateName) ?? undefined, Date.now()),
-      endpointReachedThisSession: this.embeddingReachedThisSession,
+      endpointReachedThisSession: this.embeddingReachedThisSession && !held,
     });
     if (!verdict.write) {
       // Wie `wait-for-sync`: Schreibschutz bleibt, Versuch wieder freigeben (ein späterer corrupt-Load derselben Sitzung prüft neu).
       this.autoHealAttempted = false;
-      if (!this.indexHealthy) new Notice(t("main.autoHealBackupTooOld"), 10000);
+      if (!this.indexHealthy) new Notice(t(held ? "main.autoHealWaitsForExclusions" : "main.autoHealBackupTooOld"), 10000);
       return;
     }
     const base = candidate;
@@ -2358,6 +2377,7 @@ export class VaultRetrievalApp {
           // Der Stempel ist das Modell des Backups: von dort stammt JEDER Vektor, den wir schreiben.
           // Mit dem aktiven Modell gestempelt, ließe der Guard beim nächsten Live-Persist zwei
           // Modelle im selben Index zusammenlaufen (Fall: Backup ohne Modell im Manifest).
+          if (damaged !== undefined && await this.reloadWatch.mtime() !== damaged) { li.markUnready(); aborted = true; void this.maybeReload(); return; }
           await li.persist("heal", plan.kind === "restore-only" ? base.manifest.embedding_model : undefined);
           healed = true;
         } finally { this.healRun = null; heal.finish(); }
@@ -2388,26 +2408,32 @@ export class VaultRetrievalApp {
       // Backups. Die Lücke schließt der reguläre Live-Betrieb, sobald ein Endpunkt antwortet.
       new Notice(plan.kind === "restore-and-reindex"
         ? t("main.autoHealRestoredFromBackup", added)
-        : t("main.autoHealRestoredWithoutReindex"), 8000);
+        : t(held ? "main.autoHealRestoredExclusionsOpen" : "main.autoHealRestoredWithoutReindex"), 8000);
       await this.loadIndex(); // lädt den frisch persistierten Container → gesunder Zustand
     } else {
       new Notice(t("main.autoHealIncomplete"), 10000);
     }
   }
 
-  async maybeReload() {
+  async maybeReload(): Promise<void> {
+    if (await this.reloadWatch.mergeFirst()) await this.runIndexOp(() => this.mergeForeign());
+  }
+
+  /** Lädt die Datei eines anderen Geräts, wenn eine wartet, und führt sie mit dem eigenen Stand zusammen. Nur innerhalb von `runIndexOp`; auf weitere Vorgänge darf es deshalb nicht warten. */
+  private async mergeForeign(): Promise<void> {
     // Solange Obsidian die Notizen noch einliest, gälte jede eigene Zeile als gelöscht.
-    if (this.isSwitchingIndexDir || this.app.workspace.layoutReady === false) return;
+    if (this.unloaded || this.isSwitchingIndexDir || this.app.workspace.layoutReady === false) return;
     try {
       // Nur eine FREMDE Änderung lädt neu (Sync von einem anderen Gerät): eigene Schreibvorgänge und die Zwischenstände
       // eines laufenden Reindex sieht `reloadWatch` nicht als Änderung (`index_reload.ts`).
-      if (await this.reloadWatch.foreignChange()) {
+      await this.reloadWatch.loadForeign(async () => {
         const prevCount = this.index?.count ?? 0;
         const prevIndex = this.index;
         // Vor dem Laden festhalten: `loadIndex` sät den Indexer neu (mit den Stempeln des geladenen Containers), ein Rückfall auf `prevIndex` braucht
         // die Stempel von davor.
-        const prevStamps = this.liveIndexer.stampsSnapshot(), prevLoaded = this.loadedStamps;
+        const prevStamps = this.rowStamps;
         const ownCount = await this.loadIndex({ keepOwn: true });
+        if (ownCount === null) return;
         // Jeden "schlechteren" Ausgang abfangen — sowohl Gefahrenzustand (!this.index, z.B.
         // abgeschnittenes notes.i8 eines Fremdgeräts) als auch Suspicious-Shrink —, solange wir
         // vorher einen guten prevIndex hatten. Bedingung direkt im if (statt in einer Zwischenvariable),
@@ -2416,8 +2442,8 @@ export class VaultRetrievalApp {
           const newCount = this.index?.count ?? 0;
           this.index = prevIndex;
           this.indexHealthy = true;
-          this.loadedStamps = prevLoaded;
-          this.liveIndexer.init(prevIndex, withoutQueued(prevStamps, this.pendingQueue, this.loadedStamps));
+          this.rowStamps = prevStamps;
+          this.liveIndexer.init(prevIndex, prevStamps);
           this.stampGap.load(prevIndex.paths, prevIndex.paths.map((p) => prevStamps.get(p) ?? ([0, 0] as [number, number])));
           this.syncProgress();
           new Notice(t("main.reloadWorseIndex", newCount, prevCount), 10000);
@@ -2427,8 +2453,8 @@ export class VaultRetrievalApp {
           if (ownCount <= MERGE_WRITE_BACK) void this.snapshotIndex();
           else if (!Platform.isMobile) void this.writeMergedIndex();
         }
-      }
-    } catch { /* noch kein Index */ }
+      });
+    } catch (e) { console.warn("vault-rag: Index eines anderen Geräts nicht geladen", e); }
   }
 
   private integratorFile(): string { return `${pluginDir(this)}/${INTEGRATOR_FILE}`; }
@@ -2709,20 +2735,28 @@ export class VaultRetrievalApp {
 
   private async handleModify(path: string): Promise<void> {
     if (this.isSwitchingIndexDir || !this.mayEmbed(path)) return;
+    if (!(await this.inWork.during([path], () => this.embedModified(path)))) return;
+    if (this.settings.integratorEnabled && this.indexHealthy && inScope(path, this.settings.integratorFolders)) {
+      try { await this.proposeFor(path); } catch (e) { console.error("[vault-rag] integrator", e); }
+    }
+  }
+
+  /** `false`: Die Notiz ist nicht lesbar, oder die Einbettung ruht. Dann ruht auch der automatische Integrator, denn ohne neuen Vektor schlüge er auf altem Stand vor. */
+  private async embedModified(path: string): Promise<boolean> {
     // Stempel VOR dem Lesen: ein zu alter Stempel kostet höchstens eine Anfrage, ein neuer auf altem Text verdeckt die Änderung für immer.
     const stamp = this.stampOf(path);
     let content: string;
-    try { content = await readForEmbedding(this.app.vault.adapter, path); } catch { return; }
+    try { content = await readForEmbedding(this.app.vault.adapter, path); } catch { return false; }
 
     // Pause VOR dem Ready-Check (kein Ping-Umweg): die Änderung wartet in der Queue wie im Offline-Zweig und wird beim
-    // Fortsetzen nachgezogen. Der automatische Integrator-Auslöser ruht, denn ohne neuen Vektor schlüge er auf altem Stand vor.
+    // Fortsetzen nachgezogen.
     if (this.pause.isPaused()) {
       await this.pendingQueue.add(path);
       this.syncProgress();
-      return;
+      return false;
     }
     if (await this.embedderReady()) {
-      let otherDevice = false;
+      let otherDevice = false, paused = false;
       // Mutate+build+persist serialisiert über runIndexOp (Fix 1): sonst könnten parallele
       // Events (z.B. Bulk-Delete/-Modify) verschränkt laufen und dem persist-Guard eine falsche
       // ±1-Differenz vorspiegeln (Shrink-Fehlalarm) oder einen liveIndexer-Instanz-Swap mitten
@@ -2737,6 +2771,8 @@ export class VaultRetrievalApp {
           // Vor dem Einbetten fragen: bei fremdem Modell ginge der Notiztext sonst hinaus, und erst das Schreiben lehnte ab.
           const gate = await li.checkModelAgainstDisk("live");
           if (!gate.allowed) throw new PersistBlockedError(gate.kind ?? "model-mismatch", gate.message ?? "Persist verweigert.");
+          // Seit der Prüfung oben pausiert: Der Einbetter wartete sonst und hielt die Reihe an. Ohne `await` bis zum Aufruf, sonst wartet er doch.
+          if (this.pause.isPaused()) { paused = true; await this.pendingQueue.add(path); this.syncProgress(); return; }
           const updated = await this.underEmbedOp("modify", () => li.update(path, content, stamp));
           if (stamp) this.stampGap.stamped(path);
           if (updated === "empty") this.emptyNotePaths.add(path); else this.emptyNotePaths.delete(path);
@@ -2745,9 +2781,9 @@ export class VaultRetrievalApp {
           // Sonst läse resolveAndReconnectEmbedder sein `indexModel` aus einem vergifteten
           // In-Memory-Index, verwürfe den passenden Endpunkt und säte den nächsten LiveIndexer
           // (init(this.index)) mit fremden Vektoren unter einem passenden Modellnamen.
-          await li.persist("live");
+          await persistLive(li, this.reloadWatch);
           this.drainBlock = null;
-          this.index = li.buildIndex();
+          this.index = this.takeRows(li);
           this.indexHealthy = true; // vormaliger (auch fälschlicher) Block ist aufgehoben — schreibt wieder gesund.
           this.syncProgress();
           this.refresh();
@@ -2763,15 +2799,13 @@ export class VaultRetrievalApp {
           this.embeddingProgress.isEmbedding = false;
         }
       });
+      if (paused) return false;
       if (otherDevice) await this.maybeReload();
     } else {
       await this.pendingQueue.add(path);
       this.syncProgress();
     }
-
-    if (this.settings.integratorEnabled && this.indexHealthy && inScope(path, this.settings.integratorFolders)) {
-      try { await this.proposeFor(path); } catch (e) { console.error("[vault-rag] integrator", e); }
-    }
+    return true;
   }
 
   /** Darf ein Lösch- oder Umbenenn-Ereignis den Index ohne erreichbaren Embedder schreiben? Am Desktop ja (die Zeile braucht keinen Vektor). Ein Handy ohne erreichbaren Endpunkt
@@ -2790,11 +2824,11 @@ export class VaultRetrievalApp {
     if (!(await this.mayWriteIndexWithoutEmbedder())) return;
     // Kein Embedder nötig: `remove` und `persist` rechnen keinen Vektor. Die frühere Bedingung `embedderReady()` stammte aus dem ersten Wiring (a4c1f92, „offline: defer to
     // next HyperForge reindex“, als ein externer Reindex den Index baute); ohne Erreichbarkeit blieb die Zeile für immer stehen (Pallas-Index 2026-11-12: 3.113 tote Zeilen).
-    // liveIndexer VOR der Serialisierung snapshotten (Minor 6): ein paralleler Instanz-Swap
-    // (resolveAndReconnectEmbedder) darf die laufende Operation nicht unter der Hand wechseln.
-    const li = this.indexerForLive();
     let otherDevice = false;
     await this.runIndexOp(async () => {
+      // Einmal greifen (Minor 6): ein paralleler Instanz-Swap (resolveAndReconnectEmbedder) darf die laufende Operation nicht unter der Hand wechseln. Erst hier und nicht vor der Reihe:
+      // Was ein anderes Gerät inzwischen schickte, steht nur im jetzigen Indexer.
+      const li = this.indexerForLive();
       try {
         li.remove(path);
         this.stampGap.stamped(path);
@@ -2802,8 +2836,8 @@ export class VaultRetrievalApp {
         // buildIndex ERST nach erfolgreichem persist (analog handleModify): sonst trüge
         // `this.index.manifest.embedding_model` nach einem geblockten Persist das Modell des
         // Indexers — und resolveAndReconnectEmbedder läse genau daraus sein `indexModel`.
-        await li.persist("live");
-        this.index = li.buildIndex();
+        await persistLive(li, this.reloadWatch);
+        this.index = this.takeRows(li);
         this.indexHealthy = true;
         this.syncProgress();
         this.refresh();
@@ -2819,10 +2853,14 @@ export class VaultRetrievalApp {
   /** Der Index des anderen Geräts kennt die gelöschte oder umbenannte Notiz noch: nach dem Zusammenführen noch einmal entfernen. Lief das Laden nicht (ein anderer Lauf ist dran), räumt `sweepDeadRows` ab. */
   private async dropAfterReload(path: string): Promise<void> {
     await this.maybeReload();
-    if (!(await this.reloadWatch.foreignWaiting())) await this.handleDelete(path);
+    if (this.stampOf(path) === undefined && !(await this.reloadWatch.foreignWaiting())) await this.handleDelete(path);
   }
 
-  private async handleRename(newPath: string, oldPath: string): Promise<void> {
+  private handleRename(newPath: string, oldPath: string): Promise<void> {
+    return this.inWork.during([oldPath], () => this.moveRow(newPath, oldPath));
+  }
+
+  private async moveRow(newPath: string, oldPath: string): Promise<void> {
     // Noch gesammelte neue Datei, vor dem Bündel umbenannt (neue Notiz bekommt ihren Titel, Sync legt an und benennt um): ohne Umzug läse das Bündel den alten Pfad ins Leere,
     // und unter dem neuen gäbe es keine Zeile, die `rename` mitnehmen könnte. Die Notiz käme nie in den Index.
     if (this.createdPaths?.delete(oldPath) === true) this.scheduleCreated(newPath);
@@ -2837,11 +2875,10 @@ export class VaultRetrievalApp {
     if (!(await this.mayWriteIndexWithoutEmbedder())) { await this.pendingQueue.add(newPath); this.syncProgress(); return; }
     // Kein Embedder nötig: die Zeile zieht samt Vektor und Stempel um, ein Umbenennen ändert den Inhalt nicht. Früher legte der Zweig ohne Embedder nur den neuen Pfad in die
     // Warteschlange, und die Zeile unter dem alten Pfad blieb tot stehen (siehe handleDelete).
-    // liveIndexer VOR der Serialisierung snapshotten (Minor 6, analog handleDelete).
-    const li = this.indexerForLive();
     const waited = this.pendingQueue.has(oldPath);
     let otherDevice = false;
     await this.runIndexOp(async () => {
+      const li = this.indexerForLive();   // im Vorgang, siehe handleDelete
       try {
         // In „Ausgeschlossene Dateien“ verschoben: die Zeile fällt weg, statt mitzuziehen.
         if (isExcluded(this.app, this.settings?.exclude ?? [], newPath)) li.remove(oldPath);
@@ -2854,8 +2891,8 @@ export class VaultRetrievalApp {
         this.stampGap.moved(oldPath, newPath);
         if (this.emptyNotePaths.delete(oldPath)) this.emptyNotePaths.add(newPath);
         // buildIndex ERST nach erfolgreichem persist — siehe handleModify/handleDelete.
-        await li.persist("live");
-        this.index = li.buildIndex();
+        await persistLive(li, this.reloadWatch);
+        this.index = this.takeRows(li);
         this.indexHealthy = true;
         this.syncProgress();
         this.refresh();
@@ -2908,7 +2945,7 @@ export class VaultRetrievalApp {
 
   private async drainPending(): Promise<void> {
     let written = 0;   // so viele frisch eingebettete Zeilen stehen durch diesen Lauf auf der Platte
-    let otherDevice = false;
+    let otherDevice = false, paused = false;
     // Mutate+build+persist serialisiert über runIndexOp (Fix 1) — analog den anderen drei Live-Pfaden.
     await this.runIndexOp(async () => {
       if (this.unloaded || this.isSwitchingIndexDir) return;
@@ -2950,10 +2987,10 @@ export class VaultRetrievalApp {
             const batch = embedded;
             embedded = 0;
             try {
-              await li.persist("live");
+              await persistLive(li, this.reloadWatch);
               written += batch;
               unsaved = false; saved = true;
-              this.index = li.buildIndex();   // vor `settle`: ein Neusäen dazwischen nähme sonst die alte Zeile
+              this.index = this.takeRows(li);   // vor `settle`: ein Neusäen dazwischen nähme sonst die alte Zeile
               nachziehen(this.index);
               this.indexHealthy = true;
               this.drainBlock = null;
@@ -2963,7 +3000,7 @@ export class VaultRetrievalApp {
               this.syncProgress();
             } catch (e) {
               // Viele leer gewordene Notizen am Anfang: ob der Lauf insgesamt schrumpft, entscheidet erst der Schluss-Schreibvorgang.
-              // Liegt dort inzwischen ein größerer Index eines anderen Geräts, hört der Lauf auf: erst zusammenführen, dann weiter.
+              // Liegt dort inzwischen der Index eines anderen Geräts, hört der Lauf auf: erst zusammenführen, dann weiter.
               if (!(e instanceof PersistBlockedError && e.kind === "shrink") || await this.blockedByOtherDevice(e)) throw e;
             }
           }
@@ -2979,6 +3016,8 @@ export class VaultRetrievalApp {
           let content: string;
           try { content = await readForEmbedding(this.app.vault.adapter, path); }
           catch { continue; /* Datei gelöscht oder unlesbar — überspringen */ }
+          // Aufhören statt warten: Der Einbetter hielte bis zum Fortsetzen die Reihe an, und mit ihr Löschen, Umbenennen und Neuladen. Ohne `await` bis zum Aufruf, sonst wartet er doch.
+          if (this.pause.isPaused()) { paused = true; done.pop(); break; }
           try {
             const result = await this.underEmbedOp("drain", () => li.update(path, content, now));
             embedded++;
@@ -2996,6 +3035,7 @@ export class VaultRetrievalApp {
             rejected.set(path, drainState(this.activeEmbeddingEndpoint, this.embeddingModelInUse, now));
             // Drei nacheinander: liegt es am Server statt an den Notizen, scheiterten alle übrigen genauso, bei Tausenden Wartenden jede Minute von vorn.
             if (++inARow < askAfter) continue;
+            if (this.pause.isPaused()) { paused = true; break; }   // die Probe käme gar nicht hinaus
             if (!(await this.serverEmbeds())) {
               givenUp = e;
               for (const p of failed.slice(-inARow)) rejected.delete(p);   // an ihnen lag es nicht: Sie kommen mit dem Server zurück
@@ -3006,13 +3046,12 @@ export class VaultRetrievalApp {
           }
         }
         for (const p of paths) { const state = rejected.get(p); if (state === undefined) this.drainRetry.forget(p); else this.drainRetry.failed(p, state); }
-        if (givenUp !== null) {
+        this.drainEmbedFailures += failed.length;
+        if (givenUp !== null || paused) {
           // Alles Unversuchte zurück in die Warteschlange, die gescheiterten dahinter: Der nächste Versuch beginnt mit anderen Notizen.
           const finished = new Set([...done, ...settled, ...failed]);
-          this.drainEmbedFailures += failed.length;
           await this.pendingQueue.addMany([...paths.filter((p) => !finished.has(p)), ...failed]);
         } else if (failed.length > 0) {
-          this.drainEmbedFailures += failed.length;
           await this.pendingQueue.addMany(failed);
           const neu = failed.filter((p) => !this.drainFailedReported.has(p));
           for (const p of neu) this.drainFailedReported.add(p);
@@ -3024,15 +3063,15 @@ export class VaultRetrievalApp {
         // Ohne Neues wird nicht geschrieben: eine Notiz, die immer scheitert, schriebe sonst jede Minute den ganzen Index. Ausnahme: Nach einem geblockten Schreiben zeigt erst ein gelungenes, dass
         // der Index wieder heil ist, auch wenn gerade keine Notiz eingebettet werden kann.
         if (unsaved || !this.indexHealthy) {
-          await li.persist("live");
+          await persistLive(li, this.reloadWatch);
           written += embedded;
           saved = true;
-          this.index = li.buildIndex();
+          this.index = this.takeRows(li);
           nachziehen(this.index);
           this.indexHealthy = true;
         }
-        if (saved || givenUp === null) this.drainBlock = null;   // sonst wächst der Abstand weiter
-        if (givenUp === null) this.drainSilentReported = false;
+        if (saved || (givenUp === null && !paused)) this.drainBlock = null;   // sonst wächst der Abstand weiter
+        if (givenUp === null && !paused) this.drainSilentReported = false;
         // Erst jetzt aus der Warteliste streichen: gescheiterte stehen per `addMany` wieder in der Liste, neu Hinzugekommene bleiben. Beim Entladen nur das Erledigte.
         await this.pendingQueue.settle(this.unloaded ? done : paths);
         if (givenUp !== null) this.noteDrainGivenUp(givenUp);
@@ -3040,7 +3079,7 @@ export class VaultRetrievalApp {
         if (saved) this.refresh();
       } catch (e) {
         otherDevice = await this.blockedByOtherDevice(e);
-        if (otherDevice) console.debug("vault-rag: Ein anderes Gerät hat einen größeren Index geschickt; erst zusammenführen, dann weiter");
+        if (otherDevice) console.debug("vault-rag: Ein anderes Gerät hat seinen Index geschickt; erst zusammenführen, dann weiter");
         else if (e instanceof PersistBlockedError) this.noteDrainBlock(e);
         else console.warn("vault-rag: Drain fehlgeschlagen", e);
         // Ein geblockter Persist (unreadable/shrink/model-mismatch) heißt, dass seit dem letzten Zwischenstand keine dieser Notizen
@@ -3209,7 +3248,7 @@ export class VaultRetrievalApp {
     const li = this.liveIndexer;
     const dir = this.settings.indexDir;
     this.reindexingIndexer = li;
-    const vorher = { stamps: li.stampsSnapshot(), ready: li.isReady() };   // für den gehaltenen Lauf: dann steht im Indexer nur der frische Teil
+    const wasReady = li.isReady();   // für den gehaltenen Lauf: dann steht im Indexer nur der frische Teil
     let altBis = 0;   // so viele Notizen waren fertig, solange noch das Modell des Plans aufgelöst war
     let erreicht = 0;   // so viele Notizen hat der Lauf entschieden; nach einem Abbruch tragen die übrigen ihre alte Zeile
     let ersteAndere = -1;   // Notizen vor dieser Zahl rechnete noch das Modell des Plans
@@ -3258,7 +3297,7 @@ export class VaultRetrievalApp {
             const mark = await this.containerMark(dir);
             if (!run.signal.aborted && dir === this.settings.indexDir) this.holdForOffer(li, dir, mark, report);
           }
-          this.reseedFromSearchIndex(vorher);
+          this.reseedFromSearchIndex(wasReady);
           await this.queueFailedNotes(report.failed);
         }
         this.lastReindex = abgebrochen ? "cancelled" : report.added === 0 ? "failed" : "incomplete";
@@ -3267,7 +3306,7 @@ export class VaultRetrievalApp {
           : t(platte?.kind === "unreadable" ? "main.indexingCancelledUnreadable" : "main.indexingCancelledUnchanged", report.added, total));
         return;
       }
-      this.index = li.buildIndex();
+      this.index = this.takeRows(li);
       // Löste der Endpunkt im Lauf ein anderes Modell auf, stammen die Vektoren von ihm, `li` trägt aber noch den alten Namen: mit dem neuen stempeln, sonst sperrt der
       // Modell-Guard jedes spätere Live-Schreiben. Was vor dem Wechsel gerechnet oder aus dem alten Bestand behalten wurde, geht in die Warteschlange.
       // Auch nach einem Abbruch: nach einem Wechsel schreibt der Indexer selbst nichts, die Zeilen nach dem Wechsel stammen aber vom neuen Modell. Dann gehen
@@ -3282,7 +3321,7 @@ export class VaultRetrievalApp {
       const ohneStempel = li.stampsSnapshot();
       let verworfen = false;
       for (const p of [...nachzubetten, ...report.failed]) verworfen = ohneStempel.delete(p) || verworfen;
-      if (verworfen) li.init(this.index, ohneStempel);
+      if (verworfen) { li.init(this.index, ohneStempel); this.rowStamps = ohneStempel; }
       if (stempel) this.index.manifest.embedding_model = stempel;
       // Totalausfall: keine Notiz neu gerechnet. Ein Schreiben gäbe dem alten Stand ein neues `built_at`, und das ist das Alter, nach dem die Auto-Heilung eine Sicherung
       // beurteilt (`decideHealWrite`); dazu entstünde eine Sicherung ohne neuen Inhalt. Ist die Platte unlesbar oder fremd, wird wie bisher geschrieben.
@@ -3418,7 +3457,8 @@ export class VaultRetrievalApp {
     }
     const index = offer.li.buildIndex();
     this.index = index;
-    this.liveIndexer.init(index, offer.li.stampsSnapshot());
+    this.rowStamps = offer.li.stampsSnapshot();
+    this.liveIndexer.init(index, this.rowStamps);
     this.indexHealthy = true;
     this.drainBlock = null;
     this.drainRetry.clear();
@@ -3437,11 +3477,11 @@ export class VaultRetrievalApp {
     if (retry.length > 0) await this.pendingQueue.addMany(retry);
   }
 
-  /** Nach einem gehaltenen Voll-Reindex bleibt der Suchindex, wie er ist, und der Indexer wird wieder aus ihm gesät, mit den Stempeln von vor dem Lauf. Ohne Suchindex
+  /** Nach einem gehaltenen Voll-Reindex bleibt der Suchindex, wie er ist, und der Indexer wird wieder aus ihm gesät, mit dessen Stempeln. Ohne Suchindex
    *  (nie geladen) bleibt die Sperre des Kits; war der Indexer vor dem Lauf nicht bereit, ist er es wieder nicht. */
-  private reseedFromSearchIndex(vorher: { stamps: Map<string, [number, number]>; ready: boolean }): void {
-    if (this.index) this.liveIndexer.init(this.index, withoutQueued(vorher.stamps, this.pendingQueue, this.loadedStamps));
-    if (!vorher.ready) this.liveIndexer.markUnready();   // `reindexAll` und `init` machen ihn bereit
+  private reseedFromSearchIndex(wasReady: boolean): void {
+    if (this.index) this.liveIndexer.init(this.index, this.rowStamps);
+    if (!wasReady) this.liveIndexer.markUnready();   // `reindexAll` und `init` machen ihn bereit
   }
 
   /** Entfernt Zeilen, deren Notiz nicht mehr im Vault liegt (verschoben, umbenannt oder gelöscht, ohne dass ein Ereignis ankam). Nur am Desktop und nur für Zeilen, deren Datei hier seit
@@ -3450,9 +3490,9 @@ export class VaultRetrievalApp {
   async sweepDeadRows(): Promise<{ removed: number; waiting: number; refused: boolean }> {
     const nichts = { removed: 0, waiting: 0, refused: false };
     if (Platform.isMobile) return nichts;   // der Desktop räumt ab; ein Handy schriebe einen Stand zurück, der hinter dem des Desktops liegen kann
-    const li = this.liveIndexer;
+    if (await this.reloadWatch.foreignWaiting()) return nichts;   // erst zusammenführen: Ob es zu viele tote Zeilen sind, zeigt nur der vereinte Stand
     const index = this.index;
-    if (!index || !li.isReady() || !this.indexHealthy) return nichts;
+    if (!index || !this.liveIndexer.isReady() || !this.indexHealthy) return nichts;
     if (this.isSwitchingIndexDir || this.indexOpsRunning > 0 || this.embeddingProgress.isEmbedding) return nichts;
     if (this.vaultMarkdownPaths().length === 0) return nichts;   // Vault noch nicht geladen: „alles fehlt“ ist dann keine Beobachtung
     const fileExists = (p: string) => this.app.vault.getFileByPath(p) !== null;
@@ -3466,15 +3506,18 @@ export class VaultRetrievalApp {
     await this.snapshotIndex();   // den Stand vor dem Entfernen sichern (läuft über runIndexOp, darum davor und nicht darin)
     let removed = 0;
     await this.runIndexOp(async () => {
+      const li = this.liveIndexer;   // im Vorgang, siehe handleDelete
       try {
         const gate = await li.checkModelAgainstDisk("heal");
         if (!gate.allowed) return;
         // Zwischen Beobachtung und Schreiben kann eine Datei zurückgekehrt sein (Sync, Umbenennen zurück): nur wer noch fehlt.
-        const still = obs.due.filter((p) => this.app.vault.getFileByPath(p) === null);
+        const still = obs.due.filter((p) => this.app.vault.getFileByPath(p) === null && (this.index?.rowFor(p) ?? -1) >= 0);
+        if (still.length === 0) return;
+        if (await this.reloadWatch.foreignWaiting()) return;   // `heal` fragt nicht nach der Größe der Datei: unmittelbar davor noch einmal
         for (const p of still) { li.remove(p); this.stampGap.stamped(p); this.emptyNotePaths.delete(p); }
         // buildIndex ERST nach erfolgreichem persist (wie handleDelete): ein geblockter Persist darf `this.index` nicht umschreiben.
         await li.persist("heal");
-        this.index = li.buildIndex();
+        this.index = this.takeRows(li);
         removed = still.length;
         this.deadRows.swept(still);
       } catch (e) {
@@ -3494,7 +3537,10 @@ export class VaultRetrievalApp {
   /** Delta-Reindex: nur im Vault vorhandene, aber nicht indizierte Notizen nachziehen. */
   /** Zieht die fehlenden Notizen nach. Während eines Voll-Reindex oder eines anderen Nachzugs meldet er das und tut nichts. */
   async healVault(): Promise<void> {
-    if (this.settings?.excludeUnconfirmed === true && !(await this.confirmExclusions())) return;
+    if (this.settings?.excludeUnconfirmed === true) {
+      if (!(await this.confirmExclusions())) return;
+      if (!this.indexHealthy) { await this.attemptAutoHeal(); return; }   // zieht auch nach, was fehlt
+    }
     if (this.reindexSlot.running()) { new Notice(t("main.healBlockedByReindex")); return; }
     const run = this.healSlot.begin();
     if (!run) { new Notice(t("main.healAlreadyRunning")); return; }
@@ -3504,6 +3550,7 @@ export class VaultRetrievalApp {
   }
 
   private async runHeal(run: Run): Promise<void> {
+    await this.maybeReload();   // was ein anderes Gerät schon geschickt hat, fehlt nicht
     await this.sweepDeadRows();   // braucht keinen Embedder; wer hier fällig ist, wird mit dem Delta-Reindex abgeräumt
     if (this.pause.isPaused()) new Notice(t("main.embedderPaused"));
     if (!(await this.embedderReady())) {
@@ -3553,13 +3600,13 @@ export class VaultRetrievalApp {
     try {
       const gelesen = new Map<string, [number, number] | undefined>();
       const report = { added: 0, skippedEmpty: [] as string[], failed: [] as string[], cancelled: false }, tot = embeddable.length;
-      // In Abschnitten, damit bei einem Absturz höchstens einer verloren geht. Der Zwischenstand schreibt als `live`: Er überschreibt keinen größeren Index eines anderen Geräts, und scheitert er,
+      // In Abschnitten, damit bei einem Absturz höchstens einer verloren geht. Der Zwischenstand schreibt als `live`: Er überschreibt keinen ungelesenen Index eines anderen Geräts, und scheitert er,
       // entscheidet das Schreiben am Ende.
       await this.underEmbedOp("heal", () => this.whileRunning(li, async () => {
         for (let from = 0; from < tot && !report.cancelled; from += DRAIN_CHECKPOINT) {
           if (run.signal.aborted) { report.cancelled = true; break; }
           const part = await li.healMissing(
-            embeddable.slice(from, from + DRAIN_CHECKPOINT),
+            embeddable.slice(from, from + DRAIN_CHECKPOINT).filter((p) => (this.index?.rowFor(p) ?? -1) < 0),   // seit Beginn des Laufs von einem anderen Gerät geliefert: schon da
             (p) => { gelesen.set(p, this.stampOf(p)); return readForEmbedding(this.app.vault.adapter, p); },
             (done) => {
               this.embeddingProgress.reindex = { done: from + done, total: tot };
@@ -3571,7 +3618,7 @@ export class VaultRetrievalApp {
           report.added += part.added; report.skippedEmpty.push(...part.skippedEmpty); report.failed.push(...part.failed); report.cancelled = part.cancelled;
           if (part.added === 0 || part.cancelled || from + DRAIN_CHECKPOINT >= tot) continue;
           await this.runIndexOp(async () => {
-            try { await li.persist("live"); this.index = li.buildIndex(); } catch (e) { console.warn("vault-rag: Zwischenstand nicht geschrieben", e); }
+            try { await persistLive(li, this.reloadWatch); this.index = this.takeRows(li); } catch (e) { console.warn("vault-rag: Zwischenstand nicht geschrieben", e); }
           });
         }
       }));
@@ -3579,8 +3626,7 @@ export class VaultRetrievalApp {
       this.emptyNotePaths = new Set([...knownEmpty, ...report.skippedEmpty]);
       // buildIndex ERST nach erfolgreichem persist (wie handleModify/drainPending): ändert sich die
       // Platte zwischen Gate und Schreiben, bleibt `this.index` sauber statt fremd gestempelt.
-      await li.persist("heal");
-      this.index = li.buildIndex();
+      await this.runIndexOp(async () => { await li.persist("heal"); this.index = this.takeRows(li); });
       this.indexHealthy = true;
       this.refresh();
       void this.snapshotIndex();
@@ -3660,7 +3706,11 @@ export class VaultRetrievalApp {
   /** Pause setzen oder beenden. Ein gesperrter Speicher meldet sich als Notice (Folge wäre nur Last, kein Datenverlust). */
   setEmbeddingPaused(paused: boolean): void {
     if (!paused && this.pause.isHeld()) {
-      void this.confirmExclusions().then((ok) => { if (ok && this.pause.isPaused()) this.setEmbeddingPaused(false); this.settingTab?.update(); });
+      void this.confirmExclusions().then((ok) => {
+        if (ok && this.pause.isPaused()) this.setEmbeddingPaused(false);
+        if (ok && !this.indexHealthy) void this.attemptAutoHeal();   // eine alte Sicherung wartete auf diese Bestätigung
+        this.settingTab?.update();
+      });
       return;
     }
     try { this.pause.setPaused(paused); }
@@ -3800,9 +3850,16 @@ export class VaultRetrievalApp {
     }
   }
 
-  /** Generiert bei Bedarf einen Token, speichert ihn und gibt ihn zurück. */
+  /** Das Token für den Server; fehlt noch eines, wird es erzeugt und gespeichert. `""`: Auf diesem Gerät lag schon eines, der Schlüsselbund gibt es gerade nicht her (gesperrt meldet Obsidian wie fehlend), ein neues
+   *  überschriebe es und spräche die eingerichteten Clients aus. Entsperren und neu starten holt das alte, „Neu generieren“ setzt bewusst ein neues. */
   ensureMcpToken(): string {
-    if (!this.settings.mcpToken) { this.storeMcpToken(generateToken()); void this.saveSettings(); }
+    if (this.settings.mcpToken) return this.settings.mcpToken;
+    let kept = "";
+    try { kept = this.mcpSecretStore()?.get(this.mcpSecretId()) ?? ""; } catch (e) { console.warn("vault-retrieval: MCP-Token im Schluesselbund:", errorMessage(e)); }
+    if (kept !== "") { this.settings.mcpToken = kept; return kept; }
+    if (this.deviceSecrets.held({ account: "mcp-token", target: "mcp-token" })) return "";
+    this.storeMcpToken(generateToken());
+    void this.saveSettings();
     return this.settings.mcpToken;
   }
 
@@ -3832,7 +3889,10 @@ export class VaultRetrievalApp {
     const next = generateToken();
     this.storeMcpToken(next);
     await this.saveSettings();
-    return this.mcpServer ? this.mcpServer.rotateToken(next) : { rotated: true, clientsAffected: false, lastClientAt: null };
+    if (this.mcpServer) return this.mcpServer.rotateToken(next);
+    // Stand der Server nicht, weil das alte Token nicht lesbar war, startet er jetzt mit dem neuen.
+    if (this.settings.mcpEnabled && this.mcpLastStartError?.kind === "token-unreadable") await this.restartMcpServer();
+    return { rotated: true, clientsAffected: false, lastClientAt: null };
   }
 
   /** Ruft den eigenen Loopback-Server wie ein externer Client (initialize) und klassifiziert. */
@@ -3870,6 +3930,7 @@ export class VaultRetrievalApp {
     await this.stopMcpServer();
     if (Platform.isMobile || !this.settings.mcpEnabled) return;
     const token = this.ensureMcpToken();
+    if (token === "") { this.reportMcpStartError({ kind: "token-unreadable" }); return; }
     try {
       const { startVaultMcpHost } = await import("./mcp/host");
       // Lese-Schutz für externe Agents: es passieren nur Pfade, die Obsidian selbst als

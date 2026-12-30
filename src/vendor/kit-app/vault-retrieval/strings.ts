@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -135,6 +135,8 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "main.autoHealRestoredWithoutReindex": "vault-rag: Index restored from backup. The embedding endpoint was unreachable, so notes added since then are still missing — they will be filled in automatically once it responds.",
   "main.autoHealWaitForSync": "vault-rag: The index is damaged and this device cannot repair it (no embedding endpoint reachable). Write protection stays active so an older backup is not synced to your other devices — repair it on your desktop; the fixed index will arrive here via Sync.",
   "main.autoHealBackupTooOld": "vault-rag: The index is damaged. The newest intact local backup is older than 7 days and no embedding endpoint has answered in this session, so it is not written back — an old stand would sync to your other devices. Write protection stays active. Start your embedding endpoint and reload the plugin, or restore the backup yourself via Settings › Index robustness.",
+  "main.autoHealWaitsForExclusions": "vault-rag: The index is damaged. The newest intact local backup is older than 7 days, and embedding rests until you have confirmed the excluded paths, so it is not written back yet — an old stand would sync to your other devices. Write protection stays active. Run the command \"Resume embedding\": then the backup is restored and the missing notes are added.",
+  "main.autoHealRestoredExclusionsOpen": "vault-rag: Index restored from backup. Notes added since then are still missing: embedding rests until you have confirmed the excluded paths. Run the command \"Resume embedding\", then they are added.",
   "main.autoHealRestoredFromBackup": "vault-rag: Index automatically restored from backup — {0} notes added.",
   "main.autoHealIncomplete": "vault-rag: Automatic recovery incomplete — write protection stays active. Restore or reindex via Settings › Index robustness.",
   "main.reloadWorseIndex": "vault-rag: Reload produced a worse index ({0} instead of {1}) — keeping the good index. Use \"Complete index\" to merge.",
@@ -567,6 +569,7 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "smartApply.check.fmRoundtripFailed": "frontmatter self-check failed: {0}",
   "smartApply.check.fieldsWouldChange": "this part of the properties cannot be kept as it is: {0} — nothing is written; put it into the form `name: value` in the note and try again",
   "mcp.startError.portInUse": "port {0} is already in use",
+  "mcp.startError.tokenUnreadable": "the token in the keychain cannot be read. Unlock the keychain and switch the server off and on, or choose “Regenerate” and enter the new token in your clients",
   "mcp.startError.unknown": "unknown error",
   "endpointRole.skippedModel": "skipped — model does not match the index",
   "modelChoice.hintNoList": "Endpoint does not expose a model list — enter the name by hand.",
@@ -775,6 +778,8 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "main.autoHealRestoredWithoutReindex": "vault-rag: Index aus Backup wiederhergestellt. Der Embedding-Endpunkt war nicht erreichbar, daher fehlen seither hinzugekommene Notizen noch — sie werden automatisch ergänzt, sobald er antwortet.",
   "main.autoHealWaitForSync": "vault-rag: Der Index ist beschädigt und dieses Gerät kann ihn nicht reparieren (kein Embedding-Endpunkt erreichbar). Der Schreibschutz bleibt aktiv, damit kein älterer Stand auf deine anderen Geräte synct — repariere ihn am Desktop, der reparierte Index kommt dann per Sync hierher.",
   "main.autoHealBackupTooOld": "vault-rag: Der Index ist beschädigt. Das neueste intakte lokale Backup ist älter als 7 Tage, und in dieser Sitzung hat noch kein Embedding-Endpunkt geantwortet — deshalb wird es nicht zurückgeschrieben, ein alter Stand würde auf deine anderen Geräte synct. Der Schreibschutz bleibt aktiv. Starte deinen Embedding-Endpunkt und lade das Plugin neu, oder stelle das Backup selbst über Einstellungen › Index-Robustheit wieder her.",
+  "main.autoHealWaitsForExclusions": "vault-rag: Der Index ist beschädigt. Das neueste intakte lokale Backup ist älter als 7 Tage, und das Embedding ruht, bis du die ausgeschlossenen Pfade bestätigt hast — deshalb wird es noch nicht zurückgeschrieben, ein alter Stand ginge per Sync an deine anderen Geräte. Der Schreibschutz bleibt aktiv. Führ den Befehl „Embedding fortsetzen“ aus: Dann wird das Backup wiederhergestellt, und die fehlenden Notizen kommen dazu.",
+  "main.autoHealRestoredExclusionsOpen": "vault-rag: Index aus Backup wiederhergestellt. Seither hinzugekommene Notizen fehlen noch: Das Embedding ruht, bis du die ausgeschlossenen Pfade bestätigt hast. Führ den Befehl „Embedding fortsetzen“ aus, dann kommen sie dazu.",
   "main.autoHealRestoredFromBackup": "vault-rag: Index automatisch aus Backup wiederhergestellt — {0} Notizen ergänzt.",
   "main.autoHealIncomplete": "vault-rag: Automatische Wiederherstellung unvollständig — Schreibschutz bleibt aktiv. Über Einstellungen › Index-Robustheit wiederherstellen oder neu indizieren.",
   "main.reloadWorseIndex": "vault-rag: Reload lieferte einen schlechteren Index ({0} statt {1}) — guter Index behalten. „Index vervollständigen\", um zu vereinen.",
@@ -1202,6 +1207,7 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "smartApply.check.fmRoundtripFailed": "Frontmatter-Selbstprüfung fehlgeschlagen: {0}",
   "smartApply.check.fieldsWouldChange": "Dieser Teil der Eigenschaften bliebe nicht, wie er ist: {0} — es wird nichts geschrieben. Bring ihn in der Notiz in die Form `name: wert` und versuche es noch einmal",
   "mcp.startError.portInUse": "Port {0} ist bereits belegt",
+  "mcp.startError.tokenUnreadable": "das Token im Schlüsselbund ist nicht lesbar. Entsperre den Schlüsselbund und schalte den Server aus und wieder ein, oder wähle „Neu generieren“ und trage das neue Token in deine Clients ein",
   "mcp.startError.unknown": "unbekannter Fehler",
   "endpointRole.skippedModel": "übersprungen — Modell passt nicht zum Index",
   "modelChoice.hintNoList": "Endpunkt gibt keine Modell-Liste heraus — Namen von Hand eintragen.",

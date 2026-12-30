@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/obsidian/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, PluginManifest, Platform, type TextComponent } from "obsidian";
 import { adoptProfileSettingName, applyAdoptProfileSetting, canAdoptProfile, type AdoptProfileOptions } from "../../../kit-obsidian/adopt-profile";
 import { errorMessage } from "../../../kit/error-message";
@@ -374,7 +374,6 @@ export class VaultRagSettingTab extends PluginSettingTab {
 
   /** Suche: Trefferzahl, Mindest-Ähnlichkeit und die Ausschlüsse als Zeilenliste (Kit `line-list-setting`, K1): ein Pfad je Zeile, dazu „trifft derzeit N“ nach derselben Regel wie beim Indexieren. */
   private searchItems(): SettingDefinitionItem[] {
-    const s = this.plugin.settings;
     return [
       { name: t("settings.search.count.name"),
         desc: t("settings.search.count.desc"),
@@ -385,8 +384,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
           displayFormat: (v: number) => `${Math.round(v * 100)}\u00a0%` } },
       lineListSettingDefinition({
         id: "exclude", name: t("settings.search.exclude.name"), desc: t("settings.search.exclude.desc"),
-        value: () => s.exclude.join("\n"),
-        onChange: async (_text, entries) => { s.exclude = entries; await this.plugin.saveSettings(); },
+        value: () => this.plugin.settings.exclude.join("\n"),
+        onChange: async (_text, entries) => { this.plugin.settings.exclude = entries; await this.plugin.saveSettings(); },
         countMatches: (entries) => countExcluded(this.plugin.allMarkdownPaths(), entries),
         placeholder: "Templates/\nArchive/",   // i18n-exempt: Pfad-Beispiel, sprachneutral (Ordnernamen)
         lang: getLang(),
@@ -543,7 +542,6 @@ export class VaultRagSettingTab extends PluginSettingTab {
   /** Umformatieren: die Vorschau, die Prompts der eingebauten Funktionen (eigene Seite) und die eigenen LLM-Funktionen (Titel + Anweisung) als Listen-Editor des Kits (K6): eine Zeile je Funktion, Bearbeiten im Fenster; beide Felder sind Pflicht (eine halb
    *  ausgefüllte Funktion wird nie angeboten, `buildTransforms`). Jede Änderung baut die Leiste im offenen Hub neu auf. */
   private reformatItems(): SettingDefinitionItem[] {
-    const s = this.plugin.settings;
     return [
       { name: t("settings.reformat.preview.name"), desc: t("settings.reformat.preview.desc"),
         control: { type: "toggle", key: "reformatPreview" } },
@@ -554,8 +552,8 @@ export class VaultRagSettingTab extends PluginSettingTab {
       { name: t("settings.reformat.presets.name"), desc: t("settings.reformat.presets.desc") },
       namedListSettingDefinition<ReformatPreset>({
         app: this.app,
-        items: () => s.reformatPresets,
-        onChange: async (list) => { s.reformatPresets = list; await this.plugin.saveSettings(); this.plugin.refreshReformatTransforms(); },
+        items: () => this.plugin.settings.reformatPresets,   // live: ein offenes Fenster überlebt das Neueinlesen der Einstellungen
+        onChange: async (list) => { this.plugin.settings.reformatPresets = list; await this.plugin.saveSettings(); this.plugin.refreshReformatTransforms(); },
         update: () => refreshSettingsTab(this),
         name: (p) => p.title.trim(),
         summary: (p) => capText(p.prompt.replace(/\s+/g, " ").trim(), 90),
@@ -612,14 +610,13 @@ export class VaultRagSettingTab extends PluginSettingTab {
 
   /** Integrator: vollständig deklarativ. Die Ordner sind eine Zeilenliste (K1). Die Textfelder tragen Werte, die in den VAULT geschrieben werden — bewusst kein t() auf ihrem Default (Spec §5). */
   private integratorItems(): SettingDefinitionItem[] {
-    const s = this.plugin.settings;
     return [
       { name: t("settings.integrator.enable.name"), desc: t("settings.integrator.enable.desc"),
         control: { type: "toggle", key: "integratorEnabled" } },
       lineListSettingDefinition({
         id: "integratorFolders", name: t("settings.integrator.folders.name"), desc: t("settings.integrator.folders.desc"),
-        value: () => s.integratorFolders.join("\n"),
-        onChange: async (_text, entries) => { s.integratorFolders = entries; await this.plugin.saveSettings(); },
+        value: () => this.plugin.settings.integratorFolders.join("\n"),
+        onChange: async (_text, entries) => { this.plugin.settings.integratorFolders = entries; await this.plugin.saveSettings(); },
         placeholder: "Inbox/\nDaily/",   // i18n-exempt: Pfad-Beispiel
         lang: getLang(),
       }),

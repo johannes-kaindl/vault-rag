@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/chat-window-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/chat-window-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `buildChatWindow` — nach dem Muster von `llm-connection-strings.ts`. Ohne sie formulierte jedes Plugin rund
  *  zwanzig Texte selbst, obwohl „Senden“ oder „Zugriff verweigert (HTTP 401)“ je Plugin nichts anderes heißen soll.
  *
@@ -70,6 +70,8 @@ export interface ChatWindowStrings {
   archiveSaved: string;
   /** Notice, wenn ein gewählter Chat sich nicht öffnen ließ (kaputter oder fremder Payload); das bisherige Gespräch bleibt. */
   archiveOpenFailed: string;
+  /** Notice, wenn während einer laufenden Antwort ein Chat gewählt wird. */
+  archiveBusy: string;
   /** Rückfrage bei Neu mit Aufbewahrung 0 (der Verlauf ist aus, das Gespräch wäre danach weg). */
   newDiscardTitle: string;
   newDiscardMessage: string;
@@ -130,6 +132,7 @@ export const CHAT_WINDOW_STRINGS_EN: ChatWindowStrings = {
   archive: "Past chats",
   archiveSaved: "Chat saved to past chats",
   archiveOpenFailed: "This chat could not be opened.",
+  archiveBusy: "Stop the running answer first.",
   newDiscardTitle: "Discard this chat?",
   newDiscardMessage: "Past chats are turned off, so this chat will be gone for good.",
   newDiscardConfirm: "Discard",
@@ -183,6 +186,7 @@ export const CHAT_WINDOW_STRINGS_DE: ChatWindowStrings = {
   archive: "Vergangene Chats",
   archiveSaved: "Gespräch im Verlauf abgelegt",
   archiveOpenFailed: "Dieser Chat ließ sich nicht öffnen.",
+  archiveBusy: "Erst die laufende Antwort stoppen.",
   newDiscardTitle: "Gespräch verwerfen?",
   newDiscardMessage: "Der Verlauf ist aus: Das Gespräch ist danach weg und lässt sich nicht zurückholen.",
   newDiscardConfirm: "Verwerfen",

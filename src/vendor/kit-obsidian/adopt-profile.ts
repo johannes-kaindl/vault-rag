@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/adopt-profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/adopt-profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** adopt-profile — die Einstellungszeile „Werte ins Modellprofil übernehmen“: auf ausdrücklichen Klick kopiert ein Plugin seine eigenen Werte (Kontextfenster, Antwortlänge, Denkstufe) in das
  *  Profil des gerade gewählten Modells beim LLM Endpoint Manager. Nichts wird verschoben oder überschrieben (`adoptProfile`: nur was das Profil offen lässt), und von selbst entsteht kein Profil,
  *  weil Profile für alle Plugins gelten (Entscheidung Johannes 2026-12-30). Deshalb gehören nur selbst gesetzte Werte hinein (keine unveränderten Vorgaben, die bremsten sonst andere Plugins);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/obsidian/smart_apply_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon, Notice, type App } from "obsidian";
 import { formatElapsed } from "../../../kit/elapsed";
 import { getLang, t } from "../../../kit/i18n";
@@ -111,7 +111,8 @@ export class SmartApplyPanel implements ModelBarPanel {
   private expandedRanks = false;
   private userOverrodeTemplate = false;
   private rankGen = 0;
-  private readonly recompute = debounced((): void => { void this.recomputeRanking(true); }, 400, window);
+  /** Nach einem Notizwechsel. Ohne `reset`: Ob die Klicks noch gelten, sagt {@link choicesFor}; ein Klick in der Wartezeit gehört schon zur neuen Notiz. */
+  private readonly recompute = debounced((): void => { void this.recomputeRanking(); }, 400, window);
   private connected: boolean | null = null;
   private offlineReason: string | null = null;
   private selectedTemplate = "";
@@ -273,6 +274,7 @@ export class SmartApplyPanel implements ModelBarPanel {
         seg.addEventListener("click", () => {
           // Nur den Modus setzen + neu rendern — konsistent mit selectTemplate/Audit-Toggle.
           // Der Run läuft ausschließlich über „Auf aktive Notiz anwenden" (runBtn).
+          this.claimChoices();
           this.selectedMode = m.id;
           this.userPickedMode = true;
           this.render();
@@ -341,7 +343,7 @@ export class SmartApplyPanel implements ModelBarPanel {
   private async rank(reset: boolean): Promise<void> {
     const path = this.deps.activeNotePath();
     // Am Pfad erkannt, nicht nur am Aufrufer: Ein Lauf ohne `reset` kann den des Notizwechsels überholen.
-    if (reset || (path !== null && this.choicesFor !== null && path !== this.choicesFor)) {
+    if (reset || (path !== null && path !== this.choicesFor)) {
       this.userOverrodeTemplate = false;
       this.userPickedMode = false;
       this.expandedRanks = false;
@@ -373,7 +375,17 @@ export class SmartApplyPanel implements ModelBarPanel {
     })());
   }
 
+  /** Ein Klick gilt für die Notiz, die jetzt offen ist. Frühere Klicks zu einer anderen gelten damit nicht mehr. */
+  private claimChoices(): void {
+    const path = this.deps.activeNotePath();
+    if (path === null || path === this.choicesFor) return;
+    this.userOverrodeTemplate = false;
+    this.userPickedMode = false;
+    this.choicesFor = path;
+  }
+
   private selectTemplate(path: string): void {
+    this.claimChoices();
     this.selectedTemplate = path;
     this.userOverrodeTemplate = true;
     this.render();
@@ -799,22 +811,36 @@ export class SmartApplyPanel implements ModelBarPanel {
       new Notice(t("smartApply.noActiveNote"));
       return;
     }
+    // Nur wenn die Rangliste noch zu einer anderen Notiz gehört: sonst beginnt der Lauf ohne Umweg.
+    if (this.rankedPath !== path) {
+      await this.rankActiveNote();
+      await this.modeRead;
+      // Während des Wartens kann ein zweiter Klick den Lauf schon begonnen haben.
+      if ((this.state as string) === "running") return;
+    }
+    const target = this.deps.activeNotePath() ?? path;
     const templatePath = this.selectedTemplate;
-    await this.runBuild(() => this.deps.build(path, templatePath, this.selectedMode, (chunk) => this.onToken(chunk), (chunk) => this.onReasoning(chunk), () => this.onContentReset()));
+    if (templatePath === "") { new Notice(t("smartApply.chooseTemplate")); return; }
+    await this.runBuild(() => this.deps.build(target, templatePath, this.selectedMode, (chunk) => this.onToken(chunk), (chunk) => this.onReasoning(chunk), () => this.onContentReset()));
   }
 
   /** Befehlspalette: lädt die Vorlagen-Rangfolge, falls noch keine Wahl steht, und startet den Lauf wie der Knopf. */
   async runFromCommand(): Promise<void> {
     if (this.state === "running") return;
     if (this.selectedTemplate === "") await this.recomputeRanking();
-    // Nach einem Notizwechsel (verdeckter Reiter, Neuberechnung noch verzögert oder überholt) gehörte die Vorlage der vorigen Notiz.
+    await this.rankActiveNote();
+    if (this.selectedTemplate === "") { new Notice(t("smartApply.chooseTemplate")); return; }
+    await this.start();
+  }
+
+  /** Wartet, bis die Rangliste der offenen Notiz steht: Nach einem Notizwechsel (verdeckter Reiter, Neuberechnung noch verzögert oder überholt)
+   *  gehörte die Vorlage sonst noch zur vorigen. */
+  private async rankActiveNote(): Promise<void> {
     for (let path = this.deps.activeNotePath(); path !== null && this.rankedPath !== path; path = this.deps.activeNotePath()) {
       void this.recomputeRanking();
       await this.latestRanking();
     }
     await this.latestRanking();
-    if (this.selectedTemplate === "") { new Notice(t("smartApply.chooseTemplate")); return; }
-    await this.start();
   }
 
   /** Wartet, bis keine Rangliste mehr läuft: Ein überholter Lauf endet, bevor der neuere fertig ist. */

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -142,6 +142,8 @@ export interface ChatWindowArchive {
   strings?: ChatArchiveStringsOverride;
   /** Export für einen anderen Payload als `okit-chat-history/1` (das Fenster öffnet nur den eigenen). */
   render?: (record: ChatRecord) => string | null;
+  /** Der Wirt zeigt den Verlauf selbst, etwa im Tab „Verlauf“ (`ai-tabs`): Verlauf-Knopf und `openArchive()` rufen das statt des Dialogs. Den gewählten Chat gibt der Wirt an `loadRecord`. */
+  openHistory?: () => void;
 }
 
 export interface ChatWindowOptions {
@@ -219,8 +221,10 @@ export interface ChatWindow {
    *  nennt die Datei, in die der Chat zurückgeschrieben wird (der Dialog setzt sie; ohne sie gilt er als neues Gespräch). Wirft der Verlauf beim Wiederherstellen oder Zeichnen (kaputter
    *  Payload), bleibt das bisherige Gespräch samt Protokoll stehen, eine Notice sagt es, `false`. Im Lauf geschieht nichts (`false`): wer läuft, drückt erst Stopp. */
   load(history: ChatHistory, source?: { name: string; created: string }): boolean;
-  /** Öffnet den Dialog „Vergangene Chats“ (für den Befehl des Wirts, UI-STANDARD § 4); ohne `archive`, bei Aufbewahrung 0 und im Lauf tut es nichts. */
+  /** Öffnet den Dialog „Vergangene Chats“ (mit `archive.openHistory` stattdessen die Stelle des Wirts; für den Befehl des Wirts, UI-STANDARD § 4); ohne `archive`, bei Aufbewahrung 0 und im Lauf tut es nichts. */
   openArchive(): void;
+  /** Lädt einen gewählten Chat aus dem Speicher (der Tab „Verlauf“ des Wirts): wie die Wahl im Dialog. `false` mit Notice, wenn er nicht passt oder gerade eine Antwort läuft. */
+  loadRecord(record: ChatRecord, entry: { name: string }): boolean;
   destroy(): void;
 }
 
@@ -308,7 +312,12 @@ function isAbortError(e: unknown): boolean {
 }
 
 /** Ein Gespräch im Verlauf: die Datei, in die es schreibt (`null` bis zur ersten Speicherung) und der Stand, den die Datei zuletzt bekam. Neu und `load` tauschen das Objekt aus. */
-interface Convo { ref: { name: string; created: string } | null; saved: ChatHistory | null }
+interface Convo {
+  ref: { name: string; created: string } | null;
+  saved: ChatHistory | null;
+  /** Die letzten Stände (als JSON), die dieses Fenster aus der Datei gelesen oder in sie geschrieben hat: daran unterscheidet `loadRecord` einen älteren eigenen Stand von einer Änderung von außen. */
+  seen?: readonly string[];
+}
 
 export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): ChatWindow {
   const strings: ChatWindowStrings = resolveChatWindowStrings(opts.strings);
@@ -353,7 +362,11 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   // im Hauptbereich den Abstand für die schwebende Navigationsleiste und nimmt ihn bei offener Tastatur zurück (einmal im Kit statt je Plugin).
   const unmarkHost = markChatHost(parent);
   for (const c of (opts.cls ?? "").split(/\s+/)) if (c !== "") rootEl.addClass(c);
-  const headerEl = rootEl.createDiv({ cls: "okit-chat-header" });
+  // Kopfzeile: links der Einschub `header` des Wirts, rechts oben „Neu“ (Entscheidung Johannes 2026-12-29, wie im Auftrags-Fenster). `headerEl.empty()` räumt „Neu“ nicht ab.
+  const topEl = rootEl.createDiv({ cls: "okit-chat-top" });
+  const headerEl = topEl.createDiv({ cls: "okit-chat-header" });
+  const newBtn = topEl.createEl("button", { cls: "clickable-icon okit-chat-new", attr: { type: "button", "aria-label": strings.newChat } });
+  setIcon(newBtn, "square-pen");
   const emptyEl = rootEl.createDiv({ cls: "okit-chat-empty okit-chat-hidden" });
   // Die Reihenfolge von Verlauf und Eingabe ist Bauform: bei `"top"` entsteht die Eingabe zuerst.
   let composerTop = opts.inputPosition?.() === "top";
@@ -367,12 +380,9 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     attr: { rows: "1", "aria-label": strings.inputLabel, placeholder: strings.placeholder },
   });
   inputEl.value = "";
-  // Neu und Verlauf links, Senden rechts: seit 0.74.0 direkte Kinder des Composers (ohne Wrapper `okit-chat-buttons`), damit ein Grid sie ohne `display: contents` (Store-Warnung) umordnen kann.
-  // Neu steht bewusst am anderen Ende als Senden (Fehlklick), auch in der kompakten Anordnung.
+  // Verlauf links, Senden rechts: seit 0.74.0 direkte Kinder des Composers (ohne Wrapper `okit-chat-buttons`), damit ein Grid sie ohne `display: contents` (Store-Warnung) umordnen kann.
   const buttonsStartEl = composerEl.createDiv({ cls: "okit-chat-buttons-start" });
-  const newBtn = buttonsStartEl.createEl("button", { cls: "clickable-icon okit-chat-new", attr: { type: "button", "aria-label": strings.newChat } });
-  setIcon(newBtn, "square-pen");
-  // Der Verlauf-Knopf nur mit `archive` (ohne sie bleibt das DOM wie in 2a), hinter Neu; sichtbar nur, solange der Verlauf an ist.
+  // Der Verlauf-Knopf nur mit `archive`; sichtbar nur, solange der Verlauf an ist.
   const archiveBtn = opts.archive === undefined
     ? null
     : buttonsStartEl.createEl("button", { cls: "clickable-icon okit-chat-archive", attr: { type: "button", "aria-label": strings.archive } });
@@ -738,6 +748,8 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
       if (saved === null) return false;
       c.ref = { name: saved.name, created };
       c.saved = snapshot;
+      // Ein gelesener Stand kann nur wenige Ablagen alt sein.
+      c.seen = [...(c.seen ?? []).slice(-7), JSON.stringify(snapshot)];
       return true;
     }).catch((e: unknown): boolean => { reportError(e); return false; });
     persistChain = job;
@@ -1068,7 +1080,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     }
     // Das laufende Gespräch zuerst sichern (es ist jetzt ersetzt); gelingt das Öffnen nicht, bleibt alles beim Alten und nichts wird geschrieben.
     if (saveFirst) void persistConvo(prevConvo, prevHistory);
-    convo = { ref: source === undefined ? null : { ...source }, saved: source === undefined ? null : restored };
+    convo = { ref: source === undefined ? null : { ...source }, saved: source === undefined ? null : restored, ...(source === undefined ? {} : { seen: [JSON.stringify(h)] }) };
     setStatus("");
     timerEl.setText("");
     syncSendButton();
@@ -1079,18 +1091,26 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     return true;
   };
 
+  const loadRecord = (record: ChatRecord, entry: { name: string }): boolean => {
+    if (destroyed) return false;
+    if (running()) { new Notice(strings.archiveBusy); return false; }
+    if (record.payloadType !== "okit-chat-history/1") { new Notice(strings.archiveOpenFailed); return false; }
+    // Das offene Gespräch steht schon da, wenn die Datei einen eigenen (womöglich eben überholten) Stand trägt oder das Fenster noch Ungespeichertes hat: Laden überschriebe mit der nächsten Runde die
+    // Datei ohne das Neuere. Trägt sie etwas anderes (Sync, zweites Fenster), wird geladen.
+    if (entry.name === convo.ref?.name && (needsSave() || convo.seen?.includes(JSON.stringify(record.payload)) === true)) return true;
+    return load(record.payload as unknown as ChatHistory, { name: entry.name, created: record.created });
+  };
+
   const openArchive = (): void => {
     const a = opts.archive;
     if (a === undefined || destroyed || running() || !a.store.enabled()) return;
+    if (a.openHistory !== undefined) { a.openHistory(); return; }
     const archiveStrings = a.strings ?? (opts.strings?.lang === undefined ? undefined : { lang: opts.strings.lang });
     openChatArchive(a.app, a.store, {
       clock,
       ...(archiveStrings === undefined ? {} : { strings: archiveStrings }),
       ...(a.render === undefined ? {} : { render: a.render }),
-      onPick: (record, entry) => {
-        if (record.payloadType !== "okit-chat-history/1") { new Notice(strings.archiveOpenFailed); return; }
-        load(record.payload as unknown as ChatHistory, { name: entry.name, created: record.created });
-      },
+      onPick: (record, entry) => { loadRecord(record, entry); },
     });
   };
 
@@ -1163,6 +1183,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     refreshComposer: () => { if (!destroyed) drawComposer(); },
     load,
     openArchive,
+    loadRecord,
     destroy,
   };
 }
@@ -1174,7 +1195,10 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
  *  (Senden neben der Eingabe) und die Zustandszeile ersetzt auf Mobil, solange die Antwort läuft, die Modellzeile (kein Platz reserviert). Darüber bleibt alles pixelgleich außer den Tippflächen auf Mobil. */
 export const CHAT_WINDOW_CSS = `
 .okit-chat { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: var(--size-4-2); }
+.okit-chat-top { flex: 0 0 auto; display: flex; align-items: flex-start; gap: var(--size-4-2); }
+.okit-chat-top > .okit-chat-header { flex: 1 1 auto; min-width: 0; }
 .okit-chat-header:empty { display: none; }
+.okit-chat-top > .okit-chat-new { flex: 0 0 auto; margin-inline-start: auto; }
 .okit-chat-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--size-4-3); }
 .okit-chat-round { display: flex; flex-direction: column; gap: var(--size-4-2); user-select: text; }
 .okit-chat-turn { display: flex; flex-direction: column; gap: var(--size-4-2); min-width: 0; }
@@ -1268,7 +1292,7 @@ export const CHAT_WINDOW_CSS = `
    (Kontextzeile, Chips). Das Fenster setzt okit-chat-typing an sich und am Hub darüber und nimmt es erst nach dem Tipp wieder weg, der den Fokus genommen hat. Nur .is-phone: Desktop und Tablet bleiben, wie sie sind.
    Im Einschub bleibt stehen, was okit-chat-keep trägt oder gerade is-open ist (ein Wirt, der beim Tippen einen eigenen Knopf zum Aufklappen anbietet, settings-assistant). */
 .is-phone .okit-hub-root.okit-chat-typing > .okit-hub-tabs, .is-phone .okit-hub-root.okit-chat-typing > .okit-hub-bar { display: none; }
-.is-phone .okit-chat.okit-chat-typing > .okit-chat-header, .is-phone .okit-chat.okit-chat-typing > .okit-chat-composer > .okit-model-bar { display: none; }
+.is-phone .okit-chat.okit-chat-typing > .okit-chat-top, .is-phone .okit-chat.okit-chat-typing > .okit-chat-composer > .okit-model-bar { display: none; }
 .is-phone .okit-chat.okit-chat-typing > .okit-chat-composer > .okit-chat-composer-extra > :not(.is-open):not(.okit-chat-keep) { display: none; }
 /* Ans Ende UND mit der Wurzelklasse davor: die Regeln oben setzen display auf flex, und bei gleicher Spezifität gewönne die spätere. Im Fake-DOM der Tests
    unsichtbar, im echten Renderer blieb der Verlauf unter dem Leerzustand stehen (Pilot, 2026-10-23). */

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/obsidian/chat_client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { fetchCapabilities, type Capabilities } from "../../../kit/capabilities";
 import { requestUrlCapabilityFetch } from "../../../kit-obsidian/backend-probe";

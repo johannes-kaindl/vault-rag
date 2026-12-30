@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/core/settings_core.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { RequestSettings } from "../../../kit/sampling-profiles";
 import { LEGACY_SAMPLING_KEYS } from "./request_profile";
 import type { ApplyMode } from "./note_restructurer";
@@ -51,7 +51,7 @@ export interface VaultRagSettings {
   enterSends: boolean;
   /** Ordner der vergangenen Chats im Vault; leer = `<Plugin-Name>/Chats` (der Speicher prüft ihn, Kit `chat-archive`). */
   chatFolder: string;
-  /** Wie viele vergangene Chats bleiben (0 bis 500; 0 = kein Verlauf, Neu fragt dann zurück). Vorgabe 0 (Entscheidung Johannes 2026-11-01), nicht die 50 des Kits. */
+  /** Wie viele vergangene Chats bleiben (0 bis 500; 0 = kein Verlauf, Neu fragt dann zurück). Vorgabe 50 (Entscheidung Johannes 2026-12-29). */
   chatKeep: number;
   /** Linkschutz der Chat-Antworten (Kit `domGuard`, Default aus): `obsidian://`-Links behalten ihr Ziel, Bilder aus dem Vault werden gezeigt. */
   allowObsidianLinks: boolean;
@@ -222,7 +222,7 @@ export const DEFAULT_SETTINGS: VaultRagSettings = {
   enterSends: true,
   settingsLayout: "jump",
   chatFolder: "",
-  chatKeep: 0,
+  chatKeep: 50,
   allowObsidianLinks: false,
   allowLocalImages: false,
   smartApplyEnabled: false,

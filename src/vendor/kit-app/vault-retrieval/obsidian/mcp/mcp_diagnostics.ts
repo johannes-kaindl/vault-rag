@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/vault-retrieval/obsidian/mcp/mcp_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/obsidian/mcp/mcp_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Klartext-Diagnose für den MCP-Server (Verbindungstest + Start-Fehler). Rein, obsidian-frei —
  *  Muster wie endpoint_diagnostics.ts. */
 
@@ -22,6 +22,8 @@ export function classifySelfCheck(input: { networkError: boolean; status: number
  *  Fehlerzeitpunkt eingefroren. `raw` ist die Node-Meldung und damit unübersetzbar. */
 export type StartErrorReason =
   | { kind: "port-in-use"; port: number }
+  /** Auf diesem Gerät lag schon ein Token, der Schlüsselbund gibt es gerade nicht her. */
+  | { kind: "token-unreadable" }
   | { kind: "other"; raw: string | null };
 
 /** Übersetzt die Absage des Kit-Wirts (`startMcpHost`) in den Grund. Der belegte Port ist der einzige Fall, den wir
@@ -34,5 +36,6 @@ export function mapStartError(r: Exclude<McpHostStartResult, { ok: true }>): Sta
 /** Anzeigetext zu einem `StartErrorReason` — die einzige Stelle, an der aus ihm Text wird. */
 export function describeStartError(reason: StartErrorReason): string {
   if (reason.kind === "port-in-use") return t("mcp.startError.portInUse", String(reason.port));
+  if (reason.kind === "token-unreadable") return t("mcp.startError.tokenUnreadable");
   return reason.raw ?? t("mcp.startError.unknown");
 }

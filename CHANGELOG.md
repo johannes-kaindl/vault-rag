@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - In the chat, **New** now sits at the top right instead of below the message field.
+- Settings, “Request”: where there is a thinking level, the separate field for `reasoning_effort` is gone. A value stored there keeps working and stays visible until you choose another level or reset it. Each field says what it does, an empty field that the backend takes can be filled, and a locked one says why.
 - If the index is damaged and embedding rests because the excluded paths are not confirmed yet, a backup older than 7 days is restored only after you confirm them with “Resume embedding”. The notice says what it is waiting for, and the missing notes are added right afterwards.
 
 ### Fixed

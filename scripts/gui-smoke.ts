@@ -55,6 +55,7 @@
  * `--only w15,w16` fährt nur die Schlüsselbund-Sektionen (Welle 15/16): beide laufen gegen eigene Stub-Instanzen
  * und schicken nichts an :1234/:11434. Die Soll-Liste ist dann ihre Teilmenge (Exit 0 bei grün); alle
  * anderen Sektionen laufen nicht und stehen nicht im Nenner. Die Stub-Lage gilt nur im vollen Lauf.
+ * `--only meldung` fährt nur Ausfallmeldung und Markieren (eigene Stubs); `vorlagen` wählt die Vorlagen-Befehle.
  *
  * `--vault` ist optional (Default `vault-rag`, der Staging-Vault) und matcht exakt gegen `app.vault.getName()`.
  *
@@ -89,7 +90,7 @@ import { join } from "node:path";
 import { cwd } from "node:process";
 import { decodeContainer, encodeContainer } from "../src/vendor/kit/index-container";
 
-import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, istAbgebrochen, entferneFakeManager, fakeManagerAufrufe, installFakeManager, pollUntil, requireVisible, schliesseEinstellungen, FESTE_BEREICHE, oeffneBereich, oeffnePluginEinstellungen, zurUebersicht } from "../../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clearNotices, notices, istAbgebrochen, entferneFakeManager, fakeManagerAufrufe, installFakeManager, pollUntil, requireVisible, schliesseEinstellungen, FESTE_BEREICHE, oeffneBereich, oeffnePluginEinstellungen, zurUebersicht } from "../../../tools/obsidian-cdp/cdp.js";
 import { startLlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
 import { gegenprobeErreichbarkeit, gegenprobeFokus, messeDenkblockKopierbar, messeErreichbarkeit, messeFokusErhalt, mitHoehe, zeichneDenkblock, zeichnePflicht, type PflichtOptOutBilanz } from "../../../tools/obsidian-cdp/pflichtpunkte.js";
 import { messeFolge, zeichneFolge } from "../../../tools/obsidian-cdp/folge.js";
@@ -370,6 +371,12 @@ const VORLAGEN_PUNKTE = [
   "Vorlage ableiten: „Anwenden“ legt die Vorlage im Vorlagen-Ordner an, die Quellnotizen bleiben",
 ] as const;
 
+/** Ausfallmeldung und Markieren in der Seitenleiste (Welle 50); beide gegen eigene Stubs, `--only meldung`. */
+const MELDUNG_PUNKTE = [
+  "Ausfall des Endpunkts: antwortet sein Server nicht, nennt die Meldung die Adresse; mit endpointNotices aus erscheint keine",
+  "Seitenleiste: der Antworttext im Chat ist markierbar (userSelect „text“)",
+] as const;
+
 /** Soll-Liste aller Prüfpunkte (der Nenner der Bilanz): ein Name, der hier fehlt, lässt `createBilanz` werfen; ein
  *  Punkt, der nie aufgezeichnet wird, zählt als „nichts gemessen“. */
 /** Die übrigen Punkte lesen die flach gelegten Seiten (`openSettings`); dieser eine fährt die Übersicht, wie der Nutzer sie sieht. */
@@ -452,6 +459,7 @@ const PUNKTE = [
   ...Object.values(W50_PUNKTE),
   ...Object.values(W28_PUNKTE),
   ...VORLAGEN_PUNKTE,
+  ...MELDUNG_PUNKTE,
 ] as const;
 
 // --- Prüfpunkte -------------------------------------------------------------
@@ -470,7 +478,7 @@ let bilanz: Bilanz = createBilanz({ punkte: PUNKTE });
 
 /** Sektionen, die `--only` einzeln wählbar macht: beide laufen gegen eigene Fake-Server auf der Node-Seite und
  *  schicken nichts an die Fixture-Endpunkte (:1234/:11434). Alles andere ist der Rest (ohne `--only`). */
-const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE } as const;
+const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, meldung: MELDUNG_PUNKTE } as const;
 type NurSektion = keyof typeof NUR_SEKTIONEN;
 
 type StubHandle = Awaited<ReturnType<typeof startLlmStub>>;
@@ -734,6 +742,105 @@ async function messeW48(main: Cdp): Promise<void> {
       p.pendingQueue.drain(); await p.pendingQueue.load();
       p.setEmbeddingPaused(g.paused);
       return true;`).catch((e) => console.log(`  ! Zurückschreiben nach den Welle-48-Punkten: ${String(e)}`));
+  }
+}
+
+/** Welle 50. Der tote Port ist der eines eben beendeten Stubs. Die lokalen Listen zeigen für den ganzen Abschnitt auf einen lebenden Stub, damit nichts an die Fixture-Endpunkte geht;
+ *  zurückgeschrieben wird ohne neue Auflösung. */
+async function messeMeldung(main: Cdp): Promise<void> {
+  const [ENDPUNKT, MARKIEREN] = MELDUNG_PUNKTE;
+  const P = JSON.stringify(PLUGIN_ID);
+  const MGR = "llm-endpoint-manager";
+  const stub = await startLlmStub({ models: ["fake-model", "w50-emb"], embeddings: { vektor: [0.1, 0.2, 0.3] }, antwort: () => "Probe-Antwort zum Markieren." });
+  // Zwei verschiedene tote Adressen: das Plugin meldet denselben Ausfall nur einmal, die Gegenprobe braucht darum eine neue.
+  const toterStub = async (): Promise<{ url: string; host: string }> => {
+    const s = await startLlmStub({ models: ["w50-emb"] });
+    const tot = { url: s.url, host: new URL(s.url).host };
+    await s.stop();
+    return tot;
+  };
+  const gesichert = await main.evaluate<Record<string, unknown>>(`
+    const s = app.plugins.plugins[${P}].settings;
+    return JSON.parse(JSON.stringify({ embeddingEndpoints: s.embeddingEndpoints, chatEndpoints: s.chatEndpoints, embeddingChoice: s.embeddingChoice ?? null, chatChoice: s.chatChoice ?? null, endpointNotices: s.endpointNotices ?? null }));`);
+  const manager = (url: string): Parameters<typeof installFakeManager>[1] => ({
+    pluginId: MGR,
+    endpunkte: [
+      { id: "w50-chat", label: "w50-chat", url: stub.url, models: ["fake-model"], defaultModel: "fake-model", capabilities: ["chat"], configModel: "default" },
+      { id: "w50-embedding", label: "w50-embedding", url, models: ["w50-emb"], defaultModel: "w50-emb", capabilities: ["embedding"], configModel: "default" },
+    ],
+  });
+  try {
+    await main.evaluate(`
+      const p = app.plugins.plugins[${P}];
+      p.settings.embeddingEndpoints = [{ url: ${JSON.stringify(stub.url)}, model: "w50-emb" }];
+      p.settings.chatEndpoints = [{ url: ${JSON.stringify(stub.url)}, model: "fake-model" }];
+      p.settings.embeddingChoice = {}; p.settings.chatChoice = {};
+      return true;`);
+
+    try {
+      // Auflösen mit dem Manager auf dem toten Port; die Meldungen davor sind weg.
+      const ausfall = async (url: string, meldungen: boolean): Promise<string | null> => {
+        await entferneFakeManager(main, { pluginId: MGR });
+        await main.evaluate(`app.plugins.plugins[${P}].settings.endpointNotices = ${String(meldungen)}; return true;`);
+        await clearNotices(main);
+        const r = await installFakeManager(main, manager(url));
+        if (!r.installiert) throw new Error(`Fake-Manager nicht eingebaut: ${r.grund ?? "?"}`);
+        return main.evaluate<string | null>(`const p = app.plugins.plugins[${P}]; await p.resolveAndReconnectEmbedder(); await new Promise((r) => setTimeout(r, 1500)); return p.activeEmbeddingEndpoint;`);
+      };
+      const a = await toterStub();
+      const b = await toterStub();
+      const aktivA = await ausfall(a.url, true);
+      const mit = await notices(main);
+      const aktivB = await ausfall(b.url, false);
+      const ohne = await notices(main);
+      const gefragt = (await fakeManagerAufrufe(main)).length > 0;
+      if (aktivA !== null || aktivB !== null || !gefragt) {
+        unmeasured(ENDPUNKT, `der Ausfall kam nicht zustande (aktiv ${String(aktivA)} / ${String(aktivB)}, Manager gefragt ${String(gefragt)})`);
+      } else {
+        const genannt = mit.includes(a.host);
+        const still = !ohne.includes(b.host) && !/endpoint/i.test(ohne);
+        record(ENDPUNKT, genannt && still,
+          `Meldungen an: Adresse ${a.host} ${genannt ? "genannt" : "FEHLT"} (${JSON.stringify(mit.slice(0, 200))}) · endpointNotices aus, neue Adresse ${b.host}: ${still ? "keine Meldung" : `MELDUNG ${JSON.stringify(ohne.slice(0, 200))}`}`);
+      }
+    } catch (e) {
+      unmeasured(ENDPUNKT, `Messung abgebrochen: ${String(e)}`);
+    }
+
+    try {
+      await entferneFakeManager(main, { pluginId: MGR });
+      await clearNotices(main);
+      await main.evaluate(`
+        const p = app.plugins.plugins[${P}];
+        p.llm.invalidate(); await p.resolveAndReconnectChat();
+        await p.openHub("chat"); await new Promise((r) => setTimeout(r, 600));
+        await ${NEU_JS}();
+        const ta = document.querySelector(".okit-chat-input");
+        ta.value = "Frage zum Markieren"; ta.dispatchEvent(new Event("input", { bubbles: true }));
+        document.querySelector(".okit-chat-send").click();
+        return true;`);
+      const antwort = await pollUntil<{ wahl: string; seitenleiste: boolean }>(main, `
+        const b = [...document.querySelectorAll(".okit-chat-turn.is-assistant .okit-stream-body")].pop();
+        if (!b || !(b.textContent || "").includes("Probe-Antwort")) return null;
+        return { wahl: getComputedStyle(b).userSelect, seitenleiste: Boolean(b.closest(".mod-right-split, .mod-left-split")) };`, 20_000, 250);
+      if (!antwort) unmeasured(MARKIEREN, "keine Antwort im Chat in 20 s");
+      else if (!antwort.seitenleiste) unmeasured(MARKIEREN, "der Chat liegt nicht in einer Seitenleiste");
+      else record(MARKIEREN, antwort.wahl === "text", `userSelect des Antworttexts: "${antwort.wahl}" (soll "text")`);
+    } catch (e) {
+      unmeasured(MARKIEREN, `Messung abgebrochen: ${String(e)}`);
+    }
+  } finally {
+    await entferneFakeManager(main, { pluginId: MGR }).catch(() => undefined);
+    await main.evaluate(`
+      const p = app.plugins.plugins[${P}];
+      await ${NEU_JS}();
+      const alt = ${JSON.stringify(gesichert)};
+      for (const [k, v] of Object.entries(alt)) { if (v === null) delete p.settings[k]; else p.settings[k] = v; }
+      if (!p.settings.embeddingChoice) p.settings.embeddingChoice = {};
+      if (!p.settings.chatChoice) p.settings.chatChoice = {};
+      await p.saveSettings(); p.llm.invalidate();
+      return true;`).catch(() => console.log("  ! Zurückschreiben nach den Welle-50-Punkten fehlgeschlagen"));
+    await clearNotices(main).catch(() => undefined);
+    await stub.stop();
   }
 }
 
@@ -5074,6 +5181,15 @@ async function main(): Promise<void> {
         await messeVorlagen(main);
       } catch (e) {
         for (const n of VORLAGEN_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
+      }
+    }
+
+    // --- 8e. Ausfallmeldung und Markieren (Welle 50) ---------------------------------------------------------------
+    if (laeuft("meldung")) {
+      try {
+        await messeMeldung(main);
+      } catch (e) {
+        for (const n of MELDUNG_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
       }
     }
 

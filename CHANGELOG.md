@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.63.0] — 2026-12-30
+
 ### Changed
 
 - In the chat, **New** now sits at the top right instead of below the message field.

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- A setting “Notice when the endpoint fails” (under appearance, on by default) turns that notice off.
+
 ### Changed
 
 - If `data.json` is there but cannot be read (damaged or half synced), the plugin does not start. Until now it started with default settings. The file stays as it is. A notice names it and offers “Start over with default settings”, which keeps the damaged file under another name. As soon as a readable version arrives, for example from Obsidian Sync, the plugin starts by itself.
@@ -24,6 +28,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - “Complete index” saves every 200 notes, also embeds changed notes, and continues with failed ones when the server is back. Until now the index was written only at the very end.
 - Undoing Smart Apply or a completed template no longer leaves the note unchanged when only its properties got shorter.
 - If Smart Apply changes an open note in several places, the cursor stays where you are typing, also in a table cell. Until now what you typed next could end up in the wrong place or get lost.
+- When only the server of an endpoint does not answer, the notice names that endpoint. Until now it said that the LLM Endpoint Manager did not answer.
+- The text of an answer in the sidebar can be selected and copied.
 
 ### Known limits
 

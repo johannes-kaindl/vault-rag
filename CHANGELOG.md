@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- In the chat, **New** now sits at the top right instead of below the message field.
+- If the index is damaged and embedding rests because the excluded paths are not confirmed yet, a backup older than 7 days is restored only after you confirm them with “Resume embedding”. The notice says what it is waiting for, and the missing notes are added right afterwards.
+
+### Fixed
+
+- When the index of another device arrives and this device saves before it has loaded it, for example after you delete or rename a note, both are merged first. Until now the file that had just arrived could be overwritten unread, and notes another device had embedded were missing until they were embedded again.
+- A pause that starts while notes are being embedded writes what is finished and leaves the rest waiting. Deleting, renaming and loading the index of another device go on during the pause.
+- Index rows and their time stamps are always set together, also when the index is taken over again from the loaded search index.
+- An MCP token that this version has already seen on the device is no longer replaced when the keychain cannot be read at start. The server then does not start and says why; “Regenerate” starts it with a new token. The first start after the update cannot yet tell a locked keychain from an empty one.
+- Smart Apply: “Apply” clicked right after you switch notes uses the template of the note that is open, not the one of the previous note. A template you chose by hand stays chosen when the ranking arrives, and a mode picked while no note was open no longer carries over to the next note.
+- An entry made in a list window (excluded paths, reformat presets, folders for link suggestions) that stayed open while the settings arrived from another device was lost. It is kept now.
+- A command-line action whose settings did not reach `data.json` reports `failed` instead of success.
+- The text selection is also noticed in popout windows.
+- In the chat, choosing the conversation that is already open keeps it as it is, and changes made to its file from outside are loaded. The list of past chats no longer replaces the open conversation.
+- When no endpoint serves a function, its model row keeps its description and says so, instead of replacing it with “endpoint unreachable”.
+
 ## [0.62.0] — 2026-12-30
 
 ### Added

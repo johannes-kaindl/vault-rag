@@ -54,7 +54,7 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 **Cause:** the index file failed its integrity check on load (a sync that delivered half a file, a full disk). Your notes are never touched. While the index is damaged the plugin stops writing to it, so a bad copy cannot be synced over a good one.
 
-**Fix:** wait for the automatic recovery, which restores the newest intact local backup. If it cannot, a notice says why — "Automatic recovery not possible (embedding endpoint unreachable)" or "(no intact local backup found)" — and the way out is under **Settings → Vault Retrieval → Index robustness**: **Restore from backup**, or **Reindex vault**. On a device that cannot repair it ("The index is damaged and this device cannot repair it"), repair it on your desktop and let the fixed index sync back. Step by step: [Restore an index backup](how-to/index.md#restore-an-index-backup).
+**Fix:** wait for the automatic recovery, which restores the newest intact local backup. If the notice says that the newest backup is older than 7 days and that embedding rests until you have confirmed the excluded paths, run **Resume embedding**: the backup is restored after that. If it cannot, a notice says why — "Automatic recovery not possible (embedding endpoint unreachable)" or "(no intact local backup found)" — and the way out is under **Settings → Vault Retrieval → Index robustness**: **Restore from backup**, or **Reindex vault**. On a device that cannot repair it ("The index is damaged and this device cannot repair it"), repair it on your desktop and let the fixed index sync back. Step by step: [Restore an index backup](how-to/index.md#restore-an-index-backup).
 
 ## Notes are missing from the index
 
@@ -100,9 +100,11 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 > ⚠ MCP server could not start: {reason}
 
-**Cause:** the port is taken or the server cannot bind on `127.0.0.1`.
+**Cause:** the port is taken, the server cannot bind on `127.0.0.1`, or its token cannot be read from the keychain.
 
-**Fix:** press **Use next free port** next to the status line, or change **Port** in the MCP section (default 8123; changing it restarts the server), copy the client snippet again and use **Test connection**. Setup for clients: [How-to](how-to/index.md#use-your-vault-from-an-mcp-client).
+If the reason says that the token in the keychain cannot be read, unlock the keychain and switch the server off and on, or choose **Regenerate** and enter the new token in your clients.
+
+**Fix:** for a port that is taken, press **Use next free port** next to the status line, or change **Port** in the MCP section (default 8123; changing it restarts the server), copy the client snippet again and use **Test connection**. Setup for clients: [How-to](how-to/index.md#use-your-vault-from-an-mcp-client).
 
 ## Getting help
 

@@ -24,7 +24,7 @@ summary: "Chat needs a second endpoint: a local LLM that generates text (embeddi
 Chat needs a second endpoint: a local LLM that generates text (embeddings alone can't answer questions). [LM Studio](https://lmstudio.ai) is a common choice.
 
 1. Start your LLM server and note its address (LM Studio defaults to `http://localhost:1234`).
-2. In **Settings → Vault Retrieval**, set the chat endpoint and pick a model — the dropdown populates from the server. The same model row sits below the conversation, next to the input, in the chat tab (in the Smart Apply tab and at the top of the Reformat tab as well): it switches the model, offers *Automatic*, reloads the list and carries the thinking level; it is locked while an answer is being written. Hover the model name to see it in full. When the window is low (under 640 px, for example with the keyboard open on a phone), the row moves next to **New** below the input to leave room for the answer. In the Reformat tab the row is labelled *Reformat (chat model)* because the rewrites go through the chat connection: a model chosen there is the chat's model too.
+2. In **Settings → Vault Retrieval**, set the chat endpoint and pick a model — the dropdown populates from the server. The same model row sits below the conversation, next to the input, in the chat tab (in the Smart Apply tab and at the top of the Reformat tab as well): it switches the model, offers *Automatic*, reloads the list and carries the thinking level; it is locked while an answer is being written. Hover the model name to see it in full. When the window is low (under 640 px, for example with the keyboard open on a phone), the row moves next to the history button below the input to leave room for the answer. In the Reformat tab the row is labelled *Reformat (chat model)* because the rewrites go through the chat connection: a model chosen there is the chat's model too.
 3. Open the sidebar (**layers** ribbon icon) and switch to the chat tab.
 
 Ask a question. The plugin retrieves the most relevant notes, feeds them as context, and streams the answer. The context panel above the conversation shows exactly which notes were used; you can remove one and re-ask to see the difference.
@@ -38,8 +38,8 @@ Ask a question. The plugin retrieves the most relevant notes, feeds them as cont
 Past chats are off by default. To turn them on, set **Settings → Vault Retrieval → Past chats → Keep past chats** above `0`.
 
 1. Ask your questions as usual. After every answer the conversation is saved as a `.json` file in the folder you chose (default `Vault Retrieval/Chats`).
-2. **New** (the pencil icon below the input, or the command `Start new chat`) now saves the conversation and clears the window without asking.
-3. The history button next to **New** (or the command `Open past chats…`) lists your saved chats. Open one to continue it; the one you were in is saved first. The dialog also deletes a chat for good.
+2. **New** (the pencil icon at the top right of the chat, or the command `Start new chat`) now saves the conversation and clears the window without asking.
+3. The history button below the input (or the command `Open past chats…`) lists your saved chats. Open one to continue it; the one you were in is saved first. The dialog also deletes a chat for good.
 
 With *Keep past chats* at `0`, **New** asks before it clears a conversation, because nothing was saved. Saving a chat deletes the oldest ones beyond the number you keep.
 
@@ -111,7 +111,7 @@ A loaded embedding model can hold gigabytes of memory — noticeable when you re
 
 1. Run the command **Pause embedding**, switch on **Embedding paused** in the settings, or click the status-bar item while it shows ⏸.
 2. While paused, nothing is sent to the embedding endpoint: the search tab says so (with a **Resume** button), the chat adds only the notes you pinned, and Smart Apply, MCP and the plugin API answer "paused". Related notes keep working — they read straight from the index.
-3. Notes you change meanwhile queue up. **Resume embedding** catches them up right away.
+3. Notes you change meanwhile queue up. **Resume embedding** catches them up right away. Deleting and renaming still update the index during the pause, and an index that arrives from another device is still merged.
 
 The pause applies to this device and every vault on it, survives restarts, and is not synced. A reindex that is running waits at its next batch boundary and carries on afterwards.
 
@@ -157,7 +157,7 @@ The index is a normal folder in your vault, so any sync mechanism carries it. Wi
 
 On a device that receives the index by sync, related notes work immediately and offline. Semantic search (and chat) need a reachable endpoint there, because each query is embedded first; so does *updating* the index.
 
-You can keep Obsidian open on several devices. When another device's index arrives, the plugin merges it with its own, note by note: for each note the row made from the newer version stays, and nothing you deleted or excluded on this device comes back. If the other index arrived while Obsidian was closed, a desktop takes missing rows from its own backups at the next start. Phones and tablets keep merged rows in memory and leave writing them to a desktop. Two devices that see the same new note at the same time still both embed it. Indexes made with different embedding models are never mixed.
+You can keep Obsidian open on several devices. When another device's index arrives, the plugin loads it and merges it with its own before it writes anything, note by note: for each note the row made from the newer version stays, and nothing you deleted or excluded on this device comes back. If the other index arrived while Obsidian was closed, a desktop takes missing rows from its own backups at the next start. Phones and tablets keep merged rows in memory and leave writing them to a desktop. Two devices that see the same new note at the same time still both embed it. Indexes made with different embedding models are never mixed.
 
 If the index arrives before the notes it describes, its rows wait up to a day for them. A desktop that does not sync a folder removes that folder's rows after a day; a device that has the notes puts them back, and the first one repeats this only at growing intervals.
 

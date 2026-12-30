@@ -23,7 +23,7 @@ Alles lebt in **einer Sidebar-Ansicht** mit Tabs: Ähnlich, Suche, Chat, Umforma
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/search.png" width="820" alt="Der Suche-Tab: die Anfrage „how do I stop forgetting what I read“ findet Spaced repetition und Reading workflow, die beide keines dieser Wörter enthalten">
 
-- **Gegroundeter RAG-Chat** — eine Frage ans Vault stellen und eine Antwort bekommen, die in den gefundenen Notizen verankert ist, Token für Token gestreamt vom Chat-LLM. Ein editierbares Kontext-Panel zeigt, welche Notizen die Antwort speisen, mit Quellen-Chips zum Zurückspringen. Antworten erscheinen schon während des Schreibens als Markdown, und eine Modellzeile über dem Gespräch wechselt Modell und Denken (dieselbe Zeile steht über Smart Apply und kann dort mit einem LLM Endpoint Manager auch einen eigenen Endpunkt wählen).
+- **Gegroundeter RAG-Chat** — eine Frage ans Vault stellen und eine Antwort bekommen, die in den gefundenen Notizen verankert ist, Token für Token gestreamt vom Chat-LLM. Ein editierbares Kontext-Panel zeigt, welche Notizen die Antwort speisen, mit Quellen-Chips zum Zurückspringen. Antworten erscheinen schon während des Schreibens als Markdown, und eine Modellzeile bei der Eingabe wechselt Modell und Denken (dieselbe Zeile steht über Smart Apply und kann dort mit einem LLM Endpoint Manager auch einen eigenen Endpunkt wählen).
 
 <img src="https://raw.githubusercontent.com/johannes-kaindl/vault-rag/main/docs/images/chat.png" width="820" alt="Der Chat-Tab: eine gestreamte Antwort darüber, wie ein Index klein genug zum Syncen bleibt, darunter die tragenden Notizen als anklickbare Quellen-Chips">
 

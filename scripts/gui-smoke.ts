@@ -57,6 +57,8 @@
  * und schicken nichts an :1234/:11434. Die Soll-Liste ist dann ihre Teilmenge (Exit 0 bei grün); alle
  * anderen Sektionen laufen nicht und stehen nicht im Nenner. `vorlagen` und `eigenschaften` bringen nur einen Chat-Stub mit,
  * das Plugin bettet daneben Notizen und Vorlagen ein: Für sie gilt die Stub-Lage auch im Teillauf.
+ * `--only geraete` stellt den Index eines anderen Geräts im Wegwerf-Vault nach (Datei von Node aus geschrieben, keine Einbettung dafür),
+ * `vorlagenwahl` klickt „Anwenden“ gleich nach einem Notizwechsel; für beide gilt die Stub-Lage.
  * `--only meldung` fährt nur Ausfallmeldung und Markieren (eigene Stubs); `vorlagen` wählt die Vorlagen-Befehle.
  * `einstellungsdatei` startet das Plugin sechzehnmal neu, nach einem Neubeginn, ohne Datei und mit `{}` mit seinen Vorgaben,
  * also mit Ollama und LM Studio auf diesem Rechner; die Einbettung ruht dabei.
@@ -399,6 +401,20 @@ const EIGENSCHAFTEN_PUNKTE = [
   "Umformatieren: in der Leseansicht steht die Antwort als Text, und der eigene Codeblock daneben zeigt, was er vorher zeigte",
 ] as const;
 
+/** Der Index eines anderen Geräts liegt schon auf der Platte und ist hier noch nicht geladen (Welle 50). `--only geraete`. */
+const GERAETE_PUNKTE = [
+  "Index eines anderen Geräts: Kontrolle - vor jeder Probe liegt der fremde Stand auf der Platte, und dieses Gerät hält seinen eigenen im Speicher",
+  "Index eines anderen Geräts: schreibt dieses Gerät, bevor es ihn geladen hat, stehen danach die Zeilen beider in index.bin",
+  "Index eines anderen Geräts: die hier gelöschte Notiz kommt dabei nicht zurück",
+  "Index eines anderen Geräts: beim Laden bleiben die eigenen Zeilen, und die fremden kommen dazu",
+] as const;
+
+/** Welche Vorlage „Anwenden“ gleich nach einem Notizwechsel nimmt (Welle 50): Stub statt Modell, gemessen an der gesendeten Anfrage. `--only vorlagenwahl`. */
+const VORLAGENWAHL_PUNKTE = [
+  "Smart Apply, Notizwechsel: Kontrolle - beim Klick ist die neue Notiz offen, die Liste steht noch auf der Vorlage der vorigen, und die Anfrage geht hinaus",
+  "Smart Apply, Notizwechsel: „Anwenden“ gleich nach dem Wechsel nimmt die Vorlage der offenen Notiz",
+] as const;
+
 /** Soll-Liste aller Prüfpunkte (der Nenner der Bilanz): ein Name, der hier fehlt, lässt `createBilanz` werfen; ein
  *  Punkt, der nie aufgezeichnet wird, zählt als „nichts gemessen“. */
 /** Die übrigen Punkte lesen die flach gelegten Seiten (`openSettings`); dieser eine fährt die Übersicht, wie der Nutzer sie sieht. */
@@ -484,6 +500,8 @@ const PUNKTE = [
   ...VORLAGEN_PUNKTE,
   ...MELDUNG_PUNKTE,
   ...EIGENSCHAFTEN_PUNKTE,
+  ...GERAETE_PUNKTE,
+  ...VORLAGENWAHL_PUNKTE,
   ...EINSTELLUNGSDATEI_PUNKTE,
 ] as const;
 
@@ -502,10 +520,10 @@ interface HubProbe {
 let bilanz: Bilanz = createBilanz({ punkte: PUNKTE });
 
 /** Teilläufe, für die zusätzlich die Stub-Lage des vollen Laufs gilt (ihr eigener Stub antwortet nur dem Chat). */
-const MIT_STUB_LAGE = ["vorlagen", "eigenschaften"] as const;
+const MIT_STUB_LAGE = ["vorlagen", "eigenschaften", "geraete", "vorlagenwahl"] as const;
 /** Sektionen, die `--only` einzeln wählbar macht: sie laufen gegen eigene Fake-Server auf der Node-Seite und
  *  schicken nichts an die Fixture-Endpunkte (:1234/:11434); `einstellungsdatei` fragt dort höchstens die Modell-Liste ab. Alles andere ist der Rest (ohne `--only`). */
-const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, eigenschaften: EIGENSCHAFTEN_PUNKTE, meldung: MELDUNG_PUNKTE, einstellungsdatei: EINSTELLUNGSDATEI_PUNKTE } as const;
+const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, eigenschaften: EIGENSCHAFTEN_PUNKTE, meldung: MELDUNG_PUNKTE, geraete: GERAETE_PUNKTE, vorlagenwahl: VORLAGENWAHL_PUNKTE, einstellungsdatei: EINSTELLUNGSDATEI_PUNKTE } as const;
 type NurSektion = keyof typeof NUR_SEKTIONEN;
 
 type StubHandle = Awaited<ReturnType<typeof startLlmStub>>;
@@ -1189,6 +1207,169 @@ async function messeEigenschaften(main: Cdp): Promise<void> {
       p.settings.chatEndpoints = JSON.parse(g.chat); p.settings.templateDir = g.dir; p.settings.reformatPreview = g.vorschau; await p.saveSettings(); p.llm.invalidate();
       return true;`).catch((e) => console.log(`  ! Zurückschreiben nach den Eigenschaften-Punkten: ${String(e)}`));
     await neuLaden(gesichert.smart).catch(() => console.log("  ! Smart Apply konnte nicht zurückgestellt werden"));
+  }
+}
+
+/** Ein anderes Gerät am selben gesyncten Index-Ordner: Sein Stand wird von Node aus über `index.bin` geschrieben. Ihm fehlen zwei Zeilen dieses Geräts,
+ *  dafür trägt er zwei zu Notizen, die hier noch niemand eingebettet hat (die Pause hält das so). Zurück bleiben Vault und Index wie vorher. */
+async function messeGeraete(main: Cdp): Promise<void> {
+  const [gKontrolle, gBeide, gGeloescht, gLaden] = GERAETE_PUNKTE;
+  const P = JSON.stringify(PLUGIN_ID);
+  const fremde = ["Notes/Smoke other device 1.md", "Notes/Smoke other device 2.md"];
+  await main.evaluate(STUB_LAGE_SCHUTZ + "\nreturn true;");
+  const ort = await main.evaluate<{ basis: string; bin: string }>(`
+    const p = app.plugins.plugins[${P}];
+    return { basis: app.vault.adapter.getBasePath(), bin: p.settings.indexDir + "/index.bin" };`);
+  const datei = join(ort.basis, ort.bin);
+  const vorherBytes = readFileSync(datei);
+  const lies = () => { const b = readFileSync(datei); return decodeContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
+  let geloescht: { pfad: string; text: string } | null = null;
+  const imSpeicher = (pfade: string[]) => main.evaluate<boolean[]>(`const ix = app.plugins.plugins[${P}].index; return ${JSON.stringify(pfade)}.map((x) => !!ix && ix.vectorFor(x) !== null);`);
+  const stelleHer = async () => {
+    if (!geloescht) return;
+    await main.evaluate(`if (!app.vault.getFileByPath(${JSON.stringify(geloescht.pfad)})) await app.vault.create(${JSON.stringify(geloescht.pfad)}, ${JSON.stringify(geloescht.text)}); return true;`);
+  };
+  /** Ausgangsstand auf Platte und im Speicher. */
+  const zuruecksetzen = async () => {
+    await main.evaluate(`await new Promise(r => setTimeout(r, 1500)); return true;`);
+    writeFileSync(datei, vorherBytes);
+    await main.evaluate(`const p = app.plugins.plugins[${P}]; await p.loadIndex(); await p.pendingQueue.clear(); await new Promise(r => setTimeout(r, 500)); return true;`);
+  };
+  try {
+    await main.evaluate(`
+      for (const f of ${JSON.stringify(fremde)}) if (!app.vault.getFileByPath(f)) await app.vault.create(f, "Only the other device has embedded this note so far.");
+      await new Promise(r => setTimeout(r, 1500)); return true;`);
+    await zuruecksetzen();
+    const basis = lies();
+    const vorhanden = await main.evaluate<string[]>(`return ${JSON.stringify(basis.paths)}.filter((x) => app.vault.getFileByPath(x) !== null);`);
+    const nurHier = vorhanden.slice(-2), weg = vorhanden[vorhanden.length - 3];
+    if (nurHier.length !== 2 || weg === undefined || fremde.some((f) => basis.paths.includes(f))) {
+      for (const n of GERAETE_PUNKTE) unmeasured(n, `Aufbau nicht möglich: ${vorhanden.length} Zeilen mit Datei, fremde Notizen schon im Index: ${fremde.some((f) => basis.paths.includes(f))}`);
+      return;
+    }
+    const statistik = await main.evaluate<[number, number][]>(`return ${JSON.stringify(fremde)}.map((f) => { const s = app.vault.getFileByPath(f).stat; return [s.mtime, s.size]; });`);
+    /** Der Stand des anderen Geräts: ohne die zwei Zeilen `nurHier`, mit den zwei fremden. */
+    const fremderStand = (): Buffer => {
+      const matrix = new Uint8Array(basis.matrix), breite = matrix.length / basis.paths.length;
+      const zeilen = basis.paths.map((pfad, i) => ({ pfad, von: i, stempel: basis.stamps?.[i] })).filter((z) => !nurHier.includes(z.pfad));
+      fremde.forEach((pfad, k) => zeilen.push({ pfad, von: basis.paths.indexOf(weg), stempel: statistik[k] }));
+      zeilen.sort((a, b) => (a.pfad < b.pfad ? -1 : a.pfad > b.pfad ? 1 : 0));
+      const neu = new Uint8Array(zeilen.length * breite);
+      zeilen.forEach((z, r) => neu.set(matrix.subarray(z.von * breite, (z.von + 1) * breite), r * breite));
+      const stempel = basis.stamps ? zeilen.map((z) => z.stempel ?? [0, 0]) : undefined;
+      return Buffer.from(encodeContainer({ ...(basis.manifest as object), count: zeilen.length, built_at: new Date().toISOString() } as never, zeilen.map((z) => z.pfad), neu, stempel as never));
+    };
+    /** Legt den fremden Stand ab und sagt, ob die Lage so entstanden ist. */
+    const eintreffen = async (): Promise<{ ok: boolean; lage: string }> => {
+      writeFileSync(datei, fremderStand());
+      const platte = lies().paths, speicher = await imSpeicher([...nurHier, ...fremde]);
+      const ok = fremde.every((f) => platte.includes(f)) && nurHier.every((f) => !platte.includes(f)) && speicher[0] === true && speicher[1] === true && speicher[2] === false && speicher[3] === false;
+      return { ok, lage: `Platte ${platte.length} Zeilen, im Speicher [eigen, eigen, fremd, fremd] = ${JSON.stringify(speicher)}` };
+    };
+
+    // Probe 1: dieses Gerät schreibt (eine Notiz wird gelöscht), bevor der 30-Sekunden-Takt den fremden Stand geladen hat.
+    geloescht = { pfad: weg, text: await main.evaluate<string>(`return await app.vault.adapter.read(${JSON.stringify(weg)});`) };
+    const erst = await eintreffen();
+    await main.evaluate(`await app.vault.delete(app.vault.getFileByPath(${JSON.stringify(weg)})); return true;`);
+    let geschrieben = false;
+    for (let i = 0; i < 60 && !geschrieben; i++) { await main.evaluate(`await new Promise(r => setTimeout(r, 250)); return true;`); geschrieben = !lies().paths.includes(weg); }
+    await main.evaluate(`await new Promise(r => setTimeout(r, 2000)); return true;`);
+    const danach = lies().paths, fehlt = [...nurHier, ...fremde].filter((x) => !danach.includes(x));
+    const geloeschtImSpeicher = (await imSpeicher([weg]))[0];
+    if (!erst.ok) for (const n of [gBeide, gGeloescht]) unmeasured(n, `Aufbau nicht entstanden: ${erst.lage}`);
+    else {
+      record(gBeide, geschrieben && fehlt.length === 0, `geschrieben: ${geschrieben}, in index.bin fehlen: ${JSON.stringify(fehlt)} (${danach.length} Zeilen)`);
+      record(gGeloescht, geschrieben && !danach.includes(weg) && geloeschtImSpeicher === false, `gelöschte Notiz in index.bin: ${danach.includes(weg)}, im Speicher: ${geloeschtImSpeicher}`);
+    }
+
+    // Probe 2: derselbe Stand trifft ein, und dieses Gerät lädt ihn (der Takt, hier direkt gerufen).
+    await stelleHer();
+    await zuruecksetzen();
+    const zweit = await eintreffen();
+    await main.evaluate(`await app.plugins.plugins[${P}].maybeReload(); await new Promise(r => setTimeout(r, 2000)); return true;`);
+    const speicher = await imSpeicher([...nurHier, ...fremde]);
+    if (!zweit.ok) unmeasured(gLaden, `Aufbau nicht entstanden: ${zweit.lage}`);
+    else record(gLaden, speicher.every(Boolean), `im Speicher [eigen, eigen, fremd, fremd] = ${JSON.stringify(speicher)}`);
+    record(gKontrolle, erst.ok && zweit.ok, `vor dem Schreiben: ${erst.lage}; vor dem Laden: ${zweit.lage}`);
+  } finally {
+    await stelleHer();
+    await main.evaluate(`
+      for (const f of ${JSON.stringify(fremde)}) { const alt = app.vault.getFileByPath(f); if (alt) await app.vault.delete(alt); }
+      return true;`);
+    await zuruecksetzen();
+    await main.evaluate(`app.plugins.plugins[${P}].setEmbeddingPaused(false); return true;`);
+  }
+}
+
+/** „Anwenden“ gleich nach einem Notizwechsel: Jede Notiz nennt per `type` ihre Vorlage, jede Vorlage trägt ein eigenes Wort, die Anfrage verrät, welche genommen wurde. */
+async function messeVorlagenwahl(main: Cdp): Promise<void> {
+  const [wKontrolle, wVorlage] = VORLAGENWAHL_PUNKTE;
+  const P = JSON.stringify(PLUGIN_ID);
+  const dateien: [string, string][] = [
+    ["Templates/Smokealpha.md", "---\ntype: smokealpha\n---\n## Alphamarker\n"],
+    ["Templates/Smokebeta.md", "---\ntype: smokebeta\n---\n## Betamarker\n"],
+    ["Notes/Smoke switch alpha.md", "---\ntype: smokealpha\n---\nFirst point.\n"],
+    ["Notes/Smoke switch beta.md", "---\ntype: smokebeta\n---\nSecond point.\n"],
+  ];
+  const alpha = dateien[2]![0], beta = dateien[3]![0];
+  const stub = await startLlmStub({ models: ["fake-vorlagenwahl"], antwort: () => JSON.stringify({ version: 2, sections: [], unassigned: [], additions: [], frontmatter: {} }) });
+  const gesichert = await main.evaluate<{ chat: string; dir: string; smart: boolean }>(`
+    const p = app.plugins.plugins[${P}];
+    return { chat: JSON.stringify(p.settings.chatEndpoints), dir: p.settings.templateDir, smart: p.settings.smartApplyEnabled };`);
+  const neuLaden = async (smart: boolean) => {
+    await main.evaluate(`
+      const p = app.plugins.plugins[${P}]; p.settings.smartApplyEnabled = ${smart}; await p.saveSettings();
+      await app.plugins.disablePlugin(${P}); await app.plugins.enablePlugin(${P}); return true;`);
+    await pollUntil(main, `return !!app.plugins.plugins[${P}]?.api?.status().indexed;`, 30_000, 500).catch(() => false);
+  };
+  const gewaehlt = `document.querySelector(".vault-rag-sa-rank-row.is-selected .vault-rag-sa-rank-name")?.textContent ?? null`;
+  try {
+    await main.evaluate(`
+      const p = app.plugins.plugins[${P}];
+      p.settings.templateDir = "Templates"; p.settings.chatEndpoints = [{ url: ${JSON.stringify(stub.url)}, model: "fake-vorlagenwahl" }]; await p.saveSettings();
+      for (const [f, t] of ${JSON.stringify(dateien)}) { const alt = app.vault.getAbstractFileByPath(f); if (alt) await app.vault.delete(alt); await app.vault.create(f, t); }
+      return true;`);
+    await neuLaden(true);
+    await main.evaluate(`
+      const leaf = window.__saLeaf?.parent ? window.__saLeaf : (window.__saLeaf = app.workspace.getLeaf("tab"));
+      await leaf.openFile(app.vault.getFileByPath(${JSON.stringify(alpha)}), { state: { mode: "source" } });
+      app.workspace.setActiveLeaf(leaf, { focus: true });
+      await new Promise(r => setTimeout(r, 800));
+      await app.plugins.plugins[${P}].openHub("smart-apply"); return true;`);
+    const bereit = await pollUntil<boolean>(main, `
+      const run = document.querySelector(".vault-rag-sa-run");
+      return (${gewaehlt}) === "Smokealpha" && run && !run.disabled && !run.classList.contains("is-disabled") ? true : null;`, 40_000, 500);
+    if (bereit !== true) {
+      for (const n of VORLAGENWAHL_PUNKTE) unmeasured(n, `vor dem Wechsel steht nicht „Smokealpha“ bereit: ${await main.evaluate<string | null>(`return ${gewaehlt};`)}`);
+      return;
+    }
+    await main.evaluate(`await new Promise(r => setTimeout(r, 1000)); return true;`);
+    // Wechsel und Klick in EINEM Aufruf: Die Rangliste rechnet erst 400 ms nach dem Wechsel neu.
+    const klick = await main.evaluate<{ offen: string | null; steht: string | null; geklickt: boolean; ms: number }>(`
+      const t0 = performance.now();
+      await window.__saLeaf.openFile(app.vault.getFileByPath(${JSON.stringify(beta)}), { state: { mode: "source" } });
+      const offen = app.workspace.getActiveFile()?.path ?? null, steht = ${gewaehlt};
+      const run = document.querySelector(".vault-rag-sa-run"), geklickt = !!run && !run.disabled && !run.classList.contains("is-disabled");
+      run?.click();
+      return { offen, steht, geklickt, ms: Math.round(performance.now() - t0) };`);
+    let anfrage = "";
+    for (let i = 0; i < 80 && anfrage === ""; i++) {
+      await main.evaluate(`await new Promise(r => setTimeout(r, 250)); return true;`);
+      anfrage = stub.anfragen().filter((a) => a.route === "chat").map((a) => a.body).join("\n");
+    }
+    const lage = `offen ${JSON.stringify(klick.offen)}, Liste beim Klick auf ${JSON.stringify(klick.steht)}, Knopf frei ${klick.geklickt}, ${klick.ms} ms nach dem Wechsel, Anfrage ${anfrage === "" ? "keine" : "da"}`;
+    const aufbau = klick.offen === beta && klick.steht === "Smokealpha" && klick.geklickt && anfrage !== "";
+    record(wKontrolle, aufbau, lage);
+    if (!aufbau) unmeasured(wVorlage, lage);
+    else record(wVorlage, anfrage.includes("Betamarker") && !anfrage.includes("Alphamarker"), `in der Anfrage: Betamarker ${anfrage.includes("Betamarker")}, Alphamarker ${anfrage.includes("Alphamarker")}`);
+  } finally {
+    await main.evaluate(`
+      for (const [f] of ${JSON.stringify(dateien)}) { const alt = app.vault.getAbstractFileByPath(f); if (alt) await app.vault.delete(alt); }
+      const p = app.plugins.plugins[${P}];
+      p.settings.chatEndpoints = JSON.parse(${JSON.stringify(gesichert.chat)}); p.settings.templateDir = ${JSON.stringify(gesichert.dir)}; await p.saveSettings();
+      return true;`);
+    await neuLaden(gesichert.smart);
+    await stub.stop().catch(() => undefined);
   }
 }
 
@@ -5481,6 +5662,25 @@ async function main(): Promise<void> {
         await messeEigenschaften(main);
       } catch (e) {
         for (const n of EIGENSCHAFTEN_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
+      }
+    }
+
+    // --- 8g. Index eines anderen Geräts (Welle 50) -------------------------------------------------------------------
+    if (laeuft("geraete")) {
+      try {
+        await heilungZurueck();
+        await messeGeraete(main);
+      } catch (e) {
+        for (const n of GERAETE_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
+      }
+    }
+
+    // --- 8h. Smart Apply gleich nach einem Notizwechsel (Welle 50) ----------------------------------------------------
+    if (laeuft("vorlagenwahl")) {
+      try {
+        await messeVorlagenwahl(main);
+      } catch (e) {
+        for (const n of VORLAGENWAHL_PUNKTE) if (!bilanz.eintraege().some((x) => x.name === n)) unmeasured(n, `Messung abgebrochen: ${String(e)}`);
       }
     }
 

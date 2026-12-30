@@ -290,7 +290,7 @@ const STREAM_PUNKTE = {
 /** Welle 50, obsidian-kit 0.170.0: Umbenennen in der Ruhezeit, Heilung eines als beschädigt geltenden Index (Vorlage der Linie b-rag-6). */
 const W50_PUNKTE = {
   umbenannt: "Umbenennen, während eine Änderung wartet: Die Zeile unter dem neuen Pfad trägt den Stand der Datei",
-  heilt: "Index gilt als beschädigt, und nur eine abgelehnte Notiz wartet: Der nächste Takt schreibt und hebt die Meldung auf",
+  heilt: "Index gilt als beschädigt, und nur eine abgelehnte Notiz wartet: Der nächste Takt hebt die Meldung auf",
   heiltKontrolle: "Kontrolle: Gilt der Index als heil, schreibt derselbe Takt nichts",
 } as const;
 
@@ -520,10 +520,10 @@ interface HubProbe {
 let bilanz: Bilanz = createBilanz({ punkte: PUNKTE });
 
 /** Teilläufe, für die zusätzlich die Stub-Lage des vollen Laufs gilt (ihr eigener Stub antwortet nur dem Chat). */
-const MIT_STUB_LAGE = ["vorlagen", "eigenschaften", "geraete", "vorlagenwahl"] as const;
+const MIT_STUB_LAGE = ["vorlagen", "eigenschaften", "geraete", "vorlagenwahl", "heilung"] as const;
 /** Sektionen, die `--only` einzeln wählbar macht: sie laufen gegen eigene Fake-Server auf der Node-Seite und
  *  schicken nichts an die Fixture-Endpunkte (:1234/:11434); `einstellungsdatei` fragt dort höchstens die Modell-Liste ab. Alles andere ist der Rest (ohne `--only`). */
-const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, eigenschaften: EIGENSCHAFTEN_PUNKTE, meldung: MELDUNG_PUNKTE, geraete: GERAETE_PUNKTE, vorlagenwahl: VORLAGENWAHL_PUNKTE, einstellungsdatei: EINSTELLUNGSDATEI_PUNKTE } as const;
+const NUR_SEKTIONEN = { w15: W15_PUNKTE, w16: W16_PUNKTE, vorlagen: VORLAGEN_PUNKTE, eigenschaften: EIGENSCHAFTEN_PUNKTE, meldung: MELDUNG_PUNKTE, geraete: GERAETE_PUNKTE, vorlagenwahl: VORLAGENWAHL_PUNKTE, einstellungsdatei: EINSTELLUNGSDATEI_PUNKTE, heilung: Object.values(W50_PUNKTE) } as const;
 type NurSektion = keyof typeof NUR_SEKTIONEN;
 
 type StubHandle = Awaited<ReturnType<typeof startLlmStub>>;
@@ -5030,10 +5030,17 @@ async function main(): Promise<void> {
       unmeasured(N27.reloadZwischenstand, "das Fixture hat 20 Notizen, `reindexAll` schreibt Zwischenstände erst alle 250 (CHECKPOINT_EVERY): belegt ist die Sperre durch den laufenden Drain (Punkt oben) und den Unit-Test, nicht der Zwischenstand selbst");
     }
 
+    } // Ende `nachlauf`: 7k2 läuft auch allein (`--only heilung`), danach folgt in `rest` der Rest des vollen Laufs.
+
     // --- 7k2. Umbenennen in der Ruhezeit, Heilung eines als beschädigt geltenden Index (Welle 50, Kit 0.170.0) ---------------
     // Wie 7k: Stub-Lage, erst warten, bis Warteschlange und Lauf leer sind.
-    if (nur === null) {
+    if (laeuft("heilung")) {
       const N50 = W50_PUNKTE;
+      // Bild des Chat-Tabs zum Ansehen (kein Prüfpunkt), nur mit SMOKE_SHOT_DIR.
+      if (process.env.SMOKE_SHOT_DIR) {
+        await main.evaluate(`app.commands.executeCommandById(${JSON.stringify(PLUGIN_ID)} + ":open-vault-chat"); await new Promise(r => setTimeout(r, 1500)); return true;`);
+        writeFileSync(`${process.env.SMOKE_SHOT_DIR}/chat-tab.png`, await capture(main));
+      }
       const bereit50 = await pollUntil<boolean>(main, `
         const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
         return p.pendingQueue.size === 0 && !p.embeddingProgress.isEmbedding && p.indexOpsRunning === 0 ? true : null;`, 150000, 1000);
@@ -5070,7 +5077,7 @@ async function main(): Promise<void> {
             return { json: { object: "list", data: (Array.isArray(input) ? input : [input]).map((_, index) => ({ object: "embedding", index, embedding: Array.from({ length: dim }, () => 1 / Math.sqrt(dim)) })) } };
           } } });
           try {
-            const heil = await main.evaluate<{ wartetVorher: boolean; kontrolle: boolean; beschaedigt: boolean; geladen: number; geschrieben: boolean; heil: boolean; wartet: boolean }>(`
+            const heil = await main.evaluate<{ wartetVorher: boolean; kontrolle: boolean; beschaedigt: boolean; vorTakt: boolean; geladen: number; geschrieben: boolean; heil: boolean; wartet: boolean }>(`
               const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}], a = app.vault.adapter, bin = p.settings.indexDir + "/index.bin", note = "Notes/Smoke abgelehnt.md";
               const warte = (ms) => new Promise((r) => setTimeout(r, ms)), zeit = async () => (await a.stat(bin)).mtime;
               const bis = async (fertig, ms) => { for (let i = 0; i < ms / 100 && !fertig(); i++) await warte(100); return fertig(); };
@@ -5094,8 +5101,9 @@ async function main(): Promise<void> {
                 await app.vault.delete(weg); weg = null;
                 const beschaedigt = await bis(() => !p.indexDelta().healthy, 15000); await bis(frei, 15000);
                 await a.writeBinary(bin, bytes); bytes = null;
-                await warte(1100); const t1 = await zeit(); await takt();
-                return { wartetVorher, kontrolle, beschaedigt, geladen, geschrieben: (await zeit()) > t1, heil: p.indexDelta().healthy, wartet: p.pendingQueue.has(note) };
+                // Kontrolle zum Punkt: Die heile Datei allein hebt die Meldung nicht auf, erst der Takt.
+                await warte(1100); const vorTakt = !p.indexDelta().healthy; const t1 = await zeit(); await takt();
+                return { wartetVorher, kontrolle, beschaedigt, vorTakt, geladen, geschrieben: (await zeit()) > t1, heil: p.indexDelta().healthy, wartet: p.pendingQueue.has(note) };
               } finally {
                 if (bytes !== null) await a.writeBinary(bin, bytes);
                 p.maybeReload = reload; p.loadIndex = load;
@@ -5106,8 +5114,9 @@ async function main(): Promise<void> {
             if (abgelehnt === 0 || !heil.wartetVorher) { unmeasured(N50.heiltKontrolle, `kein Ausgangspunkt: ${lage}`); unmeasured(N50.heilt, `kein Ausgangspunkt: ${lage}`); }
             else {
               record(N50.heiltKontrolle, heil.kontrolle, `index.bin unverändert: ${heil.kontrolle}; ${lage}`);
-              if (!heil.beschaedigt || heil.geladen > 0) unmeasured(N50.heilt, `kein Ausgangspunkt: ${lage}`);
-              else record(N50.heilt, heil.geschrieben && heil.heil && heil.wartet, `geschrieben ${heil.geschrieben}, gilt als heil ${heil.heil}, Notiz wartet weiter ${heil.wartet}; ${lage}`);
+              // Seit Kit 0.173.0 führt der Takt eine fremd geänderte Datei erst zusammen: Er kann die Meldung durch Laden statt durch Schreiben aufheben.
+              if (!heil.beschaedigt || !heil.vorTakt) unmeasured(N50.heilt, `kein Ausgangspunkt: vor dem Takt beschädigt ${heil.vorTakt}; ${lage}`);
+              else record(N50.heilt, heil.heil && heil.wartet, `vor dem Takt beschädigt ${heil.vorTakt}, danach heil ${heil.heil}, Notiz wartet weiter ${heil.wartet}, dabei geschrieben ${heil.geschrieben}; ${lage}`);
             }
           } finally { stubLage?.konfiguriere({ zusatz: {} }); }
         } catch (e) {
@@ -5116,7 +5125,9 @@ async function main(): Promise<void> {
       }
     }
 
-    // --- 7l. Stempel-Lücke in der Index-Zustand-Zeile (Welle 27, V4) -------------------------------------------------------
+    rest: {
+    if (nur) break rest;
+    // --- 7l. Stempel-Lücke in der Index-Zustand-Zeile (Welle 27, V4)-------------------------------------------------------
     // Das Fixture trägt keine Zeilen ohne Stempel (der Schnappschuss hat 20 echte Stempel, gemessen), der Nullfall ist also der Aufbau-Zustand.
     // Für den Positivfall setzt der Treiber im STAGING-Vault drei Stempel auf `[0, 0]` (Container lesen, schreiben, `loadIndex`), nie am
     // Schnappschuss und in keinem anderen Vault; die Original-Bytes stehen danach wieder da. Erst warten, bis Warteschlange und Lauf leer sind
@@ -5636,7 +5647,7 @@ async function main(): Promise<void> {
     } catch (e) {
       unmeasured(LADEN_PUNKT, `Neuladen nicht messbar: ${String(e)} — nichts gemessen`);
     }
-    } // Ende nachlauf
+    } // Ende rest
 
     // --- 8d. Vorlagen-Befehle (Welle 50) -------------------------------------------------------------------------
     if (laeuft("vorlagen")) {

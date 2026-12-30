@@ -66,7 +66,7 @@ Smart Apply is off by default. Enable it under **Settings → Vault Retrieval �
 
 The body is rebuilt from **your** bytes — the model decides where blocks go, not what they say. Templates can describe themselves to the model through `%%` comments, which are stripped from the result.
 
-> **Known problem:** Smart Apply can empty nested or multi-line properties of a note (a property with sub-entries, a text over several lines, a list of objects) and drop comments between them. The list of fields does not show it. In the mode *Additive*, suggested property values can also sit in the collapsed part of that list, counted as empty or unchanged. Before you apply to such a note, open **Show raw text (original / proposal)** and compare the properties. **Undo** right afterwards brings the note back, as long as the note has not changed since. A fix is being prepared.
+The properties of the note stay, also nested and multi-line ones, lists of objects and comments. If a property could not stay as it is, Smart Apply writes nothing, names it and says what to change in the note.
 
 ### Tell the model what a template means
 

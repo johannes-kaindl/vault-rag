@@ -7,15 +7,33 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - A setting “Notice when the endpoint fails” (under appearance, on by default) turns that notice off.
+- With an LLM Endpoint Manager that has model profiles, the values of the profile that belongs to the model are sent with the request. A value you set in this plugin goes first; an answer length in the profile goes before “Smart Apply max tokens”. A thinking level you pick for such a model is remembered per model. Without profiles nothing changes.
+- New row “Copy into model profile” under Smart Apply: it copies your own answer length into the profile of the Smart Apply model, only where the profile leaves it open. The row is shown with a manager that offers this, and only once the value differs from the default.
 
 ### Changed
 
 - If `data.json` is there but cannot be read (damaged or half synced), the plugin does not start. Until now it started with default settings. The file stays as it is. A notice names it and offers “Start over with default settings”, which keeps the damaged file under another name. As soon as a readable version arrives, for example from Obsidian Sync, the plugin starts by itself.
 - Each device keeps its own list of waiting notes, `pending-<device>.json` in the plugin folder. The old `pending.json` next to the index is read once and then left alone. You can delete it when all devices are up to date.
 - The index folder cannot be moved while notes are being embedded.
+- After “Start over with default settings”, or when the list of excluded paths cannot be read, embedding rests, also on your other devices if they have this version. “Resume embedding”, a reindex and catching up first show the paths that are excluded now and ask.
+- An API key in the endpoint list belongs to the server it was entered for. If the address of an entry changes to another host, port or from `https` to `http`, also on another device, the row says so and the key is only sent there once you choose “Use it here too” or enter a new one. Endpoints that are set up already keep working.
+- The endpoint list says when an entry uses a key that is not stored on this device.
+- Which keychain entry holds the MCP token is now remembered on each device. It stays in use when an older version or another device writes `data.json` differently.
 
 ### Fixed
 
+- **Smart Apply keeps the properties of a note.** Nested and multi-line properties, lists of objects, unusual property names and comments stay. Until now, since the first version of Smart Apply, they could be emptied or dropped without the list of fields saying so. A property that does not change keeps its lines character by character. If a property could not stay as it is, Smart Apply writes nothing, names it and says what to change in the note.
+- Smart Apply keeps a code block in one piece, character by character. Until now it could split it at blank lines and at lines like `# comment`.
+- The list of fields in the Smart Apply preview follows what is really written, and a value suggested by the model is always visible with its checkbox. In a narrow sidebar the checkbox is no longer cut off.
+- Text from a model stays text in your notes (Smart Apply, reformatting and rephrasing a selection, “Annotate template”), and the preview of “Reformat” shows exactly what will be written. Where part of an answer has to stay text, copied text contains the invisible character U+2060.
+- A link suggestion, a proposal or a template annotation counts as applied only when the change is saved on disk. If it is not, the message names the note and the suggestion stays open. “Accept all” stops at the first link when the note itself cannot be written.
+- A note that is edited in a Canvas card or in the page preview, or is also open in a second window, no longer gets your change overwritten by the other view. A changed table row is no longer reported as not saved although the note holds it.
+- Cmd+Enter on the Mac sends in the chat. Until now Obsidian caught the key and nothing happened.
+- A Claude endpoint from the LLM Endpoint Manager was shown as not reachable in chat and Smart Apply.
+- Error messages no longer repeat a server address with a user name or password in it. A request with a key is only sent to `http` and `https` addresses.
+- When the new index folder cannot be saved in the settings, the old one is kept. Until now the next start could look in a deleted folder, and everything had to be embedded again.
+- The notice about two different MCP tokens asked you to enter the token again, for which there is no field. It names “Regenerate” now.
+- Rare cases in which a setting was lost without a notice, for example after a sync brought a damaged `data.json`, or when the plugin failed after reading its settings.
 - With the same note open in two panes, typing in the second pane while the plugin was still saving could bring back the old text. The change now reaches both panes before it is saved.
 - Smart Apply also works if the properties of an open note become shorter, or if the cursor is in a property that changes. Until now Obsidian could bring the old value back.
 - Smart Apply, reformatting and inserting a link no longer change the numbers of your own numbered lines. Until now `24. December` could become `6. December`.
@@ -30,10 +48,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - If Smart Apply changes an open note in several places, the cursor stays where you are typing, also in a table cell. Until now what you typed next could end up in the wrong place or get lost.
 - When only the server of an endpoint does not answer, the notice names that endpoint. Until now it said that the LLM Endpoint Manager did not answer.
 - The text of an answer in the sidebar can be selected and copied.
-
-### Known limits
-
-- Smart Apply can empty properties that are nested or run over several lines, and drop comments between them. This affects every mode and all versions so far. The list of fields does not show it: open “Show raw text (original / proposal)” and compare before you apply, or leave such notes out. “Undo” right afterwards brings the old note back. A fix is planned for the next version.
 
 ## [0.61.1] — 2026-12-25
 

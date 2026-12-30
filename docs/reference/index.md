@@ -55,6 +55,7 @@ Dot-folders (`.obsidian/`, `.trash/`, …) are always skipped and need no exclud
 | Pause between embedding requests | While the index is built, one batch at a time, then a rest of this multiple of that batch's duration (0, 0.5, 1 or 2 ×) before the next, so a shared Ollama (one slot for the embedding model) stays free for short requests from other devices. Applies to indexing only; searches, chat context and Smart Apply ranking are never delayed. 0 = no pause | `1 ×` |
 | Embedding paused | Stops every embedding request on this device (all vaults): indexing, search, automatic chat context, Smart Apply ranking, MCP and plugin API. The model stays unloaded; changes to notes queue up and are caught up on resume. Also a command ("Pause embedding" / "Resume embedding") and a status-bar button. Not synced, survives restarts | off |
 | Progress in status bar | Shows embedding progress; revealed automatically during a reindex and while paused | off |
+| Notice when the endpoint fails | Shows a notice when the endpoint for the search does not answer or cannot be used; the embedding status under “Connection” shows it either way (`endpointNotices` in `data.json`) | on |
 
 ### Index
 
@@ -128,6 +129,7 @@ Chat, Smart Apply and reformat requests are masked before they are sent: tokens,
 | Model | Overrides the active chat endpoint's model for Smart Apply. If a fallback endpoint doesn't know the name, Smart Apply fails loudly | chat endpoint's model |
 | Endpoint | With an LLM Endpoint Manager, the model row of the Smart Apply tab groups all models by endpoint; picking one there makes Smart Apply use that endpoint, the chat keeps its own. *Automatic* follows the chat again. If the chosen endpoint is switched off, deleted or has no key, Smart Apply sends nothing and says so. Without the manager Smart Apply uses the chat's endpoint and model | follows the chat |
 | Smart Apply max tokens | Output cap for a restructuring run | `4096` |
+| Copy into model profile | Copies your own “Smart Apply max tokens” into the profile of the Smart Apply model in the LLM Endpoint Manager, only where the profile leaves the answer length open. Shown with a manager that offers this, once the value differs from the default | — |
 | Smart Apply default mode | Deterministic (assign only) · Additive (infer + add); a third mode, transformative, is reserved and disabled in the panel | Deterministic |
 
 ### Integrator *(opt-in)*
@@ -209,7 +211,7 @@ The queue of notes awaiting re-embedding is not part of the index. Each device k
 | `<plugin folder>/index-backups/` | Index snapshots (grandfather-father-son, at most 23) | no — device-local by design |
 | `<plugin folder>/data.json` | Your settings | depends on your sync configuration |
 
-**Chat** and **embedding** endpoint API keys live in Obsidian's keychain (**Settings → Keychain**), not in `data.json`; they do not travel with settings sync, so enter them again on each device. Keys found in `data.json` from older versions are moved to the keychain when the plugin loads. See [`SECURITY.md`](https://github.com/johannes-kaindl/vault-rag/blob/main/SECURITY.md).
+**Chat** and **embedding** endpoint API keys live in Obsidian's keychain (**Settings → Keychain**), not in `data.json`; they do not travel with settings sync, so enter them again on each device. A key belongs to the server it was entered for: if the address of an entry changes to another host or port, or from `https` to `http`, the key is sent there only after you choose “Use it here too” on the row or enter a new one. Keys found in `data.json` from older versions are moved to the keychain when the plugin loads. With model profiles in the LLM Endpoint Manager, a thinking level picked for a model whose profile sets one is stored per model (`request.thinkingByModel`). After “Start over with default settings”, or when the list of excluded paths cannot be read, `excludeUnconfirmed` is set and nothing is embedded until you confirm “Resume embedding”. See [`SECURITY.md`](https://github.com/johannes-kaindl/vault-rag/blob/main/SECURITY.md).
 
 ## Architecture
 

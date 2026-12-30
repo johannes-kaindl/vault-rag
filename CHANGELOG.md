@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.62.0] — 2026-12-30
+
 ### Added
 
 - A setting “Notice when the endpoint fails” (under appearance, on by default) turns that notice off.

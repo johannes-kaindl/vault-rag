@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.176.0, src/apps/vault-retrieval/obsidian/hub_view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ItemView, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import { letModEnterThrough } from "../../../kit-obsidian/mod-enter";
 import type { HubPanel, TabId } from "../core/hub_panel";

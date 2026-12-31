@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.176.0, src/apps/vault-retrieval/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings } from "../../kit/i18n";
 
 export const VAULT_RETRIEVAL_STRINGS_EN = {
@@ -113,6 +113,9 @@ export const VAULT_RETRIEVAL_STRINGS_EN = {
   "main.blockedModelMismatch": "⚠ Vault Retrieval: This endpoint's embedding model does not match the index — nothing will be written (write protection). Search and reading continue. Way out: enter a matching endpoint or \"Reindex vault\".",
   "main.blockedIncomplete": "⚠ Vault Retrieval: The rebuild is incomplete, so nothing was written and the previous index stays in use. Way out: run \"Reindex vault\" again; if notes keep failing, check the embedding endpoint.",
   "main.indexMoveBusy": "Notes are being embedded right now. Move the folder once that is done.",
+  "main.indexAdopted": "\"{0}\" already holds an index, and that one is in use now. Nothing was overwritten.",
+  "main.indexAdoptedKept": "\"{0}\" already holds an index, and that one is in use now. Nothing was overwritten, and the index in \"{1}\" stays where it is.",
+  "main.indexAdoptNotSaved": "The index stays in \"{0}\": the folder \"{1}\" could not be saved in the settings. Check the free disk space and whether data.json is write-protected. The index there is unchanged.",
   "main.indexMoveNotSaved": "The index stays in \"{0}\": the new folder could not be saved in the settings. Check the free disk space and whether data.json is write-protected. A copy of the index is in \"{1}\", you can delete it.",
   "main.indexMoveUnchecked": "The index stays in \"{0}\" for now: it could not be checked whether the new folder is in the settings. Keep both folders, \"{0}\" and \"{1}\", and check after a restart which one the settings name.",
   "main.indexMoveIncomplete": "Index move to \"{0}\" incomplete — nothing changed, \"{1}\" stays active.",
@@ -756,6 +759,9 @@ export const VAULT_RETRIEVAL_STRINGS_DE = {
   "main.blockedModelMismatch": "⚠ Vault Retrieval: Das Embedding-Modell dieses Endpunkts passt nicht zum Index — es wird nichts geschrieben (Schreibschutz). Suche und Lesen laufen weiter. Ausweg: passenden Endpunkt eintragen oder „Vault neu indizieren\".",
   "main.blockedIncomplete": "⚠ Vault Retrieval: Der Neuaufbau ist unvollständig, darum wurde nichts geschrieben; der bisherige Index bleibt in Gebrauch. Ausweg: „Vault neu indizieren“ noch einmal ausführen; scheitern Notizen weiter, den Embedding-Endpunkt prüfen.",
   "main.indexMoveBusy": "Es werden gerade Notizen eingebettet. Den Ordner erst danach verlegen.",
+  "main.indexAdopted": "In „{0}“ liegt schon ein Index, der gilt jetzt. Nichts wurde überschrieben.",
+  "main.indexAdoptedKept": "In „{0}“ liegt schon ein Index, der gilt jetzt. Nichts wurde überschrieben, und der Index in „{1}“ bleibt, wo er ist.",
+  "main.indexAdoptNotSaved": "Der Index bleibt in „{0}“: Der Ordner „{1}“ ließ sich nicht in den Einstellungen speichern. Prüf den freien Speicherplatz und ob data.json schreibgeschützt ist. Der Index dort ist unverändert.",
   "main.indexMoveNotSaved": "Der Index bleibt in „{0}“: Der neue Ordner ließ sich nicht in den Einstellungen speichern. Prüf den freien Speicherplatz und ob data.json schreibgeschützt ist. In „{1}“ liegt eine Kopie des Index, die kannst du löschen.",
   "main.indexMoveUnchecked": "Der Index bleibt vorerst in „{0}“: Ob der neue Ordner in den Einstellungen steht, ließ sich nicht prüfen. Behalte beide Ordner, „{0}“ und „{1}“, und sieh nach einem Neustart nach, welchen die Einstellungen nennen.",
   "main.indexMoveIncomplete": "Index-Verlegung nach „{0}\" unvollständig — nichts geändert, „{1}\" bleibt aktiv.",

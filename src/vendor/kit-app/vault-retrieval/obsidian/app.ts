@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.176.0, src/apps/vault-retrieval/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { machineReadText } from "../../../kit/machine-read";
 import { EmbedCounter } from "../core/embed_counter";
 import { EmbeddingPause, EmbeddingPauseStorageError, EMBEDDING_PAUSE_KEY } from "../core/embedding_pause";
@@ -1664,7 +1664,9 @@ export class VaultRetrievalApp {
    * Verlegt den Index-Ordner: Dateien kopieren (kein Reindex) → Komponenten neu verdrahten
    * → Hide-CSS aktualisieren → alten Ordner aufräumen (nur wenn er ausschließlich unsere
    * Dateien enthält). Reihenfolge strikt B-vor-A (kein Datenverlust, vgl. Reindex-Lehre).
-   * `true`: verlegt, und der Index ist geladen. `false`: nicht, der Grund steht dann schon in einer Meldung. Ein Fehler der Platte wird geworfen.
+   * Liegt am Ziel schon ein vollständiger Index (etwa nach dem Neubeginn mit dem Vorgabe-Ordner), wird er übernommen: nichts kopiert,
+   * nichts gelöscht. `true`: verlegt, und der Index ist geladen. `false`: nicht verlegt; was gilt, steht dann schon in einer Meldung
+   * (auch beim Übernehmen). Ein Fehler der Platte wird geworfen.
    */
   async changeIndexDir(newDir: string): Promise<boolean> {
     const oldDir = normalizeFolder(this.settings.indexDir);
@@ -1675,15 +1677,18 @@ export class VaultRetrievalApp {
     this.expireHeldOffer();
     this.isSwitchingIndexDir = true;
     try {
-      await migrateIndex(this.app.vault.adapter, oldDir, target);
-      // Datenverlust-Schutz (B-vor-A): hatte der alte Ordner einen vollständigen Index, MUSS der
-      // neue ihn nach der Migration auch haben — sonst nichts umstellen, nichts persistieren, nichts löschen.
-      if ((await this.indexComplete(oldDir)) && !(await this.indexComplete(target))) {
-        new Notice(t("main.indexMoveIncomplete", target, oldDir));
-        return false;
+      const adopted = (await this.app.vault.adapter.exists(target)) && (await this.backupComplete(target));
+      if (!adopted) {
+        await migrateIndex(this.app.vault.adapter, oldDir, target);
+        // Datenverlust-Schutz (B-vor-A): hatte der alte Ordner einen vollständigen Index, MUSS der
+        // neue ihn nach der Migration auch haben — sonst nichts umstellen, nichts persistieren, nichts löschen.
+        if ((await this.indexComplete(oldDir)) && !(await this.indexComplete(target))) {
+          new Notice(t("main.indexMoveIncomplete", target, oldDir));
+          return false;
+        }
       }
       this.settings.indexDir = target;
-      // Der alte Ordner wird gleich gelöscht. Ein verlorenes Schreiben wirft in Obsidian nicht: Ohne Zurücklesen zeigte der nächste Start auf den gelöschten Ordner, und alles müsste neu eingebettet werden.
+      // Der alte Ordner wird nach einer Kopie gleich gelöscht. Ein verlorenes Schreiben wirft in Obsidian nicht: Ohne Zurücklesen zeigte der nächste Start auf den gelöschten Ordner, und alles müsste neu eingebettet werden.
       try {
         await saveDataOrThrow(this.plugin, () => this.stored(), {
           // Ein Schalter, der während des Schreibens gespeichert wurde, trägt den neuen Ordner schon mit.
@@ -1694,16 +1699,27 @@ export class VaultRetrievalApp {
       } catch (e) {
         if (!(e instanceof SettingsNotSaved)) throw e;
         // Zum Löschen der Kopie nur raten, wenn die Datei sie nachweislich nicht nennt.
-        new Notice(t(e.takenBack ? "main.indexMoveNotSaved" : "main.indexMoveUnchecked", this.settings.indexDir, target), 0);
+        // Beim Übernehmen liegt am Ziel keine Kopie, sondern ein eigener Index: nie zum Löschen raten.
+        const notSaved = adopted ? "main.indexAdoptNotSaved" : "main.indexMoveNotSaved";
+        new Notice(t(e.takenBack ? notSaved : "main.indexMoveUnchecked", this.settings.indexDir, target), 0);
         return false;
       }
       this.afterSave();
       this.liveIndexer = new LiveIndexer(trackOwnWrites(this.app.vault.adapter, (p) => this.adoptOwnIndexWrite(p)), target, this.countedEmbedder(() => `indexer:${this.embedOp}`, "wait", true), this.embeddingModelInUse, { dim: 256, modelOfLastEmbed: () => this.embeddingModelInUse });
       await this.loadIndex();
       this.refreshIndexFolderHiding();
+      // Ein übernommener Index kann von einem anderen Modell stammen: den Endpunkt neu gegen ihn auflösen, wie nach einem Ordnerwechsel vom anderen Gerät.
+      if (adopted) {
+        this.emb.invalidate();
+        void this.resolveAndReconnectEmbedder().catch(() => undefined);
+      }
       // Fix 2: alten Ordner NUR löschen, wenn der neue Index wirklich geladen werden konnte
       // (indexComplete prüft nur Existenz, nicht Parsebarkeit — loadIndex meldet Parse-Fehler
       // jetzt laut als Gefahrenzustand, statt sie still zu schlucken).
+      if (adopted && (this.index || this.indexHealthy)) {
+        new Notice((await this.indexComplete(oldDir)) ? t("main.indexAdoptedKept", target, oldDir) : t("main.indexAdopted", target), 10000);
+        return false;
+      }
       if (this.index) {
         await this.cleanupIndexDir(oldDir);
         return true;
@@ -1791,6 +1807,7 @@ export class VaultRetrievalApp {
       } catch (e) { console.warn("vault-rag: snapshotIndex failed", e); return null; }
   }
 
+  /** True, wenn in `dest` (Sicherung oder Ziel eines Ordnerwechsels) ein ladbarer Index-Bestand liegt. */
   private async backupComplete(dest: string): Promise<boolean> {
     const listing = await this.app.vault.adapter.list(dest);
     return hasAllRequiredFiles(listing.files ?? []);

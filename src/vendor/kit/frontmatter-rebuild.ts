@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/pure/frontmatter-rebuild.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.176.0, src/pure/frontmatter-rebuild.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter-rebuild.ts — der Kopf einer vorhandenen Notiz in neuer Reihenfolge und mit neuen Feldern, ohne die übrigen Felder neu zu schreiben. Kein obsidian-Import.
 //
 // `serializeFrontmatter` schreibt jeden Wert so, wie es ihn selbst schreiben würde. Für ein Feld, das niemand ändern wollte, ist das zu viel: Anführungszeichen, Kommentare, Verschachteltes und die Schreibweise, mit der

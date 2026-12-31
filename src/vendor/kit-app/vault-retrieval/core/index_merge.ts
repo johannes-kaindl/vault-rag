@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/core/index_merge.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.176.0, src/apps/vault-retrieval/core/index_merge.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Zwei Stände desselben Index zu einem: Mehrere Geräte schreiben dieselbe Datei in einen gesyncten Ordner, der letzte Schreiber gewinnt. Wer einen fremden Stand nur übernimmt oder
  * nur ablehnt, verliert die Zeilen, die allein im anderen stehen, und jede kostet eine neue Einbettung (Welle 50: 13.740 Zeilen, überschrieben von einem Gerät mit 3.233).

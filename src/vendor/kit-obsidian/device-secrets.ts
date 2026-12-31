@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/obsidian/device-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.176.0, src/obsidian/device-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/device-secrets.ts
 //
 // Welcher Schlüsselbund-Eintrag auf DIESEM Gerät für ein Konto gilt (Welle 50, SK-04). `data.json` wandert mit dem Vault, der Schlüsselbund nicht:

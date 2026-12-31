@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/vault-retrieval/core/reformat_prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.176.0, src/apps/vault-retrieval/core/reformat_prompts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ChatMessage } from "../obsidian/chat_client";
 import { effectivePrompt, normalizePromptOverride } from "../../../kit/prompt-override";
 

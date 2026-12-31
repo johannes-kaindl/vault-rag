@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Changing the index folder to one that already holds a complete index now uses that index and says so. Before, the current index was copied over it and the old folder deleted, so an almost empty index could replace a synced one. Neither folder is changed. The embedding endpoint is then chosen again for the model of that index.
+
 ## [0.63.0] — 2026-12-30
 
 ### Changed

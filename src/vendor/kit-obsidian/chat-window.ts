@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.176.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/obsidian/chat-window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Chat-Fenster (UI-STANDARD §8, Baustein 12): Verlauf, Eingabe, Ablauf, Abbruch, Fehlerzeile und Leerzustand eines Fach-Chats.
  *
@@ -47,7 +47,7 @@
  *    schon beim Absenden, die Antwort gibt es dann noch nicht); `clear()` sichert **vor** dem Überschreiben und **setzt den Bezug auf die Datei zurück** (sonst schriebe das nächste
  *    Gespräch in die Datei des alten); „im Verlauf abgelegt“ steht nur da, wenn die Datei den Stand hat (sonst fragt Neu „trotzdem neu?“); `win.clear()` selbst bleibt unbedingt
  *    (Wirte und Treiber rufen es). Aufbewahrung 0 heißt kein Verlauf: dann fragt Neu mit `confirmAction`. Ändert der Wirt die Aufbewahrung, ruft er `refresh()` (der Knopf folgt dort).
- *    `destroy()` speichert nicht: der Stand der letzten Runde ist schon da.
+ *    `destroy()` speichert nicht: der Stand der letzten Runde ist schon da. Reicht der Wirt beim Neubau dasselbe Verlaufsobjekt als `initial` zurück, schreibt das neue Fenster in dieselbe Datei weiter.
  * 8. **Beim Tippen am Telefon klappt das Fenster ein.** Solange die Eingabe den Fokus hat, tragen Wurzel und `.okit-hub-root` darüber die Klasse
  *    `okit-chat-typing`; `CHAT_WINDOW_CSS` blendet dann unter `.is-phone` Tab-Leiste des Hubs, Kopf, Modellzeile und die Kinder des `composer`-Einschubs aus
  *    (am Desktop und am Tablet ändert sich nichts). Der Auslöser ist der Fokus, nicht die Fensterhöhe (am iPhone bleibt `innerHeight` bei offener Tastatur gleich).
@@ -318,6 +318,10 @@ interface Convo {
   /** Die letzten Stände (als JSON), die dieses Fenster aus der Datei gelesen oder in sie geschrieben hat: daran unterscheidet `loadRecord` einen älteren eigenen Stand von einer Änderung von außen. */
   seen?: readonly string[];
 }
+
+/** Der Bezug auf die Datei des Gesprächs über den Neubau des Fensters (Ansicht zu und wieder auf): Der Wirt reicht nur den Verlauf als `initial` zurück, also hängt der Bezug an diesem Objekt.
+ *  Abgelegt erst bei `destroy()` (zwei lebende Fenster teilen nie eine Datei) und nur einmal abgeholt. `chain` ist ein womöglich noch laufendes Speichern, auf das das neue Fenster wartet. */
+const carried = new WeakMap<ChatHistory, { convo: Convo; chain: Promise<unknown> }>();
 
 export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): ChatWindow {
   const strings: ChatWindowStrings = resolveChatWindowStrings(opts.strings);
@@ -711,7 +715,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
     timerHandle = clock.setTimeout(tick, TIMER_TICK_MS);
   };
 
-  const notifyChange = (): void => { guarded(() => { opts.onChange?.(history); }); };
+  const notifyChange = (): void => { handedOut = history; guarded(() => { opts.onChange?.(history); }); };
 
   /** Meldet einen Wechsel des Laufzustands, genau einmal je Wechsel; nach `destroy()` nie. */
   const announceRun = (value: boolean): void => {
@@ -726,6 +730,14 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
   let persistChain: Promise<unknown> = Promise.resolve();
   let newPending = false;
   const needsSave = (): boolean => history.entries.length > 0 && history !== convo.saved;
+  // Der Stand, den der Wirt zuletzt bekommen hat (`onChange`), sonst sein `initial`: Ihn reicht er beim Neubau zurück.
+  let handedOut = opts.initial;
+  const kept = opts.initial === undefined ? undefined : carried.get(opts.initial);
+  if (opts.initial !== undefined && kept !== undefined) {
+    carried.delete(opts.initial);
+    convo = kept.convo;
+    persistChain = kept.chain;
+  }
 
   /** Schreibt `snapshot` für das Gespräch `c` (Name und `created` aus dem ersten Speichern); `true`, wenn die Datei den Stand hat (auch wenn nichts zu schreiben war). Der Bezug wird
    *  zur Laufzeit in der Kette gelesen, nicht beim Aufruf: zwei Aufrufe dicht hintereinander sehen beide die Datei des ersten. */
@@ -976,6 +988,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
         round = makeRound(raw, added.id);
         syncAllRetry();
         scrollToEnd();
+        handedOut = history;
         opts.onChange?.(history);
       } catch (e) {
         history = before;
@@ -1116,6 +1129,7 @@ export function buildChatWindow(parent: HTMLElement, opts: ChatWindowOptions): C
 
   const destroy = (): void => {
     if (destroyed) return;
+    for (const h of [history, handedOut]) if (h !== undefined && h.entries.length > 0) carried.set(h, { convo, chain: persistChain });
     slot.abort();
     stopTimer();
     for (const b of copyButtons) b.dispose();

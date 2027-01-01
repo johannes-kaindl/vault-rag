@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.176.0, src/pure/chat-round.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/pure/chat-round.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Anfrage einer Chat-Runde aus dem Verlauf: `[system, …frühere Runden, Frage]`.
  *
  *  Welche früheren Runden dazugehören, entscheidet der Aufrufer (code-kit `historyForModel` liefert nur abgeschlossene Runden plus die laufende Frage am Ende); hier

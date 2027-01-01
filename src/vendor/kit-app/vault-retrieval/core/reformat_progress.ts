@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.176.0, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/vault-retrieval/core/reformat_progress.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isTruncated } from "../../../kit/sampling-profiles";
 import { formatElapsed } from "../../../kit/elapsed";
 import { t } from "../../../kit/i18n";

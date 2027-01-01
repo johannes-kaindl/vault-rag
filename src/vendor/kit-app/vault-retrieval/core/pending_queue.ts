@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.176.0, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/vault-retrieval/core/pending_queue.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { readTextOrPrev, replaceTextSafely, type ReplaceFileAdapter } from "../../../kit-obsidian/replace-file-safely";
 
 /** Die Liste von vor Welle 50: im abgeglichenen Index-Ordner, für alle Geräte dieselbe. `imported` gehört in den Gerätespeicher. */

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.176.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/obsidian/panel-accept.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/panel-accept.ts:20-287` (Übernehmen im Prompt-Panel, Spec Modell per Prompt § 6.3/§ 5), dazu
 // `json-editor/src/obsidian/repair-flow.ts:70-76` (Anhangpfad nie überschreiben, Text und binär) — Kit-Kandidat aus der Extraktionsprüfung SVG Studio
 // (2026-11-02, Gegenleser K6). Das Format steckt in `AcceptSpec` (Zaun-Sprache, Berechnung, Prüfung, Haken vor dem Schreiben), die Texte in
@@ -78,7 +78,7 @@ import { quietMarks, quietNewMarks, unquietMarks } from "../kit/quiet-marks";
 import { checkBlockWrite, placeSection, provesPlace, type BlockLocation, type BlockVerdict, type WritePorts } from "../kit/block-writer";
 import { replaceFenceBody } from "../kit/fence-body";
 import { editConfirmed, isOnDisk, swapConfirmed } from "../kit/edit-confirmed";
-import { editAtomic, NoteBusyError, NoteNotUtf8Error, readNoteText, sameNoteText, type EditFailure } from "../kit/note-edit";
+import { editAtomic, NoteBusyError, NoteFieldRevertError, NoteNotUtf8Error, readNoteText, sameNoteText, type EditFailure } from "../kit/note-edit";
 import { ensureDir } from "../kit/ensure-dir";
 import { firstFreeNameAsync } from "../kit/filename-policy";
 import { visibleVaultPath } from "../kit/visible-path";
@@ -299,9 +299,9 @@ function clickedNote(env: AcceptEnv): ClickedNote | null {
 /** Geschrieben, aber nicht nachweislich auf der Platte; der Text steht schon in der Sprache der Oberfläche und nennt die Notiz. */
 class NotSavedError extends Error {}
 
-/** Ein Fehler in der Meldung: Diese drei sind fertige Sätze mit dem Namen der Notiz und bekommen keinen Umschlag. */
+/** Ein Fehler in der Meldung: Diese vier sind fertige Sätze mit dem Namen der Notiz und bekommen keinen Umschlag. */
 const failure = (strings: AcceptStrings, error: unknown): string =>
-  (error instanceof NoteBusyError || error instanceof NoteNotUtf8Error || error instanceof NotSavedError ? error.message : strings.couldNotApply(errorMessage(error)));
+  (error instanceof NoteBusyError || error instanceof NoteNotUtf8Error || error instanceof NoteFieldRevertError || error instanceof NotSavedError ? error.message : strings.couldNotApply(errorMessage(error)));
 
 /** Wirft, wenn ein Schreiben nicht sicher in der Notiz steht. Der Aufrufer macht daraus die Meldung (`acceptPanel`, beim Verweis auf eine neue Datei `createAsFile`). */
 function mustStand<R extends { persisted: boolean }>(env: AcceptEnv, path: string, r: R | { kind: "error"; reason: EditFailure; error: unknown }): asserts r is R {

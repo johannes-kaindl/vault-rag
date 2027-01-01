@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.176.0, src/obsidian/open-documents.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/obsidian/open-documents.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** open-documents — alle Dokumente, in denen Obsidian gerade etwas zeigt: Hauptfenster und jedes Popout mit einem Blatt (Welle 47, F12).
  *
  *  Ein Popout hat ein eigenes `document`; was am Hauptfenster hängt (Kopier-Handler, Beobachter, Stylesheets), gilt dort nicht. Neue Fenster nach dem Aufruf meldet `workspace.on("window-open")`, das bleibt beim Plugin.

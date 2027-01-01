@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The record of saved API keys on each device is now kept up to date per entry. In some cases you are asked to enter one again.
+
+### Fixed
+
+- If LLM Endpoint Manager answers in an unexpected form, the plugin reports that there is no usable endpoint instead of failing.
+
 ## [0.63.1] — 2027-01-01
 
 ### Fixed
